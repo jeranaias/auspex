@@ -74,7 +74,7 @@ jobs:
           mkdir -p bin
           ext=""
           if [ "$GOOS" = "windows" ]; then ext=".exe"; fi
-          for cmd in auspex-policyc auspex-audit auspex-engagement auspex-gate; do
+          for cmd in auspex-policyc auspex-audit auspex-engagement auspex-gate auspex-commit auspex-control; do
             go build -trimpath -ldflags "-s -w" \
               -o bin/${cmd}-${GOOS}-${GOARCH}${ext} \
               ./cmd/${cmd}
@@ -87,3 +87,5 @@ jobs:
           ./bin/auspex-audit-linux-amd64 gen-key | head -1
           ./bin/auspex-engagement-linux-amd64 --version
           ./bin/auspex-gate-linux-amd64 --version
+          ./bin/auspex-commit-linux-amd64 --version
+          ./bin/auspex-control-linux-amd64 --version

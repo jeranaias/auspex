@@ -1,0 +1,492 @@
+package control
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/jeranaias/auspex/internal/audit"
+	"github.com/jeranaias/auspex/internal/commitment"
+	"github.com/jeranaias/auspex/internal/engagement"
+	"github.com/jeranaias/auspex/internal/policy"
+)
+
+// fixedKeypair returns a deterministic Ed25519 keypair for tests.
+func fixedKeypair(seed byte) (ed25519.PublicKey, ed25519.PrivateKey) {
+	bytes := make([]byte, ed25519.SeedSize)
+	for i := range bytes {
+		bytes[i] = seed + byte(i)
+	}
+	priv := ed25519.NewKeyFromSeed(bytes)
+	return priv.Public().(ed25519.PublicKey), priv
+}
+
+// testHarness builds a Server + httptest server with a working engagement
+// already created. Returns the test server URL, a valid bearer token, and
+// the engagement ID.
+type testHarness struct {
+	URL          string
+	Token        string
+	EngagementID string
+	OperatorPriv ed25519.PrivateKey
+	OperatorPub  ed25519.PublicKey
+	ApproverPub  ed25519.PublicKey
+	ApproverPriv ed25519.PrivateKey
+	PolicyContent string
+	Cleanup      func()
+}
+
+func setupHarness(t *testing.T) *testHarness {
+	t.Helper()
+	dir := t.TempDir()
+
+	// Operator + approver keys
+	operatorPub, operatorPriv := fixedKeypair(1)
+	approverPub, approverPriv := fixedKeypair(2)
+
+	// Audit chain
+	auditKey := make([]byte, 32)
+	for i := range auditKey {
+		auditKey[i] = byte(i + 100)
+	}
+	auditPath := filepath.Join(dir, "chain.jsonl")
+	auditWriter, err := audit.NewWriter(auditPath, auditKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { auditWriter.Close() })
+
+	// Engagement store
+	store, err := engagement.OpenSQLite(filepath.Join(dir, "store.db"), auditWriter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	// Compile + sign policy
+	source := filepath.Join("..", "..", "internal", "policy", "testdata", "valid", "acme-external.yaml")
+	doc, err := policy.ParseFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compiled, err := policy.Compile(doc, policy.DefaultCompileOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := policy.Sign(compiled, operatorPriv, policy.SignOptions{
+		SignedBy: "user-jmorgan",
+		SignedAt: time.Date(2026, 5, 8, 12, 0, 0, 0, time.UTC),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	policyBytes, err := policy.CanonicalSignetPolicy(compiled)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	srv, err := New(ServerConfig{
+		EngagementStore: store,
+		AuditWriter:     auditWriter,
+		OperatorPub:     operatorPub,
+		ApproverKeys: map[string]ed25519.PublicKey{
+			"user-jdoe": approverPub,
+		},
+		AuthTokens: map[string]string{
+			"valid-token": "user-jmorgan",
+		},
+		Logger: log.New(io.Discard, "", 0),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	return &testHarness{
+		URL:           ts.URL,
+		Token:         "valid-token",
+		EngagementID:  compiled.EngagementID,
+		OperatorPriv:  operatorPriv,
+		OperatorPub:   operatorPub,
+		ApproverPub:   approverPub,
+		ApproverPriv:  approverPriv,
+		PolicyContent: string(policyBytes),
+	}
+}
+
+func (h *testHarness) do(t *testing.T, method, path string, body any) (*http.Response, []byte) {
+	t.Helper()
+	var bodyReader io.Reader
+	if body != nil {
+		buf, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bodyReader = bytes.NewReader(buf)
+	}
+	req, err := http.NewRequestWithContext(context.Background(), method, h.URL+path, bodyReader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+h.Token)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close() //nolint:errcheck
+	data, _ := io.ReadAll(resp.Body)
+	return resp, data
+}
+
+// --- tests ---
+
+func TestHealthz(t *testing.T) {
+	h := setupHarness(t)
+	h.Token = "" // healthz is public
+	resp, body := h.do(t, "GET", "/healthz", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("status: got %d, want 200; body=%s", resp.StatusCode, body)
+	}
+	var hr HealthResponse
+	_ = json.Unmarshal(body, &hr)
+	if hr.Status != "ok" {
+		t.Errorf("status: got %q, want ok", hr.Status)
+	}
+}
+
+func TestVersion(t *testing.T) {
+	h := setupHarness(t)
+	h.Token = ""
+	resp, body := h.do(t, "GET", "/v1/version", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("status: got %d", resp.StatusCode)
+	}
+	var v VersionResponse
+	_ = json.Unmarshal(body, &v)
+	if v.Version == "" {
+		t.Error("Version not populated")
+	}
+}
+
+func TestUnauthorizedRequestRejected(t *testing.T) {
+	h := setupHarness(t)
+	h.Token = "" // strip token
+	resp, _ := h.do(t, "GET", "/v1/engagements", nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("expected 401, got %d", resp.StatusCode)
+	}
+}
+
+func TestInvalidTokenRejected(t *testing.T) {
+	h := setupHarness(t)
+	h.Token = "wrong-token"
+	resp, _ := h.do(t, "GET", "/v1/engagements", nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("expected 401, got %d", resp.StatusCode)
+	}
+}
+
+func TestCreateEngagement(t *testing.T) {
+	h := setupHarness(t)
+	resp, body := h.do(t, "POST", "/v1/engagements", CreateEngagementRequest{
+		PolicyContent: h.PolicyContent,
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("status: got %d, want 201; body=%s", resp.StatusCode, body)
+	}
+	var eng EngagementResponse
+	_ = json.Unmarshal(body, &eng)
+	if eng.ID != h.EngagementID {
+		t.Errorf("ID: got %s, want %s", eng.ID, h.EngagementID)
+	}
+	if eng.State != "draft" {
+		t.Errorf("State: got %s, want draft", eng.State)
+	}
+}
+
+func TestCreateEngagement_DuplicateRejected(t *testing.T) {
+	h := setupHarness(t)
+	h.do(t, "POST", "/v1/engagements", CreateEngagementRequest{
+		PolicyContent: h.PolicyContent,
+	})
+	resp, _ := h.do(t, "POST", "/v1/engagements", CreateEngagementRequest{
+		PolicyContent: h.PolicyContent,
+	})
+	if resp.StatusCode != http.StatusConflict {
+		t.Errorf("expected 409 on duplicate, got %d", resp.StatusCode)
+	}
+}
+
+func TestCreateEngagement_BadSignatureRejected(t *testing.T) {
+	h := setupHarness(t)
+	// Tamper with the policy
+	tampered := strings.Replace(h.PolicyContent, "198.51.100.0/24", "198.52.0.0/24", 1)
+	resp, body := h.do(t, "POST", "/v1/engagements", CreateEngagementRequest{
+		PolicyContent: tampered,
+	})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("expected 400 on bad signature, got %d body=%s", resp.StatusCode, body)
+	}
+	var er ErrorResponse
+	_ = json.Unmarshal(body, &er)
+	if er.Error != "signature_invalid" {
+		t.Errorf("error code: got %q, want signature_invalid", er.Error)
+	}
+}
+
+func TestListEngagements(t *testing.T) {
+	h := setupHarness(t)
+	h.do(t, "POST", "/v1/engagements", CreateEngagementRequest{
+		PolicyContent: h.PolicyContent,
+	})
+	resp, body := h.do(t, "GET", "/v1/engagements", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status: got %d", resp.StatusCode)
+	}
+	var lst EngagementListResponse
+	_ = json.Unmarshal(body, &lst)
+	if len(lst.Engagements) != 1 {
+		t.Errorf("Engagements length: got %d, want 1", len(lst.Engagements))
+	}
+}
+
+func TestGetEngagement(t *testing.T) {
+	h := setupHarness(t)
+	h.do(t, "POST", "/v1/engagements", CreateEngagementRequest{
+		PolicyContent: h.PolicyContent,
+	})
+	resp, body := h.do(t, "GET", "/v1/engagements/"+h.EngagementID, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status: got %d body=%s", resp.StatusCode, body)
+	}
+	var eng EngagementResponse
+	_ = json.Unmarshal(body, &eng)
+	if eng.ID != h.EngagementID {
+		t.Errorf("ID mismatch")
+	}
+}
+
+func TestGetEngagement_NotFound(t *testing.T) {
+	h := setupHarness(t)
+	resp, _ := h.do(t, "GET", "/v1/engagements/eng-nonexistent", nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("expected 404, got %d", resp.StatusCode)
+	}
+}
+
+func TestTransitionEngagement(t *testing.T) {
+	h := setupHarness(t)
+	h.do(t, "POST", "/v1/engagements", CreateEngagementRequest{
+		PolicyContent: h.PolicyContent,
+	})
+	// draft → authorized
+	resp, body := h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "authorized", Actor: "user-jdoe"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status: got %d body=%s", resp.StatusCode, body)
+	}
+	var eng EngagementResponse
+	_ = json.Unmarshal(body, &eng)
+	if eng.State != "authorized" {
+		t.Errorf("State: got %s, want authorized", eng.State)
+	}
+}
+
+func TestTransitionEngagement_IllegalRefused(t *testing.T) {
+	h := setupHarness(t)
+	h.do(t, "POST", "/v1/engagements", CreateEngagementRequest{
+		PolicyContent: h.PolicyContent,
+	})
+	// draft → active is illegal (must go through authorized)
+	resp, body := h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "active", Actor: "user-jdoe"})
+	if resp.StatusCode != http.StatusConflict {
+		t.Errorf("expected 409, got %d body=%s", resp.StatusCode, body)
+	}
+}
+
+func TestEvaluate_AllowInScope(t *testing.T) {
+	h := setupHarness(t)
+	h.do(t, "POST", "/v1/engagements", CreateEngagementRequest{
+		PolicyContent: h.PolicyContent,
+	})
+	h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "authorized", Actor: "user-jdoe"})
+	h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "active", Actor: "user-jdoe"})
+
+	resp, body := h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/evaluate", EvaluateRequest{
+		Target:          "198.51.100.42",
+		Tool:            "nmap",
+		Action:          "scan",
+		Category:        "recon_active",
+		RiskTier:        "T1",
+		CallerClearance: "CUI",
+		At:              time.Date(2026, 5, 22, 10, 0, 0, 0, time.FixedZone("EDT", -4*3600)),
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status: got %d body=%s", resp.StatusCode, body)
+	}
+	var er EvaluateResponse
+	_ = json.Unmarshal(body, &er)
+	if er.Decision != "allow" {
+		t.Errorf("decision: got %s, want allow; result=%+v", er.Decision, er)
+	}
+}
+
+func TestEvaluate_RefuseOOS(t *testing.T) {
+	h := setupHarness(t)
+	h.do(t, "POST", "/v1/engagements", CreateEngagementRequest{
+		PolicyContent: h.PolicyContent,
+	})
+	h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "authorized", Actor: "user-jdoe"})
+	h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "active", Actor: "user-jdoe"})
+
+	resp, body := h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/evaluate", EvaluateRequest{
+		Target:          "10.10.0.42",
+		Action:          "scan",
+		Category:        "recon_active",
+		RiskTier:        "T1",
+		CallerClearance: "CUI",
+		At:              time.Date(2026, 5, 22, 10, 0, 0, 0, time.FixedZone("EDT", -4*3600)),
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status: got %d body=%s", resp.StatusCode, body)
+	}
+	var er EvaluateResponse
+	_ = json.Unmarshal(body, &er)
+	if er.Decision != "refuse" || er.Reason != "OOS_NETWORK_REFUSAL" {
+		t.Errorf("expected OOS refuse, got %+v", er)
+	}
+}
+
+func TestEvaluate_NotActiveRefused(t *testing.T) {
+	h := setupHarness(t)
+	h.do(t, "POST", "/v1/engagements", CreateEngagementRequest{
+		PolicyContent: h.PolicyContent,
+	})
+	// Evaluate without activating
+	resp, _ := h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/evaluate", EvaluateRequest{
+		Target: "198.51.100.42",
+	})
+	if resp.StatusCode != http.StatusConflict {
+		t.Errorf("expected 409 on inactive engagement, got %d", resp.StatusCode)
+	}
+}
+
+func TestEvaluate_WithCommitment(t *testing.T) {
+	h := setupHarness(t)
+	h.do(t, "POST", "/v1/engagements", CreateEngagementRequest{
+		PolicyContent: h.PolicyContent,
+	})
+	h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "authorized", Actor: "user-jdoe"})
+	h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "active", Actor: "user-jdoe"})
+
+	// Build a T4 request that would escalate
+	target := "https://app.acme.example/api/v2"
+
+	// Issue a commitment receipt for it (signed by the approver, not the operator!)
+	// SignedAt must align with the evaluate's synthetic time, otherwise the
+	// receipt appears expired in the synthetic timeline.
+	syntheticNow := time.Date(2026, 5, 22, 9, 30, 0, 0, time.FixedZone("EDT", -4*3600))
+	receipt, err := commitment.Issue(commitment.IssueOptions{
+		Request: commitment.RequestSummary{
+			EngagementID: h.EngagementID,
+			Tool:         "burp",
+			Target:       target,
+			Action:       "scan",
+			Category:     "exploitation",
+			RiskTier:     "T4",
+		},
+		SignedBy:  "user-jdoe",
+		Reason:    "approved per OOB",
+		SignedAt:  syntheticNow,
+		ExpiresIn: 60 * time.Minute,
+	}, h.ApproverPriv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiptYAML, err := yaml.Marshal(receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, body := h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/evaluate", EvaluateRequest{
+		Target:          target,
+		Tool:            "burp",
+		Action:          "scan",
+		Category:        "exploitation",
+		RiskTier:        "T4",
+		CallerClearance: "CUI",
+		Commitments:     []string{string(receiptYAML)},
+		At:              time.Date(2026, 5, 22, 10, 0, 0, 0, time.FixedZone("EDT", -4*3600)),
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status: got %d body=%s", resp.StatusCode, body)
+	}
+	var er EvaluateResponse
+	_ = json.Unmarshal(body, &er)
+	// A T4 exploitation request without commitments would escalate at
+	// ToolCallInspectorCheck. With a valid commitment, the check passes,
+	// and the final response comes from a later check in the pipeline
+	// (currently RateLimitCheck). Test that decision is allow — the
+	// structural proof that HITL was satisfied is the absence of escalation.
+	if er.Decision != "allow" {
+		t.Errorf("expected allow (HITL satisfied by receipt), got %+v", er)
+	}
+}
+
+func TestRecoveryMiddleware(t *testing.T) {
+	// Construct a server with a panicking handler to confirm recovery returns 500.
+	dir := t.TempDir()
+	auditKey := make([]byte, 32)
+	auditWriter, _ := audit.NewWriter(filepath.Join(dir, "chain.jsonl"), auditKey)
+	defer auditWriter.Close()
+	store, _ := engagement.OpenSQLite(filepath.Join(dir, "store.db"), auditWriter)
+	defer store.Close() //nolint:errcheck
+	pub, _ := fixedKeypair(99)
+	srv, _ := New(ServerConfig{
+		EngagementStore: store,
+		AuditWriter:     auditWriter,
+		OperatorPub:     pub,
+		AuthTokens:      map[string]string{"t": "u"},
+		Logger:          log.New(io.Discard, "", 0),
+	})
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/panic", func(_ http.ResponseWriter, _ *http.Request) {
+		panic("synthetic")
+	})
+	wrapped := srv.recoveryMiddleware(mux)
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("GET", "/panic", nil)
+	wrapped.ServeHTTP(w, r)
+	if w.Code != http.StatusInternalServerError {
+		t.Errorf("expected 500 on panic, got %d", w.Code)
+	}
+}
+
+// Reserved imports (avoid unused warnings if a test gets removed)
+var _ = hex.EncodeToString
+var _ = os.Stat
