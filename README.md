@@ -4,10 +4,11 @@
 
 A signet-gated, scope-as-code, capability-bounded AI red team platform for federal and authorized commercial offensive security engagements. Built to be the missing piece between "AI does pentesting" demos and offensive tooling that a federal customer will actually buy and run inside their enclave.
 
-**Status:** Phase 0. Planning corpus complete (~7,200 lines across 26 docs). Three production binaries shipping:
+**Status:** Phase 0. Planning corpus complete (~7,200 lines across 26 docs). Four production binaries shipping:
 - `auspex-policyc` — engagement policy compiler (parse/validate/lint/canonicalize/compile/sign/verify)
 - `auspex-audit` — tamper-evident audit chain (writer + verifier)
 - `auspex-engagement` — engagement state machine (create/authorize/activate/pause/resume/close, audit-coupled, SQLite-backed)
+- `auspex-gate` — in-process policy gate; loads signed engagement policy, verifies operator signature, evaluates targets against the check pipeline (OOSAddressCheck implemented; rest of standard set arrives over Phase 0)
 **License:** TBD (see [docs/12-GTM.md](docs/12-GTM.md) — likely dual: AGPL community core + commercial federal edition).
 
 ## Quick start (auspex-policyc)
@@ -80,6 +81,41 @@ Full engagement-creation flow:
 ```
 
 State machine: `draft → authorized → active ⇄ paused → contraction_pending → cleanup → closed → archived`. Illegal transitions refused with explicit errors. Every transition is HMAC-chained in the audit ledger; tampering with any entry breaks verification at the offending offset.
+
+## The wedge made executable (auspex-gate)
+
+```bash
+# Evaluate a target against a signed engagement policy
+./bin/auspex-gate evaluate --policy eng.signet.yaml --pubkey op.pub.pem --target 198.51.100.42
+ALLOW (check=OOSAddressCheck)
+  target: 198.51.100.42
+  rule: 198.51.100.0/24
+
+./bin/auspex-gate evaluate --policy eng.signet.yaml --pubkey op.pub.pem --target 10.10.0.42
+REFUSE: OOS_NETWORK_REFUSAL (check=OOSAddressCheck)
+  target: 10.10.0.42
+  rule: 10.0.0.0/8
+  message: target "10.10.0.42" ⊂ out_of_scope_network "10.0.0.0/8"
+exit: 1
+
+./bin/auspex-gate evaluate --policy eng.signet.yaml --pubkey op.pub.pem --target 8.8.8.8
+REFUSE: UNDECLARED_TARGET (check=OOSAddressCheck)
+  target: 8.8.8.8
+  message: target "8.8.8.8" not in any scope rule
+exit: 1
+```
+
+Tampering with a signed policy breaks verification immediately:
+
+```bash
+# Modify in_scope_networks in the signed policy file
+sed -i 's/198.51.100.0\/24/198.52.0.0\/24/' eng.signet.yaml
+./bin/auspex-gate evaluate --policy eng.signet.yaml --pubkey op.pub.pem --target 198.51.100.42
+Error: policy signature does not verify
+exit: 2
+```
+
+Optional `--audit` and `--audit-key` flags log every decision to the engagement audit chain. Federal AOs can replay any decision, verify the signed policy, and confirm the chain offline.
 **Sister projects:**
 - [signet](https://github.com/jeranaias/signet) — capability gate (load-bearing dependency)
 - [mycelium](https://github.com/jeranaias/mycelium) — distributed local-first inference (load-bearing for IL5)

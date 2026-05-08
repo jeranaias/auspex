@@ -106,13 +106,60 @@ func Verify(p *SignetPolicy, pub ed25519.PublicKey) error {
 }
 
 // canonicalForSigning emits the policy's canonical YAML with signature
-// fields zeroed. Equivalent to "the bytes that would be signed."
+// fields zeroed and pipeline configs normalized.
+//
+// Pipeline normalization: typed Config structs are round-tripped to
+// map[string]any so the marshaled form is stable across sign/verify
+// cycles. Without normalization, sign-time produces struct-order YAML
+// (declaration order) while verify-time after deserialization produces
+// map-order YAML (alphabetical), causing legitimate signatures to fail
+// verification.
 func canonicalForSigning(p *SignetPolicy) ([]byte, error) {
+	norm, err := normalizeForCanonical(p)
+	if err != nil {
+		return nil, err
+	}
+	return yaml.Marshal(norm)
+}
+
+func normalizeForCanonical(p *SignetPolicy) (*SignetPolicy, error) {
 	clone := *p
 	clone.Signature = ""
 	clone.SignedBy = ""
 	clone.SignedAt = time.Time{}
-	return yaml.Marshal(&clone)
+
+	// Deep-copy pipeline so we can normalize without mutating input.
+	clone.Pipeline = make([]SignetCheck, len(p.Pipeline))
+	for i, c := range p.Pipeline {
+		clone.Pipeline[i] = SignetCheck{Check: c.Check}
+		if c.Config == nil {
+			continue
+		}
+
+		// Already a map: copy as-is, dropping empties.
+		if m, ok := c.Config.(map[string]any); ok {
+			if len(m) == 0 {
+				continue
+			}
+			clone.Pipeline[i].Config = m
+			continue
+		}
+
+		// Typed struct: round-trip through YAML to convert to map.
+		b, err := yaml.Marshal(c.Config)
+		if err != nil {
+			return nil, fmt.Errorf("normalize check %s: %w", c.Check, err)
+		}
+		var m map[string]any
+		if err := yaml.Unmarshal(b, &m); err != nil {
+			return nil, fmt.Errorf("normalize check %s: %w", c.Check, err)
+		}
+		if len(m) == 0 {
+			continue
+		}
+		clone.Pipeline[i].Config = m
+	}
+	return &clone, nil
 }
 
 // --- key management ---
