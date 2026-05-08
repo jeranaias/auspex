@@ -36,6 +36,34 @@ func Canonical(doc *Engagement) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// CanonicalSignetPolicy returns a deterministic YAML serialization of a
+// compiled signet policy, suitable for review or hash computation.
+func CanonicalSignetPolicy(p *SignetPolicy) ([]byte, error) {
+	if p == nil {
+		return nil, fmt.Errorf("nil policy")
+	}
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(p); err != nil {
+		return nil, fmt.Errorf("yaml encode: %w", err)
+	}
+	if err := enc.Close(); err != nil {
+		return nil, fmt.Errorf("yaml close: %w", err)
+	}
+	return buf.Bytes(), nil
+}
+
+// CanonicalSignetHash returns the SHA-256 hash of the canonical signet policy form.
+func CanonicalSignetHash(p *SignetPolicy) (string, error) {
+	canon, err := CanonicalSignetPolicy(p)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(canon)
+	return "sha256:" + hex.EncodeToString(sum[:]), nil
+}
+
 // CanonicalHash returns the SHA-256 hash of the canonical form, as hex.
 //
 // This is the value that becomes the engagement's identity in the audit chain

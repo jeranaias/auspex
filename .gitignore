@@ -36,6 +36,10 @@ audit-chains/
 *.hmac.key
 cred-store-data/
 
+# Exceptions: testdata fixtures and golden files ARE source-controlled
+!**/testdata/**/*.signet.yaml
+!**/testdata/**/*.engagement.yaml
+
 # Secrets (any pattern)
 .env
 .env.*

@@ -43,6 +43,7 @@ The schema is documented in docs/02-SCOPE-AS-CODE.md.`,
 		newCanonicalCmd(),
 		newHashCmd(),
 		newCheckCmd(),
+		newCompileCmd(),
 	)
 	return root
 }
@@ -203,6 +204,81 @@ func newCheckCmd() *cobra.Command {
 		}
 		fmt.Fprintf(out, "  hash:     %s\n", h)
 
+		return nil
+	}
+	return cmd
+}
+
+func newCompileCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "compile <file>",
+		Short: "Compile engagement.yaml → engagement.signet.yaml (v0.2)",
+		Long: `Compile a validated engagement policy into the signet-native
+runtime artifact.
+
+The compile pipeline runs validate + lint + transform; refuses on any
+validation or lint error. Output is unsigned; use 'sign' (v0.3) to
+attach an operator commitment receipt.`,
+		Args: cobra.ExactArgs(1),
+	}
+	output := cmd.Flags().StringP("output", "o", "-", "Output file (- for stdout)")
+	ledgerTmpl := cmd.Flags().String("ledger-path-template", "",
+		"Template for AuditConfig.LedgerPath ({id} substituted); empty = default")
+	hmacTmpl := cmd.Flags().String("hmac-key-ref-template", "",
+		"Template for AuditConfig.HMACKeyRef ({id} substituted); empty = default")
+	skipLint := cmd.Flags().Bool("skip-lint", false,
+		"Skip lint phase (validation still runs)")
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		doc, err := policy.ParseFile(args[0])
+		if err != nil {
+			return err
+		}
+
+		if errs := policy.Validate(doc); errs.HasErrors() {
+			fmt.Fprintln(cmd.OutOrStderr(), errs.Error())
+			return fmt.Errorf("validation failed")
+		}
+
+		if !*skipLint {
+			issues := policy.Lint(doc)
+			if issues.HasErrors() {
+				writeIssues(cmd.OutOrStderr(), issues)
+				return fmt.Errorf("lint failed")
+			}
+		}
+
+		opts := policy.DefaultCompileOptions()
+		if *ledgerTmpl != "" {
+			opts.LedgerPathTemplate = *ledgerTmpl
+		}
+		if *hmacTmpl != "" {
+			opts.HMACKeyRefTemplate = *hmacTmpl
+		}
+
+		compiled, err := policy.Compile(doc, opts)
+		if err != nil {
+			return err
+		}
+
+		out, err := policy.CanonicalSignetPolicy(compiled)
+		if err != nil {
+			return err
+		}
+
+		var w io.Writer
+		if *output == "-" {
+			w = cmd.OutOrStdout()
+		} else {
+			f, err := os.Create(*output) //nolint:gosec
+			if err != nil {
+				return err
+			}
+			defer f.Close() //nolint:errcheck
+			w = f
+		}
+		if _, err := w.Write(out); err != nil {
+			return err
+		}
 		return nil
 	}
 	return cmd
