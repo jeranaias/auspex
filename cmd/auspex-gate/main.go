@@ -59,6 +59,10 @@ func newEvaluateCmd() *cobra.Command {
 		"Request risk tier: T0..T7 (default T0)")
 	atArg := cmd.Flags().String("at", "",
 		"Evaluate as if this were the current time (RFC3339, e.g., 2026-05-25T10:00:00Z); default: now")
+	clearance := cmd.Flags().String("clearance", "",
+		"Caller clearance: UNCLASS | UNCLASS//FOUO | CUI | SECRET | TS | TS//SCI")
+	action := cmd.Flags().String("action", "",
+		"Action class: scan | social_eng | physical | persistence | exfil | cred_reuse | destruction")
 	auditPath := cmd.Flags().String("audit", "",
 		"Audit chain JSONL path; if set, the decision is logged")
 	auditKey := cmd.Flags().String("audit-key", "",
@@ -90,12 +94,14 @@ func newEvaluateCmd() *cobra.Command {
 			at = parsed.UTC()
 		}
 		req := gate.Request{
-			Target:   *target,
-			Tool:     *tool,
-			Caller:   *caller,
-			Category: gate.Category(*category),
-			RiskTier: gate.RiskTier(*riskTier),
-			At:       at,
+			Target:          *target,
+			Tool:            *tool,
+			Caller:          *caller,
+			Category:        gate.Category(*category),
+			RiskTier:        gate.RiskTier(*riskTier),
+			CallerClearance: *clearance,
+			Action:          *action,
+			At:              at,
 		}
 
 		result := g.Evaluate(req)

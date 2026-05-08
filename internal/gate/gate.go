@@ -137,10 +137,24 @@ func buildCheck(sc policy.SignetCheck) (Check, error) {
 			return nil, fmt.Errorf("ToolCallInspectorCheck: %w", err)
 		}
 		return NewToolCallInspectorCheck(cfg), nil
+	case "ClassificationGateCheck":
+		var cfg policy.ClassificationGateCheckConfig
+		if err := decodeConfig(sc.Config, &cfg); err != nil {
+			return nil, fmt.Errorf("ClassificationGateCheck: %w", err)
+		}
+		check, err := NewClassificationGateCheck(cfg)
+		if err != nil {
+			return nil, err
+		}
+		return check, nil
+	case "ROEViolationCheck":
+		var cfg policy.ROEViolationCheckConfig
+		if err := decodeConfig(sc.Config, &cfg); err != nil {
+			return nil, fmt.Errorf("ROEViolationCheck: %w", err)
+		}
+		return NewROEViolationCheck(cfg), nil
 	case
 		"OwnerResolutionCheck",
-		"ClassificationGateCheck",
-		"ROEViolationCheck",
 		"RateLimitCheck",
 		"BurnRiskCheck",
 		"PromptInjectionCheck",

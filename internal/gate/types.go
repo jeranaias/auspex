@@ -75,6 +75,17 @@ type Request struct {
 	// ToolCallInspectorCheck. Empty string treated as T0.
 	RiskTier RiskTier
 
+	// CallerClearance is the operator's clearance level
+	// (UNCLASS / UNCLASS//FOUO / CUI / SECRET / TS / TS//SCI).
+	// Used by ClassificationGateCheck. Empty string treated as UNCLASS.
+	CallerClearance string
+
+	// Action is the action class the request represents
+	// (e.g., "scan", "social_eng", "persistence", "exfil", "cred_reuse").
+	// Used by ROEViolationCheck. Empty string treated as a generic action
+	// not subject to red-line refusal.
+	Action string
+
 	// At is the request time. Zero means "now".
 	At time.Time
 }
