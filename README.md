@@ -1,0 +1,85 @@
+# auspex
+
+> **The model proposes. signet authorizes. auspex executes only what's allowed.**
+
+A signet-gated, scope-as-code, capability-bounded AI red team platform for federal and authorized commercial offensive security engagements. Built to be the missing piece between "AI does pentesting" demos and offensive tooling that a federal customer will actually buy and run inside their enclave.
+
+**Status:** plan. No code yet. This repo is the design.
+**License:** TBD (see [docs/12-GTM.md](docs/12-GTM.md) — likely dual: AGPL community core + commercial federal edition).
+**Sister projects:**
+- [signet](https://github.com/jeranaias/signet) — capability gate (load-bearing dependency)
+- [mycelium](https://github.com/jeranaias/mycelium) — distributed local-first inference (load-bearing for IL5)
+- [rigrun](https://github.com/jeranaias/rigrun) — classification-aware LLM router
+
+---
+
+## The wedge in one paragraph
+
+Existing AI red team tools (XBOW, Horizon3 NodeZero, Pentera, HackerGPT, PentestGPT) compete on agent capability — "how good is the AI at finding bugs." That race converges. The unsolved problem is governance: every one of them treats the LLM as if its compliance with prompt-stated rules is load-bearing, which is the same architectural mistake that produced the Replit incident, the Cursor data exfil, and a dozen unreported customer-facing failures. **Auspex inverts the assumption.** The model is treated as adversarial input. Every tool call passes through signet checks before it fires. Scope, classification, time windows, and ROE are compiled from the SOW into executable policy the model cannot influence. Audit is HMAC-chained and federally admissible. That's a defensible product wedge, not just a feature list — and it maps cleanly onto a federal buyer who has been told for two years that "agentic security tools are coming" and has not yet seen one they can run inside an IL5 enclave.
+
+## Why this is buildable from where we are
+
+This isn't a greenfield bet. Critical substrate already exists:
+
+- **signet** ships the capability gate, audit chain, classification gate, prompt-injection check, scope-drift check, and tool-call risk-tier inspector. Auspex uses signet directly; we are the **first first-class consumer of signet's full pipeline**, which simultaneously hardens signet via dogfooding.
+- **mycelium** ships distributed MoE inference with mTLS/mDNS, dead-man switch, and TAK/ATAK integration. Auspex uses mycelium for engagements where data cannot leave the enclave. No competitor has this. It's a federal sales unlock.
+- **rigrun** ships classification-aware LLM routing. Auspex uses rigrun to route per-engagement based on the SOW's data classification.
+- **ExpertDrivenDevelopment** (the methodology doc Jesse already published for DoW personnel) frames the user model: experienced operators leveraging AI as a force multiplier, not autonomous replacement.
+
+Auspex is the integration product these components have been waiting for.
+
+## What this is NOT
+
+- Not a Cobalt Strike clone. We orchestrate operator tooling; we do not ship novel implants. The EDR cat-and-mouse treadmill is a losing strategy for a non-criminal product.
+- Not a "self-serve SaaS for anyone with a credit card." Distribution is closed-beta to authorized teams under SOW. See [docs/13-RISK-REGISTER.md](docs/13-RISK-REGISTER.md).
+- Not a replacement for senior pentesters. Force multiplier under their direction. The product wedge dies the moment we sell otherwise.
+- Not a "let the agent loose" tool. Every consequential action has a signet receipt and (for high-tier ops) human commitment.
+
+## Plan structure
+
+| Doc | Purpose |
+|---|---|
+| [00-VISION-AND-WEDGE.md](docs/00-VISION-AND-WEDGE.md) | What we're building, who buys, what's defensible |
+| [01-ARCHITECTURE.md](docs/01-ARCHITECTURE.md) | System architecture, components, data flow |
+| [02-SCOPE-AS-CODE.md](docs/02-SCOPE-AS-CODE.md) | The moat: SOW → executable policy compiler |
+| [03-AGENT-ROLES.md](docs/03-AGENT-ROLES.md) | Multi-agent specialization and orchestration |
+| [04-SIGNET-INTEGRATION.md](docs/04-SIGNET-INTEGRATION.md) | Risk tiers, checks, audit, custom plugins |
+| [05-MYCELIUM-INTEGRATION.md](docs/05-MYCELIUM-INTEGRATION.md) | Local-first inference for sensitive engagements |
+| [06-MODULES.md](docs/06-MODULES.md) | Recon / Vuln / Web / AD / Post-Ex / Reporting |
+| [07-KNOWLEDGE-FABRIC.md](docs/07-KNOWLEDGE-FABRIC.md) | CVE / ATT&CK / OSINT / engagement memory |
+| [08-TOOL-FABRIC.md](docs/08-TOOL-FABRIC.md) | Wrapping nmap / BloodHound / NetExec / Sliver as gated MCP tools |
+| [09-REPORTING-AND-EVIDENCE.md](docs/09-REPORTING-AND-EVIDENCE.md) | Federal-grade deliverables, evidence chain |
+| [10-COMPLIANCE.md](docs/10-COMPLIANCE.md) | NIST 800-53, FedRAMP path, IL5, CMMC L3 |
+| [11-ROADMAP.md](docs/11-ROADMAP.md) | Phases 0–8, MVP through GA |
+| [12-GTM.md](docs/12-GTM.md) | Federal-first GTM, design partners, pricing |
+| [13-RISK-REGISTER.md](docs/13-RISK-REGISTER.md) | Dual-use, EDR treadmill, legal, distribution |
+| [14-COMPETITION.md](docs/14-COMPETITION.md) | XBOW / Horizon3 / Pentera / PentestGPT / HackerGPT teardown |
+| [THREAT-MODEL.md](THREAT-MODEL.md) | Attacker against the platform itself |
+| [EXPORT_CONTROLS.md](EXPORT_CONTROLS.md) | ITAR / EAR / dual-use software considerations |
+| [SECURITY.md](SECURITY.md) | Vulnerability disclosure for the platform |
+
+## Naming
+
+`auspex` is the working code name. Roman augurs interpreted signs (recon parallel) and operated under priestly authority (signet parallel). It pairs thematically with signet without collision. Final product name is a marketing decision; the symbolic pairing of *auspex proposes / signet authorizes* should survive any rename.
+
+Alternatives considered and parked: chimera (multi-agent), huginn (Norse recon raven), praetor (Roman magistrate), wraith, obsidian (taken), vanguard (taken), meridian (taken).
+
+## How to read this
+
+Read in this order if you have ~30 minutes:
+1. [00-VISION-AND-WEDGE.md](docs/00-VISION-AND-WEDGE.md) — *why*
+2. [01-ARCHITECTURE.md](docs/01-ARCHITECTURE.md) — *what*
+3. [02-SCOPE-AS-CODE.md](docs/02-SCOPE-AS-CODE.md) — *the moat*
+4. [11-ROADMAP.md](docs/11-ROADMAP.md) — *when*
+5. [12-GTM.md](docs/12-GTM.md) — *who pays*
+
+Read everything if you're considering co-founding or investing.
+
+## Open decisions
+
+Tracked in [docs/OPEN-DECISIONS.md](docs/OPEN-DECISIONS.md). The big ones:
+
+- **Co-founder.** A senior offensive operator with federal Rolodex is the highest-leverage hire. Without this, the product decisions will be subtly wrong. Finding this person is the gating activity for committing real engineering hours.
+- **Entity.** Thornveil product or separate entity. Federal positioning argues Thornveil; speed argues separate.
+- **License.** Dual-license vs proprietary. Recommendation: AGPL community core, commercial federal edition. See [12-GTM.md](docs/12-GTM.md).
+- **C2 posture.** Wrap Sliver/Havoc/Mythic vs ship our own. Strongly lean wrap.

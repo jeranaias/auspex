@@ -1,0 +1,58 @@
+# Build artifacts
+build/
+dist/
+target/
+out/
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Language-specific
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+venv/
+*.egg-info/
+node_modules/
+.next/
+.parcel-cache/
+
+# IDE / editor
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+
+# Engagement-specific (must NEVER be committed)
+engagements/
+evidence/
+audit-chains/
+*.signet.yaml
+*.engagement.yaml
+*.hmac.key
+cred-store-data/
+
+# Secrets (any pattern)
+.env
+.env.*
+*.pem
+*.key
+*.crt
+secrets/
+.secrets/
+
+# Logs
+*.log
+logs/
+
+# Test fixtures with possible sensitive data
+test-fixtures/customer-*/
+test-fixtures/engagement-*/
+
+# Generated docs
+docs/_build/
+docs/site/

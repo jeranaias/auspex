@@ -1,0 +1,26 @@
+auspex
+Copyright (c) 2026 Thornveil LLC
+
+This is a planning repository. No code yet. Architecture and roadmap docs only.
+
+Sister projects depended on:
+- signet (Thornveil LLC, Apache-2.0) — capability gate
+- mycelium (Thornveil LLC, proprietary) — distributed local-first inference
+- rigrun (Thornveil LLC, proprietary) — classification-aware LLM router
+
+Tools that auspex orchestrates (third-party, respective licenses):
+- nmap (Nmap Project, custom license)
+- masscan (Robert Graham, AGPL-3.0)
+- ffuf (joohoi, MIT)
+- BloodHound CE (SpecterOps, GPL-3.0)
+- NetExec (NetExec contributors, BSD-2-Clause)
+- Impacket (Fortra, Apache-2.0 modified)
+- Nuclei (Project Discovery, MIT)
+- Sliver (Bishop Fox, GPL-3.0)
+- Mythic (its0x08 et al, BSD-3-Clause)
+- Havoc (C5pider, GPL-3.0)
+- Burp Suite (PortSwigger, commercial)
+- ZAP (ZAP contributors, Apache-2.0)
+- sqlmap (sqlmap project, GPL-2.0)
+
+License compatibility analysis pending counsel review per [docs/12-GTM.md](docs/12-GTM.md).
