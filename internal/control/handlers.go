@@ -1,20 +1,26 @@
 package control
 
 import (
+	"context"
 	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"time"
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/jeranaias/auspex/internal/audit"
 	"github.com/jeranaias/auspex/internal/commitment"
 	"github.com/jeranaias/auspex/internal/engagement"
 	"github.com/jeranaias/auspex/internal/gate"
 	"github.com/jeranaias/auspex/internal/policy"
+	"github.com/jeranaias/auspex/internal/wrapper"
 )
 
 // --- /healthz, /v1/version ---
@@ -280,6 +286,230 @@ func (s *Server) handleEvaluate(w http.ResponseWriter, r *http.Request) {
 		Detail:      result.Detail,
 		EvaluatedAt: result.EvaluatedAt,
 	})
+}
+
+// --- POST /v1/engagements/{id}/invoke ---
+
+func (s *Server) handleInvoke(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	if s.wrapperRegistry == nil {
+		writeError(w, http.StatusServiceUnavailable, "wrappers_disabled",
+			"wrapper registry not configured on this server")
+		return
+	}
+
+	var req InvokeRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	if req.Tool == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "tool required")
+		return
+	}
+
+	// Look up engagement; require active state.
+	eng, err := s.store.Get(r.Context(), id)
+	if errors.Is(err, engagement.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found",
+			fmt.Sprintf("engagement %s not found", id))
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
+	if eng.State != engagement.StateActive {
+		writeError(w, http.StatusConflict, "engagement_not_active",
+			fmt.Sprintf("engagement is %s; only active engagements accept invocations", eng.State))
+		return
+	}
+
+	// Look up gate
+	s.gateMu.RLock()
+	g, gateLoaded := s.gates[id]
+	s.gateMu.RUnlock()
+	if !gateLoaded {
+		writeError(w, http.StatusServiceUnavailable, "gate_not_loaded",
+			"gate cache empty; recreate engagement (v0.2 will persist)")
+		return
+	}
+
+	// Look up wrapper
+	wp, ok := s.wrapperRegistry.Get(req.Tool)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "wrapper_not_registered",
+			fmt.Sprintf("wrapper %q not registered", req.Tool))
+		return
+	}
+
+	// Decode commitments
+	commitments := make([]*commitment.Receipt, 0, len(req.Commitments))
+	for i, c := range req.Commitments {
+		rec, err := commitment.ParseReceipt([]byte(c))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_commitment",
+				fmt.Sprintf("commitment[%d]: %v", i, err))
+			return
+		}
+		commitments = append(commitments, rec)
+	}
+
+	at := req.At
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+
+	// Default category/risk-tier from wrapper if not provided
+	cat := req.Category
+	if cat == "" {
+		cat = wp.Category()
+	}
+	rt := req.RiskTier
+	if rt == "" {
+		rt = wp.RiskTier()
+	}
+
+	caller := callerFromContext(r.Context())
+	gateReq := gate.Request{
+		Target:          req.Target,
+		Tool:            req.Tool,
+		Caller:          caller,
+		Action:          req.Action,
+		Category:        gate.Category(cat),
+		RiskTier:        gate.RiskTier(rt),
+		Classification:  req.Classification,
+		CallerClearance: req.CallerClearance,
+		Commitments:     commitments,
+		ApproverKeys:    s.approverKeys,
+		At:              at,
+	}
+
+	// Gate evaluation
+	result := g.Evaluate(gateReq)
+	resp := InvokeResponse{
+		Decision: string(result.Decision),
+		Reason:   result.Reason,
+		Check:    result.Check,
+		Detail:   result.Detail,
+	}
+
+	// Audit the gate decision
+	if s.auditWriter != nil {
+		auditOutcome := audit.OutcomeAllow
+		switch result.Decision {
+		case gate.DecisionRefuse:
+			auditOutcome = audit.OutcomeRefuse
+		case gate.DecisionEscalate:
+			auditOutcome = audit.OutcomeEscalate
+		}
+		if _, err := s.auditWriter.Append(audit.Entry{
+			EngagementID: id,
+			Kind:         audit.KindCheckResult,
+			Stage:        audit.StageAdmission,
+			Check:        result.Check,
+			Outcome:      auditOutcome,
+			Detail: map[string]any{
+				"target":   req.Target,
+				"tool":     req.Tool,
+				"category": cat,
+				"caller":   caller,
+				"reason":   result.Reason,
+			},
+		}); err != nil {
+			s.logger.Printf("warn: audit gate decision: %v", err)
+		}
+	}
+
+	// On non-allow, return without executing
+	if result.Decision != gate.DecisionAllow {
+		writeJSON(w, http.StatusOK, resp)
+		return
+	}
+
+	// Execute the wrapper
+	invocationID, err := newInvocationID()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
+	evidenceRoot := s.evidenceRoot
+	if evidenceRoot == "" {
+		evidenceRoot = "evidence"
+	}
+	evidenceDir := filepath.Join(evidenceRoot, id, invocationID)
+
+	inv := wrapper.Invocation{
+		EngagementID: id,
+		InvocationID: invocationID,
+		Target:       req.Target,
+		Params:       req.Params,
+		Operator:     caller,
+		EvidenceDir:  evidenceDir,
+		Timeout:      60 * time.Second,
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), inv.Timeout)
+	defer cancel()
+
+	wrapperOutput, err := wp.Execute(ctx, inv)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "execute_failed", err.Error())
+		return
+	}
+
+	manifest, err := wrapper.WriteEvidence(evidenceDir, inv, wrapperOutput, req.Tool)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "evidence_failed", err.Error())
+		return
+	}
+
+	resp.Execution = &InvokeExecution{
+		InvocationID: invocationID,
+		ExitCode:     wrapperOutput.ExitCode,
+		DurationMS:   wrapperOutput.Duration.Milliseconds(),
+		FindingCount: len(wrapperOutput.Findings),
+		BundleHash:   manifest.BundleHash,
+		EvidenceDir:  evidenceDir,
+		StartedAt:    wrapperOutput.StartedAt,
+		CompletedAt:  wrapperOutput.CompletedAt,
+		SideEffects:  wrapperOutput.SideEffects,
+	}
+
+	// Audit the invocation
+	if s.auditWriter != nil {
+		if _, err := s.auditWriter.Append(audit.Entry{
+			EngagementID: id,
+			Kind:         audit.KindToolInvocation,
+			Stage:        audit.StageRecord,
+			Outcome:      audit.OutcomeRecord,
+			Detail: map[string]any{
+				"tool":          req.Tool,
+				"target":        req.Target,
+				"invocation_id": invocationID,
+				"exit_code":     wrapperOutput.ExitCode,
+				"finding_count": len(wrapperOutput.Findings),
+				"bundle_hash":   manifest.BundleHash,
+				"evidence_dir":  evidenceDir,
+			},
+		}); err != nil {
+			s.logger.Printf("warn: audit invocation: %v", err)
+		}
+	}
+
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// newInvocationID generates a sortable, unique invocation identifier.
+func newInvocationID() (string, error) {
+	rnd := make([]byte, 4)
+	if _, err := rand.Read(rnd); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("inv-%s-%s",
+		time.Now().UTC().Format("20060102-150405"),
+		hex.EncodeToString(rnd)), nil
 }
 
 // --- helpers ---

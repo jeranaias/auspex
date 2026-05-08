@@ -85,6 +85,55 @@ type EvaluateResponse struct {
 	EvaluatedAt time.Time      `json:"evaluated_at"`
 }
 
+// InvokeRequest invokes a tool wrapper under gate-enforced policy.
+//
+// Process: server evaluates the request via the gate; on allow, the
+// named wrapper executes; on refuse/escalate, no execution happens
+// and the response carries the gate's reason.
+type InvokeRequest struct {
+	// Tool is the wrapper name (must be registered, e.g., "synthetic_recon").
+	Tool string `json:"tool"`
+
+	Target          string         `json:"target"`
+	Action          string         `json:"action,omitempty"`
+	Category        string         `json:"category,omitempty"`
+	RiskTier        string         `json:"risk_tier,omitempty"`
+	Classification  string         `json:"classification,omitempty"`
+	CallerClearance string         `json:"caller_clearance,omitempty"`
+	Commitments     []string       `json:"commitments,omitempty"` // YAML-serialized receipts
+	Params          map[string]any `json:"params,omitempty"`
+	At              time.Time      `json:"at,omitempty"`
+}
+
+// InvokeResponse carries gate decision + (on allow) wrapper execution result.
+type InvokeResponse struct {
+	// Decision is one of allow / refuse / escalate. Always populated.
+	Decision string `json:"decision"`
+	Reason   string `json:"reason"`
+	Check    string `json:"check"`
+
+	// Detail carries gate result detail (e.g., approver list on escalate,
+	// rule that matched on refuse).
+	Detail map[string]any `json:"detail,omitempty"`
+
+	// Execution is populated only when Decision == "allow" and the
+	// wrapper completed.
+	Execution *InvokeExecution `json:"execution,omitempty"`
+}
+
+// InvokeExecution describes a completed wrapper invocation.
+type InvokeExecution struct {
+	InvocationID string    `json:"invocation_id"`
+	ExitCode     int       `json:"exit_code"`
+	DurationMS   int64     `json:"duration_ms"`
+	FindingCount int       `json:"finding_count"`
+	BundleHash   string    `json:"bundle_hash"`
+	EvidenceDir  string    `json:"evidence_dir"`
+	StartedAt    time.Time `json:"started_at"`
+	CompletedAt  time.Time `json:"completed_at"`
+	SideEffects  []string  `json:"side_effects,omitempty"`
+}
+
 // VersionResponse is the /v1/version payload.
 type VersionResponse struct {
 	Version   string `json:"version"`

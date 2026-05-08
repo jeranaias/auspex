@@ -14,6 +14,7 @@ import (
 	"github.com/jeranaias/auspex/internal/audit"
 	"github.com/jeranaias/auspex/internal/engagement"
 	"github.com/jeranaias/auspex/internal/gate"
+	"github.com/jeranaias/auspex/internal/wrapper"
 )
 
 // Version is set at link time.
@@ -45,6 +46,14 @@ type Server struct {
 	// authTokens maps bearer-token to operator identity.
 	authTokens map[string]string
 
+	// wrapperRegistry holds tool wrappers available for invocation.
+	// Optional: if nil, /invoke returns 503.
+	wrapperRegistry *wrapper.Registry
+
+	// evidenceRoot is the parent directory under which per-engagement /
+	// per-invocation evidence bundles are written.
+	evidenceRoot string
+
 	logger *log.Logger
 }
 
@@ -67,6 +76,14 @@ type ServerConfig struct {
 	// AuthTokens maps bearer-token strings to operator identifier.
 	AuthTokens map[string]string
 
+	// WrapperRegistry holds tool wrappers available for invocation.
+	// Optional: if nil, /invoke returns 503.
+	WrapperRegistry *wrapper.Registry
+
+	// EvidenceRoot is the parent directory under which per-engagement /
+	// per-invocation evidence bundles are written.
+	EvidenceRoot string
+
 	// Logger; defaults to stderr.
 	Logger *log.Logger
 }
@@ -86,14 +103,16 @@ func New(cfg ServerConfig) (*Server, error) {
 		cfg.Logger = log.Default()
 	}
 	return &Server{
-		cfg:          cfg,
-		store:        cfg.EngagementStore,
-		auditWriter:  cfg.AuditWriter,
-		gates:        map[string]*gate.Gate{},
-		approverKeys: cfg.ApproverKeys,
-		operatorPub:  cfg.OperatorPub,
-		authTokens:   cfg.AuthTokens,
-		logger:       cfg.Logger,
+		cfg:             cfg,
+		store:           cfg.EngagementStore,
+		auditWriter:     cfg.AuditWriter,
+		gates:           map[string]*gate.Gate{},
+		approverKeys:    cfg.ApproverKeys,
+		operatorPub:     cfg.OperatorPub,
+		authTokens:      cfg.AuthTokens,
+		wrapperRegistry: cfg.WrapperRegistry,
+		evidenceRoot:    cfg.EvidenceRoot,
+		logger:          cfg.Logger,
 	}, nil
 }
 
@@ -113,6 +132,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/engagements/{id}", s.authMiddleware(http.HandlerFunc(s.handleGetEngagement)))
 	mux.Handle("POST /v1/engagements/{id}/transition", s.authMiddleware(http.HandlerFunc(s.handleTransitionEngagement)))
 	mux.Handle("POST /v1/engagements/{id}/evaluate", s.authMiddleware(http.HandlerFunc(s.handleEvaluate)))
+	mux.Handle("POST /v1/engagements/{id}/invoke", s.authMiddleware(http.HandlerFunc(s.handleInvoke)))
 
 	// Logging + recovery wraps everything
 	return s.loggingMiddleware(s.recoveryMiddleware(mux))

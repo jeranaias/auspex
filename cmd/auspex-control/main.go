@@ -32,6 +32,7 @@ import (
 	"github.com/jeranaias/auspex/internal/control"
 	"github.com/jeranaias/auspex/internal/engagement"
 	"github.com/jeranaias/auspex/internal/policy"
+	"github.com/jeranaias/auspex/internal/wrapper"
 )
 
 // Version is set at link time.
@@ -71,6 +72,8 @@ func newServeCmd() *cobra.Command {
 		"File mapping bearer tokens to operator IDs (one 'token=identity' per line)")
 	tlsCert := cmd.Flags().String("tls-cert", "", "Optional TLS certificate path")
 	tlsKey := cmd.Flags().String("tls-key", "", "Optional TLS private key path")
+	evidenceRoot := cmd.Flags().String("evidence-root", "evidence",
+		"Parent directory for per-engagement evidence bundles")
 
 	_ = cmd.MarkFlagRequired("audit-key")
 	_ = cmd.MarkFlagRequired("operator-pubkey")
@@ -109,12 +112,18 @@ func newServeCmd() *cobra.Command {
 		}
 		defer store.Close() //nolint:errcheck
 
+		// Register wrappers
+		registry := wrapper.NewRegistry()
+		_ = registry.Register(wrapper.SyntheticReconWrapper{})
+
 		srv, err := control.New(control.ServerConfig{
 			EngagementStore: store,
 			AuditWriter:     auditWriter,
 			OperatorPub:     operatorPub,
 			ApproverKeys:    approverKeys,
 			AuthTokens:      authTokens,
+			WrapperRegistry: registry,
+			EvidenceRoot:    *evidenceRoot,
 			Logger:          log.New(os.Stderr, "auspex-control ", log.LstdFlags),
 		})
 		if err != nil {

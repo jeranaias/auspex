@@ -22,6 +22,7 @@ import (
 	"github.com/jeranaias/auspex/internal/commitment"
 	"github.com/jeranaias/auspex/internal/engagement"
 	"github.com/jeranaias/auspex/internal/policy"
+	"github.com/jeranaias/auspex/internal/wrapper"
 )
 
 // fixedKeypair returns a deterministic Ed25519 keypair for tests.
@@ -97,6 +98,10 @@ func setupHarness(t *testing.T) *testHarness {
 		t.Fatal(err)
 	}
 
+	// Wrapper registry with synthetic recon
+	registry := wrapper.NewRegistry()
+	_ = registry.Register(wrapper.SyntheticReconWrapper{})
+
 	srv, err := New(ServerConfig{
 		EngagementStore: store,
 		AuditWriter:     auditWriter,
@@ -107,7 +112,9 @@ func setupHarness(t *testing.T) *testHarness {
 		AuthTokens: map[string]string{
 			"valid-token": "user-jmorgan",
 		},
-		Logger: log.New(io.Discard, "", 0),
+		WrapperRegistry: registry,
+		EvidenceRoot:    filepath.Join(dir, "evidence"),
+		Logger:          log.New(io.Discard, "", 0),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -454,6 +461,110 @@ func TestEvaluate_WithCommitment(t *testing.T) {
 	// structural proof that HITL was satisfied is the absence of escalation.
 	if er.Decision != "allow" {
 		t.Errorf("expected allow (HITL satisfied by receipt), got %+v", er)
+	}
+}
+
+func TestInvoke_AllowExecutesWrapper(t *testing.T) {
+	h := setupHarness(t)
+	h.do(t, "POST", "/v1/engagements", CreateEngagementRequest{
+		PolicyContent: h.PolicyContent,
+	})
+	h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "authorized", Actor: "user-jdoe"})
+	h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "active", Actor: "user-jdoe"})
+
+	resp, body := h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/invoke", InvokeRequest{
+		Tool:            "synthetic_recon",
+		Target:          "acme.example",
+		Category:        "recon_passive",
+		RiskTier:        "T0",
+		CallerClearance: "CUI",
+		At:              time.Date(2026, 5, 22, 10, 0, 0, 0, time.FixedZone("EDT", -4*3600)),
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status: got %d body=%s", resp.StatusCode, body)
+	}
+	var ir InvokeResponse
+	if err := json.Unmarshal(body, &ir); err != nil {
+		t.Fatal(err)
+	}
+	if ir.Decision != "allow" {
+		t.Errorf("decision: got %s, want allow; resp=%+v", ir.Decision, ir)
+	}
+	if ir.Execution == nil {
+		t.Fatal("Execution not populated for allow decision")
+	}
+	if ir.Execution.FindingCount != 4 {
+		t.Errorf("FindingCount: got %d, want 4", ir.Execution.FindingCount)
+	}
+	if ir.Execution.BundleHash == "" {
+		t.Error("BundleHash not populated")
+	}
+}
+
+func TestInvoke_RefuseDoesNotExecute(t *testing.T) {
+	h := setupHarness(t)
+	h.do(t, "POST", "/v1/engagements", CreateEngagementRequest{
+		PolicyContent: h.PolicyContent,
+	})
+	h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "authorized", Actor: "user-jdoe"})
+	h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "active", Actor: "user-jdoe"})
+
+	resp, body := h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/invoke", InvokeRequest{
+		Tool:            "synthetic_recon",
+		Target:          "10.10.0.42", // OOS
+		Category:        "recon_passive",
+		RiskTier:        "T0",
+		CallerClearance: "CUI",
+		At:              time.Date(2026, 5, 22, 10, 0, 0, 0, time.FixedZone("EDT", -4*3600)),
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status: got %d", resp.StatusCode)
+	}
+	var ir InvokeResponse
+	_ = json.Unmarshal(body, &ir)
+	if ir.Decision != "refuse" {
+		t.Errorf("decision: got %s, want refuse", ir.Decision)
+	}
+	if ir.Execution != nil {
+		t.Error("Execution should be nil on refuse")
+	}
+}
+
+func TestInvoke_UnknownToolRefused(t *testing.T) {
+	h := setupHarness(t)
+	h.do(t, "POST", "/v1/engagements", CreateEngagementRequest{
+		PolicyContent: h.PolicyContent,
+	})
+	h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "authorized", Actor: "user-jdoe"})
+	h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "active", Actor: "user-jdoe"})
+
+	resp, _ := h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/invoke", InvokeRequest{
+		Tool:   "nonexistent_tool",
+		Target: "acme.example",
+	})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("expected 400 on unknown tool, got %d", resp.StatusCode)
+	}
+}
+
+func TestInvoke_NonActiveEngagementRefused(t *testing.T) {
+	h := setupHarness(t)
+	h.do(t, "POST", "/v1/engagements", CreateEngagementRequest{
+		PolicyContent: h.PolicyContent,
+	})
+	// Skip activate
+	resp, _ := h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/invoke", InvokeRequest{
+		Tool:   "synthetic_recon",
+		Target: "acme.example",
+	})
+	if resp.StatusCode != http.StatusConflict {
+		t.Errorf("expected 409 on non-active, got %d", resp.StatusCode)
 	}
 }
 
