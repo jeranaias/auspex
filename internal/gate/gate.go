@@ -153,9 +153,14 @@ func buildCheck(sc policy.SignetCheck) (Check, error) {
 			return nil, fmt.Errorf("ROEViolationCheck: %w", err)
 		}
 		return NewROEViolationCheck(cfg), nil
+	case "RateLimitCheck":
+		var cfg policy.RateLimitCheckConfig
+		if err := decodeConfig(sc.Config, &cfg); err != nil {
+			return nil, fmt.Errorf("RateLimitCheck: %w", err)
+		}
+		return NewRateLimitCheck(cfg), nil
 	case
 		"OwnerResolutionCheck",
-		"RateLimitCheck",
 		"BurnRiskCheck",
 		"PromptInjectionCheck",
 		"ScopeDriftCheck",
