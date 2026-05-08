@@ -53,6 +53,12 @@ func newEvaluateCmd() *cobra.Command {
 	target := cmd.Flags().String("target", "", "Target IP, CIDR, hostname, or URL")
 	tool := cmd.Flags().String("tool", "", "Tool name (informational)")
 	caller := cmd.Flags().String("caller", "operator", "Caller identifier")
+	category := cmd.Flags().String("category", "",
+		"Test category: recon_passive | recon_active | vuln_scan | exploitation | post_exploitation | destructive")
+	riskTier := cmd.Flags().String("risk-tier", "",
+		"Request risk tier: T0..T7 (default T0)")
+	atArg := cmd.Flags().String("at", "",
+		"Evaluate as if this were the current time (RFC3339, e.g., 2026-05-25T10:00:00Z); default: now")
 	auditPath := cmd.Flags().String("audit", "",
 		"Audit chain JSONL path; if set, the decision is logged")
 	auditKey := cmd.Flags().String("audit-key", "",
@@ -75,11 +81,21 @@ func newEvaluateCmd() *cobra.Command {
 			return err
 		}
 
+		at := time.Now().UTC()
+		if *atArg != "" {
+			parsed, err := time.Parse(time.RFC3339, *atArg)
+			if err != nil {
+				return fmt.Errorf("--at: %w", err)
+			}
+			at = parsed.UTC()
+		}
 		req := gate.Request{
-			Target: *target,
-			Tool:   *tool,
-			Caller: *caller,
-			At:     time.Now().UTC(),
+			Target:   *target,
+			Tool:     *tool,
+			Caller:   *caller,
+			Category: gate.Category(*category),
+			RiskTier: gate.RiskTier(*riskTier),
+			At:       at,
 		}
 
 		result := g.Evaluate(req)

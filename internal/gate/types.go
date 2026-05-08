@@ -64,8 +64,80 @@ type Request struct {
 	// Classification is the engagement-level data classification.
 	Classification string
 
+	// Category names the test category this request falls under
+	// (recon_passive, recon_active, vuln_scan, exploitation,
+	// post_exploitation, destructive). Used by EngagementWindowCheck
+	// (for remediation_freezes) and ToolCallInspectorCheck (for tier
+	// ceiling). Empty string means "unknown / non-categorized".
+	Category Category
+
+	// RiskTier is the request's risk tier (T0..T7). Used by
+	// ToolCallInspectorCheck. Empty string treated as T0.
+	RiskTier RiskTier
+
 	// At is the request time. Zero means "now".
 	At time.Time
+}
+
+// Category enumerates engagement test categories.
+type Category string
+
+// Recognized categories.
+const (
+	CategoryReconPassive     Category = "recon_passive"
+	CategoryReconActive      Category = "recon_active"
+	CategoryVulnScan         Category = "vuln_scan"
+	CategoryExploitation     Category = "exploitation"
+	CategoryPostExploitation Category = "post_exploitation"
+	CategoryDestructive      Category = "destructive"
+)
+
+// IsPostExploitation reports whether the category is post-exploitation
+// (the only category subject to remediation_freezes by default).
+func (c Category) IsPostExploitation() bool {
+	return c == CategoryPostExploitation
+}
+
+// RiskTier enumerates auspex risk tiers (T0..T7).
+type RiskTier string
+
+// Recognized tiers.
+const (
+	TierT0 RiskTier = "T0"
+	TierT1 RiskTier = "T1"
+	TierT2 RiskTier = "T2"
+	TierT3 RiskTier = "T3"
+	TierT4 RiskTier = "T4"
+	TierT5 RiskTier = "T5"
+	TierT6 RiskTier = "T6"
+	TierT7 RiskTier = "T7"
+)
+
+// tierRank returns the integer ranking of a tier (0..7) for comparison.
+// Returns -1 for empty/unknown tier strings (treated as below T0).
+func tierRank(t RiskTier) int {
+	switch t {
+	case "":
+		return 0 // empty defaults to T0 for ordering
+	case TierT0:
+		return 0
+	case TierT1:
+		return 1
+	case TierT2:
+		return 2
+	case TierT3:
+		return 3
+	case TierT4:
+		return 4
+	case TierT5:
+		return 5
+	case TierT6:
+		return 6
+	case TierT7:
+		return 7
+	default:
+		return -1
+	}
 }
 
 // Check is the interface every gate check implements.

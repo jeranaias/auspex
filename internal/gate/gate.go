@@ -112,49 +112,60 @@ func (g *Gate) Evaluate(req Request) Result {
 func (g *Gate) CheckCount() int { return len(g.checks) }
 
 // buildCheck constructs a typed Check from a policy.SignetCheck row.
-// Returns nil for checks not yet implemented in gate v0.1.
+// Returns nil for checks not yet implemented in gate.
 func buildCheck(sc policy.SignetCheck) (Check, error) {
 	switch sc.Check {
 	case "OOSAddressCheck":
-		cfg, err := decodeOOSConfig(sc.Config)
-		if err != nil {
+		var cfg policy.OOSAddressCheckConfig
+		if err := decodeConfig(sc.Config, &cfg); err != nil {
 			return nil, fmt.Errorf("OOSAddressCheck: %w", err)
 		}
 		return NewOOSAddressCheck(cfg), nil
+	case "EngagementWindowCheck":
+		var cfg policy.EngagementWindowCheckConfig
+		if err := decodeConfig(sc.Config, &cfg); err != nil {
+			return nil, fmt.Errorf("EngagementWindowCheck: %w", err)
+		}
+		check, err := NewEngagementWindowCheck(cfg)
+		if err != nil {
+			return nil, err
+		}
+		return check, nil
+	case "ToolCallInspectorCheck":
+		var cfg policy.ToolCallInspectorCheckConfig
+		if err := decodeConfig(sc.Config, &cfg); err != nil {
+			return nil, fmt.Errorf("ToolCallInspectorCheck: %w", err)
+		}
+		return NewToolCallInspectorCheck(cfg), nil
 	case
 		"OwnerResolutionCheck",
 		"ClassificationGateCheck",
-		"EngagementWindowCheck",
 		"ROEViolationCheck",
-		"ToolCallInspectorCheck",
 		"RateLimitCheck",
 		"BurnRiskCheck",
 		"PromptInjectionCheck",
 		"ScopeDriftCheck",
 		"ContinuingConsentCheck":
-		// Forward-compat: known check, not implemented in gate v0.1.
+		// Forward-compat: known check, not yet implemented in gate.
 		return nil, nil
 	default:
 		return nil, fmt.Errorf("%w: %s", ErrUnsupportedCheck, sc.Check)
 	}
 }
 
-// decodeOOSConfig converts an unmarshaled config (map[string]any) to
-// policy.OOSAddressCheckConfig via YAML round-trip. Slow but simple
-// for v0.1; a struct decoder can come later if hot-path matters.
-func decodeOOSConfig(raw any) (policy.OOSAddressCheckConfig, error) {
-	var cfg policy.OOSAddressCheckConfig
+// decodeConfig converts an unmarshaled config (typically map[string]any
+// from yaml unmarshal into `any`) to a typed config struct via YAML
+// round-trip. Slow but simple; a struct decoder can come later if the
+// hot-path matters.
+func decodeConfig(raw any, dst any) error {
 	if raw == nil {
-		return cfg, nil
+		return nil
 	}
 	yamlBytes, err := yaml.Marshal(raw)
 	if err != nil {
-		return cfg, err
+		return err
 	}
-	if err := yaml.Unmarshal(yamlBytes, &cfg); err != nil {
-		return cfg, err
-	}
-	return cfg, nil
+	return yaml.Unmarshal(yamlBytes, dst)
 }
 
 // normalizeForVerify ensures the policy's pipeline configs are in a form
