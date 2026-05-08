@@ -12,9 +12,12 @@
 package gate
 
 import (
+	"crypto/ed25519"
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/jeranaias/auspex/internal/commitment"
 )
 
 // Decision is the gate's outcome for a request.
@@ -85,6 +88,17 @@ type Request struct {
 	// Used by ROEViolationCheck. Empty string treated as a generic action
 	// not subject to red-line refusal.
 	Action string
+
+	// Commitments are operator commitment receipts presented with this
+	// request. ToolCallInspectorCheck consumes them to satisfy HITL and
+	// dual-control escalations. Empty means no receipts presented; the
+	// check escalates instead of allowing.
+	Commitments []*commitment.Receipt
+
+	// ApproverKeys maps approver identifiers (matching HITLApprovers in
+	// the policy) to their Ed25519 public keys. The check uses this to
+	// verify commitment signatures. Required when Commitments is non-empty.
+	ApproverKeys map[string]ed25519.PublicKey
 
 	// At is the request time. Zero means "now".
 	At time.Time

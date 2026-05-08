@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jeranaias/auspex/internal/commitment"
 	"github.com/jeranaias/auspex/internal/policy"
 )
 
@@ -101,23 +102,61 @@ func (c *ToolCallInspectorCheck) Evaluate(req Request) Result {
 		dualThresholdRank = 5 // default to T5
 	}
 
+	approverSet := approverSet(c.cfg.HITLApprovers)
+
 	if reqRank >= dualThresholdRank {
+		// Dual-control: require ≥ 2 valid receipts from distinct approvers.
+		valid := c.validReceipts(req, approverSet, now)
+		distinct := distinctSigners(valid)
+		if distinct >= 2 {
+			return Result{
+				Decision: DecisionAllow,
+				Reason:   "DUAL_CONTROL_SATISFIED",
+				Check:    c.Name(),
+				Detail: map[string]any{
+					"tier":            reqTier,
+					"category":        cat,
+					"signers":         distinctSignerList(valid),
+					"receipt_ids":     receiptIDs(valid),
+				},
+				EvaluatedAt: now,
+			}
+		}
 		return Result{
 			Decision: DecisionEscalate,
 			Reason:   "DUAL_CONTROL_REQUIRED",
 			Check:    c.Name(),
 			Detail: map[string]any{
-				"tier":              reqTier,
-				"category":          cat,
-				"dual_threshold":    c.cfg.DualControlRequiredAbove,
-				"approvers_pool":    c.cfg.HITLApprovers,
-				"escalation_target": "second_approver",
+				"tier":                reqTier,
+				"category":            cat,
+				"dual_threshold":      c.cfg.DualControlRequiredAbove,
+				"approvers_pool":      c.cfg.HITLApprovers,
+				"escalation_target":   "second_approver",
+				"valid_receipts":      len(valid),
+				"distinct_signers":    distinct,
+				"distinct_required":   2,
 			},
 			EvaluatedAt: now,
 		}
 	}
 
 	if reqRank >= 4 { // T4+ HITL
+		// HITL: require ≥ 1 valid receipt from any approver.
+		valid := c.validReceipts(req, approverSet, now)
+		if len(valid) >= 1 {
+			return Result{
+				Decision: DecisionAllow,
+				Reason:   "HITL_SATISFIED",
+				Check:    c.Name(),
+				Detail: map[string]any{
+					"tier":          reqTier,
+					"category":      cat,
+					"signer":        valid[0].SignedBy,
+					"receipt_id":    valid[0].CommitmentID,
+				},
+				EvaluatedAt: now,
+			}
+		}
 		return Result{
 			Decision: DecisionEscalate,
 			Reason:   "HITL_REQUIRED",
@@ -127,6 +166,7 @@ func (c *ToolCallInspectorCheck) Evaluate(req Request) Result {
 				"category":          cat,
 				"approvers":         c.cfg.HITLApprovers,
 				"escalation_target": "operator_commit",
+				"valid_receipts":    len(valid),
 			},
 			EvaluatedAt: now,
 		}
@@ -139,6 +179,105 @@ func (c *ToolCallInspectorCheck) Evaluate(req Request) Result {
 		Detail:      map[string]any{"tier": reqTier, "category": cat, "ceiling": maxTier},
 		EvaluatedAt: now,
 	}
+}
+
+// validReceipts filters req.Commitments to only those that:
+//   - bind to this request (request_hash matches)
+//   - signed by an approver in the policy's HITLApprovers set
+//   - signature verifies against the corresponding pubkey
+//   - not expired at time `now`
+func (c *ToolCallInspectorCheck) validReceipts(req Request, approverSet map[string]bool, now time.Time) []*commitment.Receipt {
+	if len(req.Commitments) == 0 {
+		return nil
+	}
+
+	rs := commitment.RequestSummary{
+		EngagementID:   policyEngagementIDFromReceipt(req),
+		Tool:           req.Tool,
+		Target:         req.Target,
+		Action:         req.Action,
+		Category:       string(req.Category),
+		RiskTier:       string(req.RiskTier),
+		Classification: req.Classification,
+	}
+
+	var valid []*commitment.Receipt
+	for _, r := range req.Commitments {
+		if r == nil {
+			continue
+		}
+		// Must be signed by an approver in the policy's HITLApprovers list.
+		if !approverSet[r.SignedBy] {
+			continue
+		}
+		pub, ok := req.ApproverKeys[r.SignedBy]
+		if !ok || pub == nil {
+			continue
+		}
+		// Use the receipt's engagement_id (caller may not pre-populate rs.EngagementID).
+		check := rs
+		check.EngagementID = r.EngagementID
+		if err := commitment.Verify(r, pub, commitment.VerifyOptions{
+			Request: check,
+			At:      now,
+		}); err != nil {
+			continue
+		}
+		valid = append(valid, r)
+	}
+	return valid
+}
+
+// policyEngagementIDFromReceipt is a placeholder: we don't have the
+// engagement ID on the Request directly (the gate holds it on the Gate
+// struct). For receipt verification, we use the receipt's own
+// engagement_id; the engagement-match enforcement happens because the
+// receipt's own claim must match what the approver signed.
+//
+// A future revision should plumb engagement_id through Request so we can
+// cross-check that the request and receipt agree.
+func policyEngagementIDFromReceipt(_ Request) string {
+	return ""
+}
+
+// approverSet builds a set from the policy's approver list for fast lookup.
+func approverSet(approvers []string) map[string]bool {
+	s := make(map[string]bool, len(approvers))
+	for _, a := range approvers {
+		s[a] = true
+	}
+	return s
+}
+
+// distinctSigners counts unique SignedBy values across receipts.
+func distinctSigners(receipts []*commitment.Receipt) int {
+	seen := map[string]bool{}
+	for _, r := range receipts {
+		seen[r.SignedBy] = true
+	}
+	return len(seen)
+}
+
+// distinctSignerList returns the distinct signers as a slice (for audit detail).
+func distinctSignerList(receipts []*commitment.Receipt) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, r := range receipts {
+		if !seen[r.SignedBy] {
+			seen[r.SignedBy] = true
+			out = append(out, r.SignedBy)
+		}
+	}
+	return out
+}
+
+// receiptIDs returns the commitment IDs as a slice.
+func receiptIDs(receipts []*commitment.Receipt) []string {
+	out := make([]string, len(receipts))
+	for i, r := range receipts {
+		out[i] = r.CommitmentID
+	}
+	return out
 }
 
 func (c *ToolCallInspectorCheck) refuse(at time.Time, reason, msg string, detail map[string]any) Result {
