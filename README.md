@@ -4,7 +4,10 @@
 
 A signet-gated, scope-as-code, capability-bounded AI red team platform for federal and authorized commercial offensive security engagements. Built to be the missing piece between "AI does pentesting" demos and offensive tooling that a federal customer will actually buy and run inside their enclave.
 
-**Status:** Phase 0. Planning corpus complete (~7,200 lines across 26 docs). First implementation underway: `auspex-policyc` v0.3 (parse/validate/lint/canonicalize/compile/**sign/verify**).
+**Status:** Phase 0. Planning corpus complete (~7,200 lines across 26 docs). Three production binaries shipping:
+- `auspex-policyc` — engagement policy compiler (parse/validate/lint/canonicalize/compile/sign/verify)
+- `auspex-audit` — tamper-evident audit chain (writer + verifier)
+- `auspex-engagement` — engagement state machine (create/authorize/activate/pause/resume/close, audit-coupled, SQLite-backed)
 **License:** TBD (see [docs/12-GTM.md](docs/12-GTM.md) — likely dual: AGPL community core + commercial federal edition).
 
 ## Quick start (auspex-policyc)
@@ -49,6 +52,34 @@ Full engagement-creation flow:
 ```
 
 `auspex-policyc` implements the scope-as-code compiler from [docs/02-SCOPE-AS-CODE.md](docs/02-SCOPE-AS-CODE.md). v0.3 closes the engagement-creation flow (compile → sign → load). Production deployments use HSM-backed keys; dev/CI uses local PKCS8 PEM files via `keygen`.
+
+## Engagement lifecycle (auspex-engagement)
+
+```bash
+# Generate audit chain HMAC key for this engagement
+./bin/auspex-audit gen-key --out engagement.hmac.hex
+
+# Create engagement record (state: draft)
+./bin/auspex-engagement create \
+    --policy engagement.signet.yaml \
+    --store engagements.db \
+    --audit chain.jsonl --audit-key engagement.hmac.hex
+
+# State transitions (each writes an audit entry)
+./bin/auspex-engagement authorize <id> --actor user-jdoe   # draft → authorized
+./bin/auspex-engagement activate  <id> --actor user-jdoe   # authorized → active
+./bin/auspex-engagement pause     <id> --actor user-jmorgan --reason "blue team detection sweep"
+./bin/auspex-engagement resume    <id> --actor user-jmorgan
+./bin/auspex-engagement close     <id> --actor user-jdoe --reason "engagement complete"
+
+# Verify the audit chain offline (any party with the HMAC key)
+./bin/auspex-audit verify chain.jsonl --key engagement.hmac.hex
+# > rows: 5
+# > hmac_chain: VALID
+# > Status: VERIFIED
+```
+
+State machine: `draft → authorized → active ⇄ paused → contraction_pending → cleanup → closed → archived`. Illegal transitions refused with explicit errors. Every transition is HMAC-chained in the audit ledger; tampering with any entry breaks verification at the offending offset.
 **Sister projects:**
 - [signet](https://github.com/jeranaias/signet) — capability gate (load-bearing dependency)
 - [mycelium](https://github.com/jeranaias/mycelium) — distributed local-first inference (load-bearing for IL5)

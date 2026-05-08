@@ -74,7 +74,7 @@ jobs:
           mkdir -p bin
           ext=""
           if [ "$GOOS" = "windows" ]; then ext=".exe"; fi
-          for cmd in auspex-policyc auspex-audit; do
+          for cmd in auspex-policyc auspex-audit auspex-engagement; do
             go build -trimpath -ldflags "-s -w" \
               -o bin/${cmd}-${GOOS}-${GOARCH}${ext} \
               ./cmd/${cmd}
@@ -85,3 +85,4 @@ jobs:
         run: |
           ./bin/auspex-policyc-linux-amd64 check internal/policy/testdata/valid/acme-external.yaml
           ./bin/auspex-audit-linux-amd64 gen-key | head -1
+          ./bin/auspex-engagement-linux-amd64 --version
