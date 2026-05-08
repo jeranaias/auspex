@@ -4,7 +4,7 @@
 
 A signet-gated, scope-as-code, capability-bounded AI red team platform for federal and authorized commercial offensive security engagements. Built to be the missing piece between "AI does pentesting" demos and offensive tooling that a federal customer will actually buy and run inside their enclave.
 
-**Status:** Phase 0. Planning corpus complete (~7,200 lines across 26 docs). First implementation underway: `auspex-policyc` v0.2 (parse/validate/lint/canonicalize/**compile**).
+**Status:** Phase 0. Planning corpus complete (~7,200 lines across 26 docs). First implementation underway: `auspex-policyc` v0.3 (parse/validate/lint/canonicalize/compile/**sign/verify**).
 **License:** TBD (see [docs/12-GTM.md](docs/12-GTM.md) — likely dual: AGPL community core + commercial federal edition).
 
 ## Quick start (auspex-policyc)
@@ -24,9 +24,31 @@ go build -o bin/auspex-policyc ./cmd/auspex-policyc
 ./bin/auspex-policyc canonical <file>    # canonical YAML emit
 ./bin/auspex-policyc hash     <file>     # canonical SHA-256
 ./bin/auspex-policyc compile  <file>     # → engagement.signet.yaml (v0.2)
+
+# operator commitment receipts (v0.3)
+./bin/auspex-policyc keygen --out-priv operator.pem --out-pub operator.pub.pem
+./bin/auspex-policyc sign   <signet-policy> --key operator.pem --signed-by user-jmorgan
+./bin/auspex-policyc verify <signet-policy> --key operator.pub.pem
 ```
 
-`auspex-policyc` implements the scope-as-code compiler from [docs/02-SCOPE-AS-CODE.md](docs/02-SCOPE-AS-CODE.md). v0.2 produces the unsigned signet runtime artifact; v0.3 adds operator commitment receipt support (Ed25519 signing + verification).
+Full engagement-creation flow:
+
+```bash
+# 1. Compile validated engagement.yaml → signet runtime artifact
+./bin/auspex-policyc compile engagement.yaml -o engagement.signet.yaml
+
+# 2. Operator signs (Ed25519 over canonical form, signature fields excluded)
+./bin/auspex-policyc sign engagement.signet.yaml --key operator.pem --signed-by user-jmorgan -o engagement.signet.yaml
+
+# 3. Verify (any party with the public key)
+./bin/auspex-policyc verify engagement.signet.yaml --key operator.pub.pem
+# > signature: VALID
+# > signed_by: user-jmorgan
+# > signed_at: 2026-05-08T08:15:06Z
+# > engagement: eng-2026-0517-acme
+```
+
+`auspex-policyc` implements the scope-as-code compiler from [docs/02-SCOPE-AS-CODE.md](docs/02-SCOPE-AS-CODE.md). v0.3 closes the engagement-creation flow (compile → sign → load). Production deployments use HSM-backed keys; dev/CI uses local PKCS8 PEM files via `keygen`.
 **Sister projects:**
 - [signet](https://github.com/jeranaias/signet) — capability gate (load-bearing dependency)
 - [mycelium](https://github.com/jeranaias/mycelium) — distributed local-first inference (load-bearing for IL5)
