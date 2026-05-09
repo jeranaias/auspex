@@ -25,6 +25,12 @@ deliverable/
     sow_hash.txt
     auth_letter_hash.txt
     engagement_signet_yaml.txt
+    policy_versions/                 # every signed policy rev produced during engagement
+      v1.signed.yaml
+      v2.signed.yaml
+      v3.signed.yaml
+    amendment_timeline.yaml          # structured chronology of all amendments
+    amendment_history.pdf            # human-readable amendment timeline for customer record
 ```
 
 Every artifact is signed. The package as a whole has a Merkle root in the engagement audit chain.
@@ -39,7 +45,7 @@ Structure:
 2. **Risk posture** (qualitative + quantitative; aggregated CVSS×EPSS×KEV)
 3. **Top 3–5 findings** (each: what, impact, recommended priority)
 4. **Strategic recommendations** (architectural patterns observed across findings)
-5. **Engagement metadata** (scope, dates, methodology summary, audit chain reference)
+5. **Engagement metadata and scope evolution** (scope as committed at engagement start; ordered timeline of amendments with shape, reason, signing authority, and effective date; final scope at engagement close; methodology summary; audit chain reference). For engagements with no amendments, this collapses to a single-line "scope unchanged from engagement start" reference.
 
 The exec summary is the only document a senior leader reads. Scribe drafts; the operator-in-charge edits; the operator's principal signs.
 
@@ -118,6 +124,11 @@ finding:
   audit_chain:
     first_seen: "audit_chain.jsonl#L4721"
     last_validated: "audit_chain.jsonl#L4892"
+    policy_versions_in_effect:
+      authored:   v2          # policy version active when finding first authored
+      validated:  v3          # policy version active at last validation
+      currently:  v3          # policy version active at engagement close
+      asset_in_scope_at_close: true   # explicit; matters for findings against assets removed by contraction
 ```
 
 Findings are templates with structured fields. Scribe fills the narrative portions; structured portions come directly from engagement state. Templates produce consistent, federally-acceptable output without LLM creativity in places where consistency matters.
@@ -179,6 +190,110 @@ Status: VERIFIED
 ```
 
 A failed verification means tampering — and indicates a serious problem the customer must escalate.
+
+## Amendment timeline
+
+For engagements with mid-engagement amendments, the deliverable includes a structured chronology so the customer's record matches the audit chain.
+
+```yaml
+# amendment_timeline.yaml
+schema_version: 1
+engagement_id: eng-2026-0517-acme
+
+policy_versions:
+  - version: v1
+    effective_from: 2026-05-20T08:00:00-04:00
+    effective_until: 2026-05-22T10:14:33Z
+    source: engagement_start
+    signed_by: user-jdoe
+    signature_ref: policy_versions/v1.signed.yaml
+  - version: v2
+    effective_from: 2026-05-22T10:14:33Z
+    effective_until: 2026-05-26T15:42:11Z
+    source: amendment
+    amendment_id: amd-001
+  - version: v3
+    effective_from: 2026-05-26T15:42:11Z
+    effective_until: null              # current at engagement close
+    source: amendment
+    amendment_id: amd-002
+
+amendments:
+  - amendment_id: amd-001
+    proposed_at: 2026-05-22T09:48:00Z
+    proposed_by: user-jmorgan
+    proposal_source: customer_initiated
+    shape: expansion
+    reason: "Customer subsidiary network now in scope per Acme letter dated 2026-05-22"
+    proposed_changes:
+      scope.in_scope.networks: { add: [198.52.0.0/24] }
+    identity_verification:
+      webauthn_verified: true
+      oob_callback_verified: true
+      callback_target: "+1-555-0100 (matches SOW)"
+    path: fast        # within pre-authorized superset
+    signed_by: user-msmith
+    signed_at: 2026-05-22T10:11:18Z
+    applied_at: 2026-05-22T10:14:33Z
+    apply_duration_seconds: 195
+    in_flight_drained: 0
+    audit_chain_refs:
+      proposed: "audit_chain.jsonl#L9214"
+      signed:   "audit_chain.jsonl#L9216"
+      applied:  "audit_chain.jsonl#L9218"
+    sentinel_advisories:
+      review:  none
+      drift:   none
+      cleanup: not_applicable
+
+  - amendment_id: amd-002
+    proposed_at: 2026-05-26T13:30:00Z
+    proposed_by: user-jdoe
+    proposal_source: customer_initiated
+    shape: contraction
+    reason: "Acme entering remediation freeze on prod-app-cluster; remove from scope"
+    proposed_changes:
+      scope.in_scope.networks: { remove: [203.0.113.16/28] }
+    identity_verification:
+      webauthn_verified: true
+      oob_callback_verified: true
+    path: fast
+    cleanup_phase:
+      started_at: 2026-05-26T13:35:14Z
+      verified_at: 2026-05-26T15:38:42Z
+      duration_seconds: 7408
+      implants_retired: 2
+      credentials_flushed: 4
+      persistence_cleared: 0
+      verification_record: "audit_chain.jsonl#L11203..L11247"
+    signed_by: user-jdoe
+    signed_at: 2026-05-26T15:40:08Z
+    applied_at: 2026-05-26T15:42:11Z
+    apply_duration_seconds: 123
+    in_flight_drained: 1
+    sentinel_advisories:
+      review: "AmendmentReviewAdvisory: cleanup of 2 implants required before contraction; surfaced to AO at proposal time"
+      cleanup: "CleanupVerificationAdvisory: passed at 2026-05-26T15:38:42Z"
+
+scope_diff_summary:
+  initial_scope_at_start:
+    networks: [198.51.100.0/24, 203.0.113.0/28]
+  final_scope_at_close:
+    networks: [198.51.100.0/24, 203.0.113.0/15, 198.52.0.0/24]   # 203.0.113.16/28 removed
+  net_change:
+    added: [198.52.0.0/24]
+    removed: [203.0.113.16/28]
+
+findings_affected_by_amendments:
+  - finding_id: fnd-2026-0517-acme-018
+    asset: 203.0.113.20
+    affected_by: amd-002
+    impact: "Asset removed from scope after finding authored; finding retained per on_retroactive_contraction policy (retain_with_flag); flagged in customer report"
+```
+
+The companion `amendment_history.pdf` is a 2–4 page human-readable narrative covering the same content with operator commentary on operational implications.
+
+**Why this is in the deliverable.** Federal customers' records must reconcile with our audit chain. The amendment timeline is the bridge — every scope change, every signature, every cleanup phase, every Sentinel advisory, every affected finding. Auditing the engagement from the customer side six months later is a deterministic walk of this file plus the audit chain.
 
 ## Replay package
 
@@ -259,6 +374,8 @@ Pre-delivery checks:
 5. **Audit chain integrity.** Full chain verifies before delivery package assembled.
 6. **Sign-off receipts.** All required sign-offs present.
 7. **Customer-format roundtrip.** Customer-format export re-parsed, validated against canonical.
+8. **Amendment timeline integrity.** For engagements with amendments: every policy version referenced in any finding's `policy_versions_in_effect` exists in the `policy_versions/` directory; every amendment in `amendment_timeline.yaml` has corresponding audit chain rows; scope diff in the timeline matches `engagement.signet.yaml` v1 vs final.
+9. **Findings-against-now-OOS-assets flagging.** Every finding whose asset was removed from scope by a contraction is flagged in the customer-facing report per `on_retroactive_contraction` policy.
 
 Failure of any check halts delivery. Operator triages.
 
