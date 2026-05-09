@@ -143,6 +143,15 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/engagements/{id}/evaluate", s.authMiddleware(http.HandlerFunc(s.handleEvaluate)))
 	mux.Handle("POST /v1/engagements/{id}/invoke", s.authMiddleware(http.HandlerFunc(s.handleInvoke)))
 
+	// Web UI
+	mux.HandleFunc("GET /ui/login", s.handleUILoginGet)
+	mux.HandleFunc("POST /ui/login", s.handleUILoginPost)
+	mux.HandleFunc("POST /ui/logout", s.handleUILogoutPost)
+	mux.HandleFunc("GET /ui", s.handleUIRoot)
+	mux.Handle("GET /ui/engagements", s.uiAuthMiddleware(http.HandlerFunc(s.handleUIEngagements)))
+	mux.Handle("GET /ui/engagements/{id}", s.uiAuthMiddleware(http.HandlerFunc(s.handleUIEngagementDetail)))
+	mux.Handle("POST /ui/engagements/{id}/transition", s.uiAuthMiddleware(http.HandlerFunc(s.handleUITransitionPost)))
+
 	// Logging + recovery wraps everything
 	return s.loggingMiddleware(s.recoveryMiddleware(mux))
 }

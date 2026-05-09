@@ -1,0 +1,17 @@
+{{define "content"}}
+<div class="max-w-md mx-auto bg-white rounded-lg shadow border border-slate-200 p-8 mt-8">
+  <h1 class="text-2xl font-semibold text-slate-900 mb-1">Sign in</h1>
+  <p class="text-slate-500 text-sm mb-6">Bearer token authentication. v0.1; OIDC/WebAuthn comes later.</p>
+
+  <form method="POST" action="/ui/login">
+    <label class="block text-sm font-medium text-slate-700 mb-1" for="token">Bearer Token</label>
+    <input type="password" id="token" name="token" required autofocus
+           class="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring focus:border-blue-400 font-mono"
+           placeholder="paste token...">
+    <button type="submit"
+            class="mt-4 w-full bg-slate-900 text-white py-2 rounded hover:bg-slate-700 transition">
+      Sign in
+    </button>
+  </form>
+</div>
+{{end}}
