@@ -212,6 +212,31 @@ reproducibility:
   retain_replay_package: true
   retain_evidence_until: 2027-05-30
   customer_owns_evidence: true
+
+amendment_authorities:
+  pre_authorized_superset:
+    expansion:
+      networks: [198.51.100.0/16]
+      domains: [acme.example/*]
+      time_extension_max_days: 14
+      tier_ceiling_max: T5                       # cannot raise above this even within superset
+    contraction:
+      always_permitted: true                     # contractions never blocked
+    re_classification:
+      lowering: { always_permitted: true }
+      raising: { requires_ao: true }
+    pause:
+      always_permitted: true
+      max_duration_hours: 72                     # pauses beyond this require AO
+  fast_path_commitment_authorities: [user-jdoe, user-msmith]   # within superset
+  slow_path_commitment_authorities: [user-jdoe]                # outside superset
+  identity_verification:
+    require_webauthn: true
+    require_oob_callback_for_contraction: true   # callback to SOW-listed phone
+    require_oob_callback_threshold_days_since_engagement_start: 5
+  on_retroactive_contraction:
+    evidence: retain_with_flag                   # delete | quarantine | redact | retain_with_flag
+    findings: retain_with_flag                   # mark as "previously in-scope; subsequently removed"
 ```
 
 ## The compiled artifact
@@ -335,6 +360,189 @@ Mid-engagement, the model's stream output mentions a customer name not associate
 
 `ScopeDriftCheck` running at INSPECTION stage detects the foreign customer reference. Stream aborts mid-flight. Engagement enters `paused` state. Operator notified. Audit ledger captures the precise token offset where drift was detected.
 
+## Mid-engagement amendments
+
+> Amendments are not a homogeneous operation. Treat them as five distinct shapes with different urgency, signing authority, and in-flight semantics. The single most common engagement-killing failure is treating "customer changed their mind" as a single workflow.
+
+### Amendment shapes
+
+| Shape | Description | Risk profile | Typical signing authority |
+|---|---|---|---|
+| **Expansion** | Adds in-scope assets, extends time window, raises tier ceiling | Low (within AO-declared superset); high (outside) | Operator commitment within superset; AO commitment outside |
+| **Contraction** | Removes in-scope assets, lowers tier ceiling, advances end-time | Operationally hazardous — in-flight effects on now-OOS assets | Customer authority + operator countersign + cleanup gate |
+| **Re-classification** | Asset moves between tier buckets (e.g., subnet moves from T2-max to T4-max) | Medium | AO or delegated authority |
+| **ROE adjustment** | Red lines added/lifted, HITL approver list changes, dual-control thresholds shift | Variable | AO commitment |
+| **Authority change** | AO reorganizes, deputy delegates, contracting officer changes | Identity layer, not scope | New AO + outgoing AO transfer signature |
+
+The compiler treats each shape as a separate class with shape-specific validation rules, shape-specific in-flight semantics, and shape-specific audit row classes.
+
+### Pre-authorized amendment supersets
+
+At engagement start, the AO declares an envelope of permitted amendments. Within the envelope, expansions and time-window extensions fast-path with operator-only commitment. Outside the envelope, full AO + dual-sign slow-path applies.
+
+This is the difference between "operators productive" and "engagement halted three days waiting for signatures." Federal sales cycle math doesn't survive the second outcome.
+
+The `amendment_authorities` schema block (above in `engagement.yaml`) declares the superset, fast-path / slow-path commitment authorities, identity verification requirements, and retroactive contraction handling.
+
+**Why the superset is safe.** It's not a blank check. The AO is pre-committing to a *bounded* class of changes. `expansion.networks: [198.51.100.0/16]` means operators can fast-path expansion to any subnet within that /16, but not to a different ASN. The bound is the AO's contribution; the latency is the operator's.
+
+### Amendment workflow
+
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│ AMENDMENT REQUEST (operator-initiated OR customer-initiated)         │
+│   - shape: expansion | contraction | re-class | ROE | authority      │
+│   - scope of change                                                  │
+│   - reason                                                           │
+│   - effective_at: <iso8601>  (default: on_commit)                    │
+│   - urgency: emergency | normal | scheduled                          │
+└──────────────────────────────┬───────────────────────────────────────┘
+                               ▼
+                  ┌────────────────────────┐
+                  │ Identity verification  │
+                  │  - WebAuthn signature  │
+                  │  - OOB callback (per   │
+                  │    superset rules)     │
+                  └────────────┬───────────┘
+                               ▼
+              ┌────────────────────────────────────┐
+              │ Within pre-authorized superset?    │
+              └─────┬──────────────────────────┬───┘
+                    │ yes                      │ no
+                    ▼                          ▼
+        ┌──────────────────────┐    ┌─────────────────────────┐
+        │ Fast path:           │    │ Slow path:              │
+        │  - operator commits  │    │  - AO sign required     │
+        │  - applied < 5 min   │    │  - dual-control         │
+        └──────────┬───────────┘    └────────────┬────────────┘
+                   └──────────────┬───────────────┘
+                                  ▼
+              ┌─────────────────────────────────────┐
+              │ Contraction shape?                  │
+              └─────┬───────────────────────────┬───┘
+                    │ yes                       │ no
+                    ▼                           ▼
+       ┌──────────────────────────┐  ┌───────────────────────┐
+       │ Pre-amendment cleanup:   │  │ Apply amendment:      │
+       │  - retire implants on    │  │  - drain in-flight    │
+       │    affected assets       │  │    tool calls (60s)   │
+       │  - flush creds for       │  │  - block new calls    │
+       │    affected systems      │  │    during apply       │
+       │  - cleanup verification  │  │  - new policy active  │
+       └────────────┬─────────────┘  └────────────┬──────────┘
+                    └──────────────┬──────────────┘
+                                   ▼
+                   ┌──────────────────────────────┐
+                   │ Engagement active under      │
+                   │ new policy version           │
+                   └──────────────────────────────┘
+```
+
+### State machine additions
+
+```
+draft → authorized → active ⇄ paused
+                       ↓
+                       contraction_pending → cleanup → active (under new policy)
+                       ↓
+                       amendment_apply → active (under new policy)
+                       ↓
+                       closed → archived
+```
+
+`paused` and `active` are reciprocal — pause preserves the prior policy verbatim, resume returns to it. `contraction_pending` and `amendment_apply` are policy-rev transitions; the audit chain captures the version transition explicitly.
+
+### In-flight tool call semantics
+
+When an amendment lands, currently-pending tool calls drain under the old policy with a 60-second timeout. New tool calls received during the apply window (typically 5–60 seconds) block until the apply completes, then evaluate under the new policy. Each audit row records `policy_version_at_eval` so race conditions are visible at audit-time, not silent.
+
+For contractions, drain happens *after* the cleanup phase completes. A contraction that contracts assets currently being post-exploited triggers cleanup first (implant retirement, credential flushing, persistence verification) before in-flight calls drain. Cleanup verification produces its own audit row; without it, the contraction state transition does not fire.
+
+### Operator-initiated amendments
+
+Operator discovers an asset of unclear ownership during recon. Reverse-DNS suggests customer-owned but the asset is not in current scope. Current spec leaves the workflow undefined — the operator either skips the asset (potentially missing a finding the customer would want) or escalates informally.
+
+```bash
+auspex amend propose \
+  --engagement eng-2026-0517-acme \
+  --shape expansion \
+  --target 198.51.100.42 \
+  --reason "Asset reverse-DNS resolves to legacy.acme.example; not in current scope; appears customer-owned but unconfirmed in SOW asset list" \
+  --evidence-ref inv-2026-0517-093442-nmap-7f3a
+```
+
+This generates a draft amendment requiring customer countersign. The customer-side approver receives the draft via the engagement's `ContinuingConsentCheck` channel; the audit trail captures proposer, evidence, and proposed change. Operator-initiated amendments are advisory until countersigned. Without countersign, they expire after the engagement window or 72 hours, whichever sooner.
+
+This workflow turns ambiguity into evidence rather than informal escalation. The customer's countersign (or refusal) is itself an artifact of the engagement.
+
+### Pause as a first-class operation
+
+Pause is not an amendment. Pause preserves the current policy verbatim and stops tool execution; resume reapplies the same policy. Amendments change scope; pauses do not.
+
+This distinction matters because:
+
+- Pauses are common (customer IR fires, blue team detection sweep, scheduled blackout, ops shift handoff)
+- Pauses do not change scope
+- Resume should be friction-light; resume should not require fresh AO sign-off if the pause was within authority
+
+```yaml
+# Pause request
+pause:
+  reason: string
+  expected_duration_hours: number    # informational, not enforced
+  resume_authority: [user_id]        # who can resume
+  auto_resume_at: iso8601 (optional) # if not resumed manually before this time
+```
+
+OPSEC note: for true red team engagements where the customer's blue team is in the dark, pauses must not produce externally-observable signal (no traffic to customer infrastructure changes, no source-IP rotations during pause, no implant beacon-rate changes). The pause operation pauses *operator-initiated* tool execution; existing implants continue their natural beacon schedule.
+
+### Audit row class for amendments
+
+New audit row type, distinguished by `kind: amendment_*`:
+
+```yaml
+seq: 9214
+prev_hmac: sha256:...
+this_hmac: sha256:...
+timestamp: 2026-05-22T10:14:33Z
+engagement_id: eng-2026-0517-acme
+kind: amendment_proposed
+amendment_id: amd-001
+shape: expansion
+proposed_by: user-jmorgan
+reason: "Customer subsidiary network now in scope per Acme letter dated 2026-05-22"
+proposed_changes:
+  scope.in_scope.networks: { add: [198.52.0.0/24] }
+effective_at: on_commit
+urgency: normal
+
+# subsequent rows in chain:
+# seq 9215 — kind: amendment_identity_verified  (WebAuthn + OOB callback per policy)
+# seq 9216 — kind: amendment_signed             (commitment receipt from AO)
+# seq 9217 — kind: amendment_in_flight_drain    (calls drained under old policy, count=N)
+# seq 9218 — kind: amendment_applied            (transition complete, new policy version active)
+# seq 9219 — kind: policy_version_change        (audit chain marker: v3 → v4)
+
+# For contractions, additionally:
+# kind: amendment_cleanup_started
+# kind: amendment_cleanup_implant_retired       (per implant)
+# kind: amendment_cleanup_creds_flushed
+# kind: amendment_cleanup_verified              (final gate before contraction_active)
+```
+
+The amendment audit class enables time-travel reconstruction: "what scope was in effect at moment X" is a deterministic walk of the chain. A federal AO reviewing the engagement post-mortem can reconstruct exactly what scope each tool call ran under, who authorized each amendment, how long each took to apply, and whether contractions cleaned up properly. That reconstruction is not feasible with a "one signed policy artifact per engagement" model.
+
+### Edge cases the spec must handle
+
+- **Conflicting concurrent amendments.** Two operators with commitment authority submit different amendments at near-simultaneous times. Resolution: amendments are serialized through the control plane; second amendment lands against the post-first-amendment policy and may need re-validation. Operator UI shows pending-amendment state to prevent conflicting submissions.
+- **Authority change mid-amendment.** AO change occurs while an amendment is in flight. Resolution: in-flight amendments under old AO authority complete; new amendments require new AO signature. Authority change itself is an amendment shape with its own audit class.
+- **Amendment of amendments.** Amendment proposed, then withdrawn before signing, then re-proposed differently. Resolution: each proposal is a separate audit row; withdrawal is an explicit `amendment_withdrawn` row; the audit trail captures the full deliberation.
+- **Customer side identity mismatch.** Amendment request claims to come from authorizing official but identity verification fails (WebAuthn mismatch, OOB callback to wrong number, etc.). Resolution: amendment refused; refusal logged; engagement enters `incident_review` state until the impersonation attempt is resolved (often via customer's own IR).
+
+### What this enables for the customer
+
+Federal customers — especially those running auspex inside their own enclave — gain a forensically reconstructable engagement record where every consequential decision (including scope changes) has an unambiguous, signature-verifiable provenance. That is what an Authorizing Official needs to put their name on the ATO.
+
 ## What the compiler does NOT do
 
 - **It does not interpret intent.** "Reasonable" scope decisions are the operator's job, codified into the schema before compilation. The compiler refuses ambiguity.
@@ -358,3 +566,8 @@ Estimated time for a competent team to reach feature parity: 9–12 months. By t
 - **Should the schema be a public standard?** Pro: drives adoption, makes us the de-facto standard. Con: removes one element of moat. Recommendation: publish v1 as draft standard after we have 5 paying customers.
 - **How much LLM-assist in parse phase?** More LLM = faster intake but more operator review burden. Less LLM = slower intake but more deterministic. Recommendation: start with conservative LLM-assist; tune based on operator UX research.
 - **Multi-engagement consistency.** Should two engagements with the same customer share a base policy? Pro: less duplication. Con: per-engagement audit clarity. Recommendation: support `extends:` references but each engagement still produces a fully-realized signed policy.
+- ~~**Online vs offline policy updates.**~~ **RESOLVED** — see "Mid-engagement amendments" section. Five distinct amendment shapes; pre-authorized supersets fast-path operator commitments; full AO sign for slow-path; contraction with pre-amendment cleanup gate; pause as first-class operation with policy preservation; amendment audit row class for time-travel reconstruction.
+- **Default pre-authorized superset boundaries.** Per-customer (sticky) or per-engagement (fresh negotiation each time)? Recommendation: per-engagement default with per-customer template support — customers will want to converge on their preferred shape but each engagement still produces a fresh AO signature.
+- **Amendment SLA in customer contracts.** Federal customers will want documented turnaround SLAs (fast-path < 5 min, slow-path < 24 hours). Should we commit contractually? Recommendation: yes for fast-path (it's a function of system performance we control), no for slow-path (depends on customer-side AO availability).
+- **Cross-engagement amendment coordination.** Customer running parent + subsidiary engagements; amendment to subsidiary scope might affect parent. Niche today; defer until customer asks.
+- **Amendment-driven policy version sprawl.** A 90-day engagement with weekly amendments produces 12+ policy versions. Storage and verification cost per version is small; UI complexity scales. Recommendation: collapse view in operator UI to "current policy + amendment timeline" rather than "policy v1, v2, v3, ..."
