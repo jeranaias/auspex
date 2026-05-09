@@ -192,7 +192,7 @@ func TestWriteEvidence_HashSameEvenWithFileWriteOrderDifference(t *testing.T) {
 		// Different mtime ordering
 		time.Sleep(time.Millisecond)
 	}
-	files1, hash1, _ := hashBundleFiles(dir)
+	files1, hash1, _ := hashBundleFiles(dir, nil)
 	if !strings.HasPrefix(hash1, "sha256:") {
 		t.Errorf("bundle hash not prefixed: %s", hash1)
 	}
@@ -201,7 +201,7 @@ func TestWriteEvidence_HashSameEvenWithFileWriteOrderDifference(t *testing.T) {
 	}
 
 	// Hash again — should be identical (sorted-then-hashed)
-	_, hash2, _ := hashBundleFiles(dir)
+	_, hash2, _ := hashBundleFiles(dir, nil)
 	if hash1 != hash2 {
 		t.Errorf("bundle hash not stable across repeat calls: %s vs %s", hash1, hash2)
 	}

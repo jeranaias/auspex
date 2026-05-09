@@ -13,6 +13,7 @@ import (
 
 	"github.com/jeranaias/auspex/internal/audit"
 	"github.com/jeranaias/auspex/internal/engagement"
+	"github.com/jeranaias/auspex/internal/evidence"
 	"github.com/jeranaias/auspex/internal/wrapper"
 )
 
@@ -33,6 +34,12 @@ type BuildOptions struct {
 
 	// EvidenceRoot is the parent directory for per-engagement evidence bundles (optional).
 	EvidenceRoot string
+
+	// EvidenceKeys (optional) decrypts AES-GCM-encrypted bundles when
+	// the engagement was created with a per-engagement evidence key.
+	// When nil, encrypted bundles are detected (manifest.EncAlgo set)
+	// but findings cannot be read; the manifest summary still loads.
+	EvidenceKeys evidence.KeyRegistry
 
 	// GeneratedBy identifies the operator running the report build.
 	GeneratedBy string
@@ -87,7 +94,7 @@ func Build(ctx context.Context, engagementID string, opts BuildOptions) (*Report
 
 	// Evidence: enrich invocation summaries with manifest data
 	if opts.EvidenceRoot != "" {
-		if err := loadEvidence(opts.EvidenceRoot, engagementID, r); err != nil {
+		if err := loadEvidence(opts.EvidenceRoot, engagementID, eng.EvidenceKeyRef, opts.EvidenceKeys, r); err != nil {
 			return nil, fmt.Errorf("load evidence: %w", err)
 		}
 	}
@@ -248,9 +255,46 @@ func streamAuditFile(path, engagementID string, r *Report) error {
 	return sc.Err()
 }
 
+// readBundleFile reads name from invocation directory invDir, decrypting
+// it under key when the manifest indicates the bundle is encrypted.
+// Returns (nil, nil) when the file is absent (in-progress invocation,
+// missing optional file) so callers can degrade gracefully. Returns an
+// error only on integrity failure (decrypt failed, key wrong) — these
+// are not soft failures.
+func readBundleFile(invDir, name string, m *wrapper.Manifest, key []byte) ([]byte, error) {
+	path := invDir + "/" + name
+	data, err := os.ReadFile(path) //nolint:gosec
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if m.EncAlgo == "" {
+		return data, nil
+	}
+	if key == nil {
+		// Encrypted bundle but no key supplied; the report can still
+		// render the audit-derived view, so degrade silently.
+		return nil, nil
+	}
+	plain, err := evidence.Decrypt(data, key)
+	if err != nil {
+		return nil, fmt.Errorf("decrypt %s: %w", name, err)
+	}
+	return plain, nil
+}
+
 // loadEvidence enriches invocation summaries by reading per-invocation
 // manifest.yaml files from the evidence root, and aggregates findings.
-func loadEvidence(evidenceRoot, engagementID string, r *Report) error {
+//
+// When the engagement has an evidence key reference (evidenceKeyRef !=
+// "") and a key registry is configured (keys != nil), encrypted bundle
+// files are decrypted before parsing. The manifest itself is never
+// encrypted (it carries the per-file nonces and plain hashes that make
+// the bundle interpretable), so the manifest read path is identical
+// whether the bundle is encrypted or not.
+func loadEvidence(evidenceRoot, engagementID, evidenceKeyRef string, keys evidence.KeyRegistry, r *Report) error {
 	engDir := evidenceRoot + "/" + engagementID
 	entries, err := os.ReadDir(engDir)
 	if err != nil {
@@ -259,6 +303,16 @@ func loadEvidence(evidenceRoot, engagementID string, r *Report) error {
 			return nil
 		}
 		return err
+	}
+
+	// Resolve the engagement's key once if needed.
+	var engKey []byte
+	if evidenceKeyRef != "" && keys != nil {
+		k, err := keys.Resolve(evidenceKeyRef)
+		if err != nil {
+			return fmt.Errorf("resolve evidence key %s: %w", evidenceKeyRef, err)
+		}
+		engKey = k
 	}
 
 	manifestByID := map[string]wrapper.Manifest{}
@@ -277,24 +331,28 @@ func loadEvidence(evidenceRoot, engagementID string, r *Report) error {
 		}
 		manifestByID[m.InvocationID] = m
 
-		// Also load findings.yaml for this invocation
-		findingsPath := engDir + "/" + ent.Name() + "/findings.yaml"
-		if findingsData, err := os.ReadFile(findingsPath); err == nil { //nolint:gosec
-			var findings []wrapper.Finding
-			if err := yaml.Unmarshal(findingsData, &findings); err == nil {
-				for _, f := range findings {
-					r.Findings = append(r.Findings, FindingSummary{
-						Kind:         f.Kind,
-						Asset:        f.Asset,
-						Severity:     f.Severity,
-						Title:        f.Title,
-						Description:  f.Description,
-						SourceTool:   m.Tool,
-						InvocationID: m.InvocationID,
-						Detail:       f.Detail,
-					})
-				}
-			}
+		// findings.yaml is the structured wrapper output. Read +
+		// (optionally) decrypt it under the engagement's evidence key.
+		findingsBytes, err := readBundleFile(
+			engDir+"/"+ent.Name(), "findings.yaml", &m, engKey)
+		if err != nil || findingsBytes == nil {
+			continue
+		}
+		var findings []wrapper.Finding
+		if err := yaml.Unmarshal(findingsBytes, &findings); err != nil {
+			continue
+		}
+		for _, f := range findings {
+			r.Findings = append(r.Findings, FindingSummary{
+				Kind:         f.Kind,
+				Asset:        f.Asset,
+				Severity:     f.Severity,
+				Title:        f.Title,
+				Description:  f.Description,
+				SourceTool:   m.Tool,
+				InvocationID: m.InvocationID,
+				Detail:       f.Detail,
+			})
 		}
 	}
 

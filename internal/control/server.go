@@ -212,6 +212,26 @@ func callerFromContext(ctx context.Context) string {
 	return v
 }
 
+// resolveEvidenceKey returns the per-engagement evidence-bundle
+// encryption key for engagementID, or nil if no key is configured for
+// the engagement. The two no-op cases — (a) no KeyRegistry on the
+// server, (b) engagement record's EvidenceKeyRef is empty — both
+// return (nil, nil) so call sites can write evidence unencrypted
+// without special-casing.
+func (s *Server) resolveEvidenceKey(ctx context.Context, engagementID string) ([]byte, error) {
+	if s.evidenceKeys == nil {
+		return nil, nil
+	}
+	eng, err := s.store.Get(ctx, engagementID)
+	if err != nil {
+		return nil, fmt.Errorf("engagement: %w", err)
+	}
+	if eng.EvidenceKeyRef == "" {
+		return nil, nil
+	}
+	return s.evidenceKeys.Resolve(eng.EvidenceKeyRef)
+}
+
 // appendAudit resolves the per-engagement Writer from the registry and
 // appends entry. If the registry is nil (no audit configured), the call
 // is a no-op. Returns the registry's error so the caller can decide
