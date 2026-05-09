@@ -78,7 +78,7 @@ Customers receive operator-specific hardening guidance:
 - Audit chain offsite anchoring
 - Customer SOC integration patterns (telemetry exports)
 
-This guidance ships in `docs/operator-hardening.md` (forthcoming, Phase 1).
+This guidance ships in [`docs/operator-hardening.md`](docs/operator-hardening.md).
 
 ## Compliance reporting
 
