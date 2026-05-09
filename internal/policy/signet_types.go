@@ -120,6 +120,22 @@ type ContinuingConsentCheckConfig struct {
 	RevalidateAtTierAbove  string `yaml:"revalidate_at_tier_above,omitempty"`
 }
 
+// OwnerResolutionCheckConfig configures the authorizing-authority
+// owner check.
+//
+// AuthoritySuffixes is a list of domain suffixes that fall under the
+// engagement's authorizing official's authority (typically derived
+// from the authorizing_official.email domain at compile time, plus
+// any explicit additions). A domain target must end with one of these
+// suffixes to pass; IP targets pass without resolution.
+//
+// Empty AuthoritySuffixes treats the check as informational (allow
+// with NO_AUTHORITY_CONFIGURED reason) so policies that don't yet
+// declare authorities aren't blocked at gate-load time.
+type OwnerResolutionCheckConfig struct {
+	AuthoritySuffixes []string `yaml:"authority_suffixes,omitempty"`
+}
+
 // PromptInjectionCheckConfig configures prompt-injection detection.
 //
 // The check ships with a curated default pattern set covering the
