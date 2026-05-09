@@ -64,6 +64,24 @@ func CanonicalSignetHash(p *SignetPolicy) (string, error) {
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
 
+// canonicalMarshal returns a deterministic YAML serialization of v
+// using the package's canonical encoding settings. Used by the
+// amendment signing path; kept package-private because it doesn't
+// constrain v to a particular type and callers shouldn't reach for it
+// when one of the typed Canonical* helpers fits.
+func canonicalMarshal(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(v); err != nil {
+		return nil, fmt.Errorf("yaml encode: %w", err)
+	}
+	if err := enc.Close(); err != nil {
+		return nil, fmt.Errorf("yaml close: %w", err)
+	}
+	return buf.Bytes(), nil
+}
+
 // CanonicalHash returns the SHA-256 hash of the canonical form, as hex.
 //
 // This is the value that becomes the engagement's identity in the audit chain
