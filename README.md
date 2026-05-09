@@ -54,6 +54,8 @@ Auspex is the integration product these components have been waiting for.
 | [12-GTM.md](docs/12-GTM.md) | Federal-first GTM, design partners, pricing |
 | [13-RISK-REGISTER.md](docs/13-RISK-REGISTER.md) | Dual-use, EDR treadmill, legal, distribution |
 | [14-COMPETITION.md](docs/14-COMPETITION.md) | XBOW / Horizon3 / Pentera / PentestGPT / HackerGPT teardown |
+| [glossary.md](docs/glossary.md) | Terminology reference — every term, every acronym, every code name |
+| [operator-hardening.md](docs/operator-hardening.md) | Customer-facing deployment and operations hardening guide |
 | [THREAT-MODEL.md](THREAT-MODEL.md) | Attacker against the platform itself |
 | [EXPORT_CONTROLS.md](EXPORT_CONTROLS.md) | ITAR / EAR / dual-use software considerations |
 | [SECURITY.md](SECURITY.md) | Vulnerability disclosure for the platform |
