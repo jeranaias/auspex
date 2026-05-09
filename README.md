@@ -4,11 +4,22 @@
 
 A signet-gated, scope-as-code, capability-bounded AI red team platform for federal and authorized commercial offensive security engagements. Built to be the missing piece between "AI does pentesting" demos and offensive tooling that a federal customer will actually buy and run inside their enclave.
 
-**Status:** Phase 0. Planning corpus complete (~7,200 lines across 26 docs). Four production binaries shipping:
+**Status:** Phase 0 foundation operational end-to-end. ~17,500 LOC Go across 10 internal packages. 67–86% test coverage per package. All race-clean.
+
+**Eight production binaries:**
 - `auspex-policyc` — engagement policy compiler (parse/validate/lint/canonicalize/compile/sign/verify)
-- `auspex-audit` — tamper-evident audit chain (writer + verifier)
-- `auspex-engagement` — engagement state machine (create/authorize/activate/pause/resume/close, audit-coupled, SQLite-backed)
-- `auspex-gate` — in-process policy gate; loads signed engagement policy, verifies operator signature, evaluates targets against the check pipeline (OOSAddressCheck implemented; rest of standard set arrives over Phase 0)
+- `auspex-audit` — tamper-evident HMAC-chained audit chain (writer + verifier)
+- `auspex-engagement` — engagement state machine + cleanup tracking (SQLite-backed, audit-coupled)
+- `auspex-gate` — in-process policy gate; signed-policy loader; 6 of 11 standard checks (OOSAddress / EngagementWindow / ToolCallInspector / ClassificationGate / ROEViolation / RateLimit) plus commitment-receipt consumption for HITL/dual-control satisfaction
+- `auspex-commit` — operator commitment receipts (Ed25519, request-bound, expiry-enforced)
+- `auspex-control` — HTTP REST API + server-rendered web UI (engagement list/detail/transitions, gate evaluations, wrapper invocation, cleanup tracking)
+- `auspex-run` — gated tool execution CLI (load policy → evaluate → execute → write evidence → audit)
+- `auspex-report` — federal-grade engagement report generator (Markdown + HTML, with audit chain integrity verification)
+
+**Two tool wrappers:**
+- `synthetic_recon` (T0) — deterministic recon-shaped findings; CI-friendly; no system deps
+- `tcp_portscan` (T1) — pure-Go TCP connect-scanner across well-known service ports
+
 **License:** TBD (see [docs/12-GTM.md](docs/12-GTM.md) — likely dual: AGPL community core + commercial federal edition).
 
 ## Quick start (auspex-policyc)
