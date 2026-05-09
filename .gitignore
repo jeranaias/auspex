@@ -27,10 +27,13 @@ node_modules/
 *~
 .DS_Store
 
-# Engagement-specific (must NEVER be committed)
-engagements/
-evidence/
-audit-chains/
+# Engagement-specific (must NEVER be committed). Anchored at repo
+# root with leading slash so `internal/evidence/` (the Go package)
+# isn't accidentally ignored.
+/engagements/
+/evidence/
+/audit-chains/
+/build/demo/evidence/
 *.signet.yaml
 *.engagement.yaml
 *.hmac.key

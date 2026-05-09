@@ -14,6 +14,7 @@ import (
 	"github.com/jeranaias/auspex/internal/audit"
 	"github.com/jeranaias/auspex/internal/cleanup"
 	"github.com/jeranaias/auspex/internal/engagement"
+	"github.com/jeranaias/auspex/internal/evidence"
 	"github.com/jeranaias/auspex/internal/gate"
 	"github.com/jeranaias/auspex/internal/wrapper"
 )
@@ -58,6 +59,12 @@ type Server struct {
 	// cleanupStore auto-registers ProducedArtifacts after invoke.
 	cleanupStore cleanup.Store
 
+	// evidenceKeys generates and resolves per-engagement evidence-bundle
+	// encryption keys. Optional in v0.x — when nil, engagements are
+	// created with EvidenceKeyRef="" and PR 2.1's encryption layer is
+	// disabled. Required for federal deployments.
+	evidenceKeys evidence.KeyRegistry
+
 	logger *log.Logger
 }
 
@@ -94,6 +101,12 @@ type ServerConfig struct {
 	// wrapper invocations. If nil, ProducedArtifacts are ignored.
 	CleanupStore cleanup.Store
 
+	// EvidenceKeyRegistry (optional) generates per-engagement evidence
+	// keys at engagement creation. PR 2.1 will require this for the
+	// AES-GCM encryption layer; v0.x leaves it optional so existing
+	// tests and demos work unchanged.
+	EvidenceKeyRegistry evidence.KeyRegistry
+
 	// Logger; defaults to stderr.
 	Logger *log.Logger
 }
@@ -123,6 +136,7 @@ func New(cfg ServerConfig) (*Server, error) {
 		wrapperRegistry: cfg.WrapperRegistry,
 		evidenceRoot:    cfg.EvidenceRoot,
 		cleanupStore:    cfg.CleanupStore,
+		evidenceKeys:    cfg.EvidenceKeyRegistry,
 		logger:          cfg.Logger,
 	}, nil
 }

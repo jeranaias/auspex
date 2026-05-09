@@ -57,15 +57,22 @@ func (s State) IsTerminal() bool {
 
 // Engagement is the persisted state of an offensive engagement.
 type Engagement struct {
-	ID                string
-	State             State
-	PolicyHash        string    // sha256:<hex> of canonical policy form
-	PolicySignature   string    // ed25519:<base64url> signature
-	PolicySignedBy    string    // operator identifier
-	PolicyVersion     int       // increments on amendments
-	CreatedAt         time.Time
-	StateChangedAt    time.Time
-	Metadata          map[string]string
+	ID              string
+	State           State
+	PolicyHash      string // sha256:<hex> of canonical policy form
+	PolicySignature string // ed25519:<base64url> signature
+	PolicySignedBy  string // operator identifier
+	PolicyVersion   int    // increments on amendments
+	CreatedAt       time.Time
+	StateChangedAt  time.Time
+	Metadata        map[string]string
+
+	// EvidenceKeyRef is an opaque reference to the per-engagement
+	// evidence-bundle encryption key, generated at engagement creation
+	// and resolved by an evidence.KeyRegistry when bundles are written
+	// or read. Empty for engagements created before the key lifecycle
+	// was wired (or in tests that skip key generation).
+	EvidenceKeyRef string
 }
 
 // Transition represents a state-machine transition request.
