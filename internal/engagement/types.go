@@ -85,6 +85,7 @@ var (
 	ErrPreconditionFail  = errors.New("transition precondition not satisfied")
 	ErrAlreadyExists     = errors.New("engagement already exists")
 	ErrTerminalState     = errors.New("engagement is in a terminal state")
+	ErrCleanupPending    = errors.New("cannot close: pending cleanup records")
 )
 
 // transitionRules declares the legal (from, to) state pairs.

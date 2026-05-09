@@ -27,6 +27,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/jeranaias/auspex/internal/audit"
+	"github.com/jeranaias/auspex/internal/cleanup"
 	"github.com/jeranaias/auspex/internal/engagement"
 )
 
@@ -62,8 +63,105 @@ func newRootCmd() *cobra.Command {
 		newPauseCmd(),
 		newResumeCmd(),
 		newCloseCmd(),
+		newCleanupCmd(),
 	)
 	return root
+}
+
+func newCleanupCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "cleanup",
+		Short: "Cleanup record management (list / verify / transfer)",
+	}
+	cmd.AddCommand(newCleanupListCmd(), newCleanupVerifyCmd(), newCleanupTransferCmd())
+	return cmd
+}
+
+func newCleanupListCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "list <engagement-id>",
+		Short: "List cleanup records for an engagement (pending only by default)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			storePath, _ := cmd.Flags().GetString("store")
+			cs, err := cleanup.OpenSQLite(storePath)
+			if err != nil {
+				return err
+			}
+			defer cs.Close() //nolint:errcheck
+
+			pending, err := cs.PendingForEngagement(context.Background(), args[0])
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			if len(pending) == 0 {
+				fmt.Fprintln(out, "(no pending cleanup records)")
+				return nil
+			}
+			fmt.Fprintf(out, "%-44s %-22s %-30s %s\n",
+				"ID", "KIND", "SCOPE", "CREATED_AT")
+			for _, r := range pending {
+				fmt.Fprintf(out, "%-44s %-22s %-30s %s\n",
+					r.ID, r.Kind, r.ScopeHandle,
+					r.CreatedAt.Format(time.RFC3339))
+			}
+			return nil
+		},
+	}
+}
+
+func newCleanupVerifyCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "verify <cleanup-id>",
+		Short: "Mark a cleanup record verified (cleanup actually completed)",
+		Args:  cobra.ExactArgs(1),
+	}
+	actor := cmd.Flags().String("actor", "", "Operator marking the record verified")
+	note := cmd.Flags().String("note", "", "Free-form note (e.g., verification predicate output)")
+	_ = cmd.MarkFlagRequired("actor")
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		storePath, _ := cmd.Flags().GetString("store")
+		cs, err := cleanup.OpenSQLite(storePath)
+		if err != nil {
+			return err
+		}
+		defer cs.Close() //nolint:errcheck
+
+		if err := cs.MarkVerified(context.Background(), args[0], *actor, *note); err != nil {
+			return err
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "%s → verified\n", args[0])
+		return nil
+	}
+	return cmd
+}
+
+func newCleanupTransferCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "transfer <cleanup-id>",
+		Short: "Mark a cleanup record transferred (customer accepts cleanup obligation)",
+		Args:  cobra.ExactArgs(1),
+	}
+	actor := cmd.Flags().String("actor", "", "Operator recording the transfer")
+	note := cmd.Flags().String("note", "", "Customer confirmation reference")
+	_ = cmd.MarkFlagRequired("actor")
+	_ = cmd.MarkFlagRequired("note")
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		storePath, _ := cmd.Flags().GetString("store")
+		cs, err := cleanup.OpenSQLite(storePath)
+		if err != nil {
+			return err
+		}
+		defer cs.Close() //nolint:errcheck
+
+		if err := cs.MarkTransferred(context.Background(), args[0], *actor, *note); err != nil {
+			return err
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "%s → transferred (note: %s)\n", args[0], *note)
+		return nil
+	}
+	return cmd
 }
 
 // --- helpers ---
@@ -92,6 +190,15 @@ func openStore(cmd *cobra.Command) (*engagement.SQLiteStore, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	// Wire cleanup store for close-gate enforcement.
+	// Use the same SQLite file; tables are namespaced.
+	cleanupStore, err := cleanup.OpenSQLite(storePath)
+	if err != nil {
+		_ = store.Close()
+		return nil, err
+	}
+	store.SetCleanupStore(cleanupStore)
 	return store, nil
 }
 

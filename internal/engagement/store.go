@@ -13,6 +13,7 @@ import (
 	_ "modernc.org/sqlite" // pure-Go sqlite driver
 
 	"github.com/jeranaias/auspex/internal/audit"
+	"github.com/jeranaias/auspex/internal/cleanup"
 )
 
 // Store is the engagement persistence interface. SQLite-backed in v0.1;
@@ -31,9 +32,14 @@ type Store interface {
 // a state_transition audit entry. Transitions are atomic across the SQL
 // commit and audit append (audit append happens before commit; rollback
 // skips audit).
+//
+// CleanupStore is optional; when set, the close transition refuses with
+// ErrCleanupPending if any cleanup record is pending under the
+// engagement_close trigger. Set via SetCleanupStore.
 type SQLiteStore struct {
-	db          *sql.DB
-	auditWriter *audit.Writer
+	db           *sql.DB
+	auditWriter  *audit.Writer
+	cleanupStore cleanup.Store
 
 	mu sync.Mutex
 }
@@ -77,6 +83,15 @@ CREATE INDEX IF NOT EXISTS idx_engagements_state ON engagements(state);
 // Close releases the underlying database connection.
 func (s *SQLiteStore) Close() error {
 	return s.db.Close()
+}
+
+// SetCleanupStore wires a cleanup.Store into the engagement store. Future
+// transitions to closed will check for pending cleanup records and refuse
+// with ErrCleanupPending if any are found.
+func (s *SQLiteStore) SetCleanupStore(cs cleanup.Store) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cleanupStore = cs
 }
 
 // Create inserts a new engagement in the draft state.
@@ -182,6 +197,22 @@ func (s *SQLiteStore) Transition(ctx context.Context, t Transition) (*Engagement
 
 	if err := validateTransition(eng, t); err != nil {
 		return nil, err
+	}
+
+	// Cleanup gate: closing requires no pending cleanup records.
+	if t.To == StateClosed && s.cleanupStore != nil {
+		pending, err := s.cleanupStore.PendingForTrigger(ctx, eng.ID, cleanup.TriggerEngagementClose)
+		if err != nil {
+			return nil, fmt.Errorf("cleanup query: %w", err)
+		}
+		if len(pending) > 0 {
+			kinds := make([]string, 0, len(pending))
+			for _, r := range pending {
+				kinds = append(kinds, string(r.Kind))
+			}
+			return nil, fmt.Errorf("%w: %d pending (%s)",
+				ErrCleanupPending, len(pending), strings.Join(kinds, ","))
+		}
 	}
 
 	const stmt = `UPDATE engagements SET state = ?, state_changed_at = ? WHERE id = ?`
