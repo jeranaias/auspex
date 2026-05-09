@@ -171,10 +171,15 @@ func buildCheck(sc policy.SignetCheck) (Check, error) {
 			return nil, fmt.Errorf("ContinuingConsentCheck: %w", err)
 		}
 		return NewContinuingConsentCheck(cfg), nil
+	case "ScopeDriftCheck":
+		var cfg policy.ScopeDriftCheckConfig
+		if err := decodeConfig(sc.Config, &cfg); err != nil {
+			return nil, fmt.Errorf("ScopeDriftCheck: %w", err)
+		}
+		return NewScopeDriftCheck(cfg), nil
 	case
 		"OwnerResolutionCheck",
-		"PromptInjectionCheck",
-		"ScopeDriftCheck":
+		"PromptInjectionCheck":
 		// Forward-compat: known check, not yet implemented in gate.
 		return nil, nil
 	default:
