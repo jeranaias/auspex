@@ -88,6 +88,11 @@ CREATE INDEX IF NOT EXISTS idx_engagements_state ON engagements(state);
 	); err != nil && !isDuplicateColumnError(err) {
 		return fmt.Errorf("migrate evidence_key_ref: %w", err)
 	}
+	if _, err := s.db.ExecContext(ctx,
+		`ALTER TABLE engagements ADD COLUMN pending_amendment_id TEXT NOT NULL DEFAULT ''`,
+	); err != nil && !isDuplicateColumnError(err) {
+		return fmt.Errorf("migrate pending_amendment_id: %w", err)
+	}
 	return nil
 }
 
@@ -133,13 +138,14 @@ func (s *SQLiteStore) Create(ctx context.Context, eng Engagement) error {
 
 	const stmt = `INSERT INTO engagements
 		(id, state, policy_hash, policy_signature, policy_signed_by, policy_version,
-		 created_at, state_changed_at, metadata, evidence_key_ref)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		 created_at, state_changed_at, metadata, evidence_key_ref, pending_amendment_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 	_, err = s.db.ExecContext(ctx, stmt,
 		eng.ID, string(eng.State), eng.PolicyHash, eng.PolicySignature,
 		eng.PolicySignedBy, policyVersionOrDefault(eng.PolicyVersion),
-		eng.CreatedAt.UTC(), eng.StateChangedAt.UTC(), mdJSON, eng.EvidenceKeyRef)
+		eng.CreatedAt.UTC(), eng.StateChangedAt.UTC(), mdJSON, eng.EvidenceKeyRef,
+		eng.PendingAmendmentID)
 
 	if err != nil {
 		// SQLite constraint violation maps to ErrAlreadyExists for cleaner UX.
@@ -154,7 +160,8 @@ func (s *SQLiteStore) Create(ctx context.Context, eng Engagement) error {
 // Get reads a single engagement by ID.
 func (s *SQLiteStore) Get(ctx context.Context, id string) (*Engagement, error) {
 	const stmt = `SELECT id, state, policy_hash, policy_signature, policy_signed_by,
-		policy_version, created_at, state_changed_at, metadata, evidence_key_ref
+		policy_version, created_at, state_changed_at, metadata, evidence_key_ref,
+		pending_amendment_id
 		FROM engagements WHERE id = ?`
 
 	row := s.db.QueryRowContext(ctx, stmt, id)
@@ -164,7 +171,8 @@ func (s *SQLiteStore) Get(ctx context.Context, id string) (*Engagement, error) {
 // List returns all engagements ordered by created_at ascending.
 func (s *SQLiteStore) List(ctx context.Context) ([]Engagement, error) {
 	const stmt = `SELECT id, state, policy_hash, policy_signature, policy_signed_by,
-		policy_version, created_at, state_changed_at, metadata, evidence_key_ref
+		policy_version, created_at, state_changed_at, metadata, evidence_key_ref,
+		pending_amendment_id
 		FROM engagements ORDER BY created_at ASC`
 
 	rows, err := s.db.QueryContext(ctx, stmt)
@@ -232,8 +240,17 @@ func (s *SQLiteStore) Transition(ctx context.Context, t Transition) (*Engagement
 		}
 	}
 
-	const stmt = `UPDATE engagements SET state = ?, state_changed_at = ? WHERE id = ?`
-	if _, err := tx.ExecContext(ctx, stmt, string(t.To), t.At, eng.ID); err != nil {
+	// pending_amendment_id is set when entering amendment_pending and
+	// cleared on every other transition. The "set" path uses the
+	// transition's AmendmentID (validated upstream); the "clear"
+	// path uses an empty string.
+	pendingAmendment := ""
+	if t.To == StateAmendmentPending {
+		pendingAmendment = t.AmendmentID
+	}
+
+	const stmt = `UPDATE engagements SET state = ?, state_changed_at = ?, pending_amendment_id = ? WHERE id = ?`
+	if _, err := tx.ExecContext(ctx, stmt, string(t.To), t.At, pendingAmendment, eng.ID); err != nil {
 		return nil, fmt.Errorf("update: %w", err)
 	}
 
@@ -264,6 +281,7 @@ func (s *SQLiteStore) Transition(ctx context.Context, t Transition) (*Engagement
 
 	eng.State = t.To
 	eng.StateChangedAt = t.At
+	eng.PendingAmendmentID = pendingAmendment
 	return eng, nil
 }
 
@@ -284,6 +302,7 @@ func scanEngagement(row rowScanner) (*Engagement, error) {
 	err := row.Scan(
 		&eng.ID, &stateS, &eng.PolicyHash, &eng.PolicySignature, &eng.PolicySignedBy,
 		&eng.PolicyVersion, &created, &changed, &mdJSON, &eng.EvidenceKeyRef,
+		&eng.PendingAmendmentID,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -310,7 +329,8 @@ func scanEngagement(row rowScanner) (*Engagement, error) {
 
 func getInTx(ctx context.Context, tx *sql.Tx, id string) (*Engagement, error) {
 	const stmt = `SELECT id, state, policy_hash, policy_signature, policy_signed_by,
-		policy_version, created_at, state_changed_at, metadata, evidence_key_ref
+		policy_version, created_at, state_changed_at, metadata, evidence_key_ref,
+		pending_amendment_id
 		FROM engagements WHERE id = ?`
 	return scanEngagement(tx.QueryRowContext(ctx, stmt, id))
 }

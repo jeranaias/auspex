@@ -26,14 +26,15 @@ type State string
 
 // Recognized states.
 const (
-	StateDraft               State = "draft"
-	StateAuthorized          State = "authorized"
-	StateActive              State = "active"
-	StatePaused              State = "paused"
-	StateContractionPending  State = "contraction_pending"
-	StateCleanup             State = "cleanup"
-	StateClosed              State = "closed"
-	StateArchived            State = "archived"
+	StateDraft              State = "draft"
+	StateAuthorized         State = "authorized"
+	StateActive             State = "active"
+	StatePaused             State = "paused"
+	StateAmendmentPending   State = "amendment_pending"
+	StateContractionPending State = "contraction_pending"
+	StateCleanup            State = "cleanup"
+	StateClosed             State = "closed"
+	StateArchived           State = "archived"
 )
 
 // AllStates returns the recognized states in canonical order.
@@ -43,6 +44,7 @@ func AllStates() []State {
 		StateAuthorized,
 		StateActive,
 		StatePaused,
+		StateAmendmentPending,
 		StateContractionPending,
 		StateCleanup,
 		StateClosed,
@@ -73,6 +75,12 @@ type Engagement struct {
 	// or read. Empty for engagements created before the key lifecycle
 	// was wired (or in tests that skip key generation).
 	EvidenceKeyRef string
+
+	// PendingAmendmentID names the amendment under proposal when
+	// State == amendment_pending. Cleared on transition out of that
+	// state. AmendmentInFlightCheck (PR 2.5) refuses tool invocations
+	// while this is set.
+	PendingAmendmentID string
 }
 
 // Transition represents a state-machine transition request.
@@ -83,6 +91,12 @@ type Transition struct {
 	Actor        string // operator identifier
 	Reason       string // free-form; required for non-routine transitions
 	At           time.Time
+
+	// AmendmentID is set when transitioning into amendment_pending.
+	// Cleared on transition out of amendment_pending; the store
+	// persists this on the engagement record's PendingAmendmentID
+	// column. Required when To == StateAmendmentPending.
+	AmendmentID string
 }
 
 // Errors returned by state-machine operations.
@@ -110,13 +124,23 @@ func legalTransitions() transitionRules {
 			StateClosed: true, // engagement aborted before activation
 		},
 		StateActive: {
-			StatePaused:              true,
-			StateContractionPending:  true,
-			StateCleanup:             true,
-			StateClosed:              true,
+			StatePaused:             true,
+			StateAmendmentPending:   true,
+			StateContractionPending: true,
+			StateCleanup:            true,
+			StateClosed:             true,
 		},
 		StatePaused: {
 			StateActive: true,
+			StateClosed: true,
+		},
+		StateAmendmentPending: {
+			// Amendment landed: back to active under the new policy.
+			StateActive: true,
+			// Amendment proposed contraction: drains via contraction
+			// flow rather than direct active-resume.
+			StateContractionPending: true,
+			// Amendment withdrawn before apply: revert.
 			StateClosed: true,
 		},
 		StateContractionPending: {
@@ -181,6 +205,13 @@ func validateTransition(eng *Engagement, t Transition) error {
 		// Actor + reason required.
 		if t.Actor == "" {
 			return fmt.Errorf("%w: closing requires actor", ErrPreconditionFail)
+		}
+	case StateAmendmentPending:
+		// Transitioning into amendment_pending requires naming the
+		// amendment; the gate uses the named amendment id to bound
+		// AmendmentInFlightCheck refusals to the affected engagement.
+		if t.AmendmentID == "" {
+			return fmt.Errorf("%w: amendment_pending requires amendment_id", ErrPreconditionFail)
 		}
 	}
 
