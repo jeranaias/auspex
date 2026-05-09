@@ -66,7 +66,10 @@ func buildPipeline(doc *Engagement, opts CompileOptions) []SignetCheck {
 	var checks []SignetCheck
 
 	if opts.IncludeStandardChecks {
-		checks = append(checks, SignetCheck{Check: "OwnerResolutionCheck"})
+		checks = append(checks, SignetCheck{
+			Check:  "OwnerResolutionCheck",
+			Config: compileOwnerResolution(doc),
+		})
 	}
 
 	checks = append(checks,
@@ -282,6 +285,48 @@ func compileBurnRisk(o *Opsec) BurnRiskCheckConfig {
 		cfg.EDRClass = "edr"
 	}
 	return cfg
+}
+
+// compileOwnerResolution derives the engagement's authority suffixes
+// from the authorizing_official.email domain plus the in-scope domain
+// list. The intent: targets must fall under either the official's
+// organization or one of the explicitly-scoped domains, so a bug in
+// the OOS network rules can't allow a target whose owner isn't actually
+// represented by the authorizing party.
+func compileOwnerResolution(doc *Engagement) OwnerResolutionCheckConfig {
+	cfg := OwnerResolutionCheckConfig{}
+	suffixSet := map[string]bool{}
+
+	if email := doc.Authorization.AuthorizingOfficial.Email; email != "" {
+		if at := indexByteASCII(email, '@'); at >= 0 && at < len(email)-1 {
+			domain := email[at+1:]
+			if domain != "" {
+				suffixSet[domain] = true
+			}
+		}
+	}
+
+	for _, d := range doc.Scope.InScope.Domains {
+		if d.Name != "" {
+			suffixSet[d.Name] = true
+		}
+	}
+
+	for s := range suffixSet {
+		cfg.AuthoritySuffixes = append(cfg.AuthoritySuffixes, s)
+	}
+	return cfg
+}
+
+// indexByteASCII is strings.IndexByte equivalent without an extra
+// import in this file's already-large set.
+func indexByteASCII(s string, b byte) int {
+	for i := 0; i < len(s); i++ {
+		if s[i] == b {
+			return i
+		}
+	}
+	return -1
 }
 
 func compileScopeDrift() ScopeDriftCheckConfig {

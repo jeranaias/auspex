@@ -10,7 +10,7 @@ A signet-gated, scope-as-code, capability-bounded AI red team platform for feder
 - `auspex-policyc` — engagement policy compiler (parse/validate/lint/canonicalize/compile/sign/verify)
 - `auspex-audit` — tamper-evident HMAC-chained audit chain (writer + verifier)
 - `auspex-engagement` — engagement state machine + cleanup tracking (SQLite-backed, audit-coupled)
-- `auspex-gate` — in-process policy gate; signed-policy loader; 7 of 11 standard checks (OOSAddress / EngagementWindow / ToolCallInspector / ClassificationGate / ROEViolation / RateLimit / BurnRisk) plus commitment-receipt consumption for HITL/dual-control satisfaction
+- `auspex-gate` — in-process policy gate; signed-policy loader; **all 11 standard checks** (OOSAddress / EngagementWindow / ToolCallInspector / ClassificationGate / ROEViolation / RateLimit / BurnRisk / ContinuingConsent / ScopeDrift / PromptInjection / OwnerResolution) plus commitment-receipt consumption for HITL/dual-control satisfaction
 - `auspex-commit` — operator commitment receipts (Ed25519, request-bound, expiry-enforced)
 - `auspex-control` — HTTP REST API + server-rendered web UI (engagement list/detail/transitions, gate evaluations, wrapper invocation form, audit-chain timeline, cleanup tracking)
 - `auspex-run` — gated tool execution CLI (load policy → evaluate → execute → write evidence → audit)

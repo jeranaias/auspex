@@ -169,9 +169,9 @@ func TestGate_CheckCount(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Pipeline has OwnerResolutionCheck + OOSAddressCheck.
-	// Gate v0.1 implements only OOSAddressCheck; OwnerResolutionCheck is skipped.
-	if g.CheckCount() != 1 {
-		t.Errorf("CheckCount: got %d, want 1 (only OOSAddressCheck implemented)", g.CheckCount())
+	// Both implemented as of gate v0.x — full pipeline assembles.
+	if g.CheckCount() != 2 {
+		t.Errorf("CheckCount: got %d, want 2 (OwnerResolution + OOSAddress)", g.CheckCount())
 	}
 }
 

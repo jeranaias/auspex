@@ -2,6 +2,9 @@ schema_version: 1
 engagement_id: eng-2026-0517-acme
 pipeline:
   - check: OwnerResolutionCheck
+    config:
+      authority_suffixes:
+        - acme.example
   - check: ClassificationGateCheck
     config:
       caller_clearance_min: CONTROLLED_UNCLASSIFIED

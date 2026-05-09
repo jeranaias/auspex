@@ -187,10 +187,12 @@ func buildCheck(sc policy.SignetCheck) (Check, error) {
 			return nil, err
 		}
 		return check, nil
-	case
-		"OwnerResolutionCheck":
-		// Forward-compat: known check, not yet implemented in gate.
-		return nil, nil
+	case "OwnerResolutionCheck":
+		var cfg policy.OwnerResolutionCheckConfig
+		if err := decodeConfig(sc.Config, &cfg); err != nil {
+			return nil, fmt.Errorf("OwnerResolutionCheck: %w", err)
+		}
+		return NewOwnerResolutionCheck(cfg), nil
 	default:
 		return nil, fmt.Errorf("%w: %s", ErrUnsupportedCheck, sc.Check)
 	}
