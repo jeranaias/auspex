@@ -1,0 +1,581 @@
+package control
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"time"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/jeranaias/auspex/internal/audit"
+	"github.com/jeranaias/auspex/internal/cleanup"
+	"github.com/jeranaias/auspex/internal/commitment"
+	"github.com/jeranaias/auspex/internal/engagement"
+	"github.com/jeranaias/auspex/internal/gate"
+	"github.com/jeranaias/auspex/internal/policy"
+	"github.com/jeranaias/auspex/internal/wrapper"
+)
+
+// --- /healthz, /v1/version ---
+
+func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, HealthResponse{Status: "ok"})
+}
+
+func (s *Server) handleVersion(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, VersionResponse{
+		Version:   Version,
+		GoVersion: runtime.Version(),
+	})
+}
+
+// --- POST /v1/engagements ---
+
+func (s *Server) handleCreateEngagement(w http.ResponseWriter, r *http.Request) {
+	var req CreateEngagementRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+
+	// Resolve policy content
+	var policyBytes []byte
+	switch {
+	case req.PolicyContent != "":
+		policyBytes = []byte(req.PolicyContent)
+	case req.PolicyPath != "":
+		var err error
+		policyBytes, err = os.ReadFile(req.PolicyPath) //nolint:gosec
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_request",
+				fmt.Sprintf("read policy_path: %v", err))
+			return
+		}
+	default:
+		writeError(w, http.StatusBadRequest, "bad_request",
+			"either policy_content or policy_path required")
+		return
+	}
+
+	// Parse + verify signature
+	var sp policy.SignetPolicy
+	if err := yaml.Unmarshal(policyBytes, &sp); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_policy",
+			fmt.Sprintf("parse policy: %v", err))
+		return
+	}
+	// Normalize empty configs (typed-nil-interface trap)
+	for i, c := range sp.Pipeline {
+		if m, ok := c.Config.(map[string]any); ok && len(m) == 0 {
+			sp.Pipeline[i].Config = nil
+		}
+	}
+	if err := policy.Verify(&sp, s.operatorPub); err != nil {
+		writeError(w, http.StatusBadRequest, "signature_invalid",
+			fmt.Sprintf("policy signature verify: %v", err))
+		return
+	}
+
+	// Compute hash
+	hash, err := policy.CanonicalSignetHash(&sp)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
+
+	// Persist engagement
+	eng := engagement.Engagement{
+		ID:              sp.EngagementID,
+		State:           engagement.StateDraft,
+		PolicyHash:      hash,
+		PolicySignature: sp.Signature,
+		PolicySignedBy:  sp.SignedBy,
+		PolicyVersion:   1,
+	}
+	if err := s.store.Create(r.Context(), eng); err != nil {
+		if errors.Is(err, engagement.ErrAlreadyExists) {
+			writeError(w, http.StatusConflict, "already_exists",
+				fmt.Sprintf("engagement %s already exists", sp.EngagementID))
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
+
+	// Pre-cache the gate (so first evaluate is fast)
+	if _, err := s.gateFor(sp.EngagementID, string(policyBytes)); err != nil {
+		// Engagement persisted; gate load is a soft failure (next evaluate retries).
+		s.logger.Printf("warn: pre-cache gate for %s: %v", sp.EngagementID, err)
+	}
+
+	got, err := s.store.Get(r.Context(), sp.EngagementID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, engagementToResponse(got))
+}
+
+// --- GET /v1/engagements ---
+
+func (s *Server) handleListEngagements(w http.ResponseWriter, r *http.Request) {
+	engs, err := s.store.List(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
+	out := EngagementListResponse{
+		Engagements: make([]EngagementResponse, len(engs)),
+	}
+	for i, e := range engs {
+		out.Engagements[i] = engagementToResponse(&e)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// --- GET /v1/engagements/{id} ---
+
+func (s *Server) handleGetEngagement(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	eng, err := s.store.Get(r.Context(), id)
+	if errors.Is(err, engagement.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found",
+			fmt.Sprintf("engagement %s not found", id))
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, engagementToResponse(eng))
+}
+
+// --- POST /v1/engagements/{id}/transition ---
+
+func (s *Server) handleTransitionEngagement(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req TransitionRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+
+	actor := req.Actor
+	if actor == "" {
+		actor = callerFromContext(r.Context())
+	}
+	if actor == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "actor required")
+		return
+	}
+
+	eng, err := s.store.Transition(r.Context(), engagement.Transition{
+		EngagementID: id,
+		To:           engagement.State(req.To),
+		Actor:        actor,
+		Reason:       req.Reason,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, engagement.ErrNotFound):
+			writeError(w, http.StatusNotFound, "not_found",
+				fmt.Sprintf("engagement %s not found", id))
+		case errors.Is(err, engagement.ErrInvalidTransition):
+			writeError(w, http.StatusConflict, "invalid_transition", err.Error())
+		case errors.Is(err, engagement.ErrPreconditionFail):
+			writeError(w, http.StatusBadRequest, "precondition_fail", err.Error())
+		case errors.Is(err, engagement.ErrTerminalState):
+			writeError(w, http.StatusConflict, "terminal_state", err.Error())
+		default:
+			writeError(w, http.StatusInternalServerError, "internal", err.Error())
+		}
+		return
+	}
+
+	writeJSON(w, http.StatusOK, engagementToResponse(eng))
+}
+
+// --- POST /v1/engagements/{id}/evaluate ---
+
+func (s *Server) handleEvaluate(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req EvaluateRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+
+	// Look up engagement to confirm it exists and is in active state.
+	eng, err := s.store.Get(r.Context(), id)
+	if errors.Is(err, engagement.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found",
+			fmt.Sprintf("engagement %s not found", id))
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
+
+	// Reject evaluation against non-active engagements.
+	switch eng.State {
+	case engagement.StateActive:
+		// OK
+	default:
+		writeError(w, http.StatusConflict, "engagement_not_active",
+			fmt.Sprintf("engagement is %s; only active engagements accept evaluations", eng.State))
+		return
+	}
+
+	// Lookup the gate. v0.1: gate is pre-cached at create time. If the
+	// server restarted, the cache is empty and we need the policy
+	// content again; v0.1 returns 503 in that case (caller can recreate).
+	s.gateMu.RLock()
+	g, gateLoaded := s.gates[id]
+	s.gateMu.RUnlock()
+	if !gateLoaded {
+		writeError(w, http.StatusServiceUnavailable, "gate_not_loaded",
+			"gate cache empty; recreate engagement or restart with persistent gate cache (v0.2)")
+		return
+	}
+
+	// Decode commitments (each is a YAML-serialized receipt)
+	commitments := make([]*commitment.Receipt, 0, len(req.Commitments))
+	for i, c := range req.Commitments {
+		rec, err := commitment.ParseReceipt([]byte(c))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_commitment",
+				fmt.Sprintf("commitment[%d]: %v", i, err))
+			return
+		}
+		commitments = append(commitments, rec)
+	}
+
+	at := req.At
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+
+	gateReq := gate.Request{
+		Target:          req.Target,
+		Tool:            req.Tool,
+		Caller:          callerFromContext(r.Context()),
+		Action:          req.Action,
+		Category:        gate.Category(req.Category),
+		RiskTier:        gate.RiskTier(req.RiskTier),
+		Classification:  req.Classification,
+		CallerClearance: req.CallerClearance,
+		Commitments:     commitments,
+		ApproverKeys:    s.approverKeys,
+		At:              at,
+	}
+
+	result := g.Evaluate(gateReq)
+
+	writeJSON(w, http.StatusOK, EvaluateResponse{
+		Decision:    string(result.Decision),
+		Reason:      result.Reason,
+		Check:       result.Check,
+		Detail:      result.Detail,
+		EvaluatedAt: result.EvaluatedAt,
+	})
+}
+
+// --- POST /v1/engagements/{id}/invoke ---
+
+func (s *Server) handleInvoke(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	if s.wrapperRegistry == nil {
+		writeError(w, http.StatusServiceUnavailable, "wrappers_disabled",
+			"wrapper registry not configured on this server")
+		return
+	}
+
+	var req InvokeRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	if req.Tool == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "tool required")
+		return
+	}
+
+	// Look up engagement; require active state.
+	eng, err := s.store.Get(r.Context(), id)
+	if errors.Is(err, engagement.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found",
+			fmt.Sprintf("engagement %s not found", id))
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
+	if eng.State != engagement.StateActive {
+		writeError(w, http.StatusConflict, "engagement_not_active",
+			fmt.Sprintf("engagement is %s; only active engagements accept invocations", eng.State))
+		return
+	}
+
+	// Look up gate
+	s.gateMu.RLock()
+	g, gateLoaded := s.gates[id]
+	s.gateMu.RUnlock()
+	if !gateLoaded {
+		writeError(w, http.StatusServiceUnavailable, "gate_not_loaded",
+			"gate cache empty; recreate engagement (v0.2 will persist)")
+		return
+	}
+
+	// Look up wrapper
+	wp, ok := s.wrapperRegistry.Get(req.Tool)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "wrapper_not_registered",
+			fmt.Sprintf("wrapper %q not registered", req.Tool))
+		return
+	}
+
+	// Decode commitments
+	commitments := make([]*commitment.Receipt, 0, len(req.Commitments))
+	for i, c := range req.Commitments {
+		rec, err := commitment.ParseReceipt([]byte(c))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_commitment",
+				fmt.Sprintf("commitment[%d]: %v", i, err))
+			return
+		}
+		commitments = append(commitments, rec)
+	}
+
+	at := req.At
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+
+	// Default category/risk-tier from wrapper if not provided
+	cat := req.Category
+	if cat == "" {
+		cat = wp.Category()
+	}
+	rt := req.RiskTier
+	if rt == "" {
+		rt = wp.RiskTier()
+	}
+
+	caller := callerFromContext(r.Context())
+	gateReq := gate.Request{
+		Target:          req.Target,
+		Tool:            req.Tool,
+		Caller:          caller,
+		Action:          req.Action,
+		Category:        gate.Category(cat),
+		RiskTier:        gate.RiskTier(rt),
+		Classification:  req.Classification,
+		CallerClearance: req.CallerClearance,
+		Commitments:     commitments,
+		ApproverKeys:    s.approverKeys,
+		At:              at,
+	}
+
+	// Gate evaluation
+	result := g.Evaluate(gateReq)
+	resp := InvokeResponse{
+		Decision: string(result.Decision),
+		Reason:   result.Reason,
+		Check:    result.Check,
+		Detail:   result.Detail,
+	}
+
+	// Audit the gate decision
+	if s.auditWriter != nil {
+		auditOutcome := audit.OutcomeAllow
+		switch result.Decision {
+		case gate.DecisionRefuse:
+			auditOutcome = audit.OutcomeRefuse
+		case gate.DecisionEscalate:
+			auditOutcome = audit.OutcomeEscalate
+		}
+		if _, err := s.auditWriter.Append(audit.Entry{
+			EngagementID: id,
+			Kind:         audit.KindCheckResult,
+			Stage:        audit.StageAdmission,
+			Check:        result.Check,
+			Outcome:      auditOutcome,
+			Detail: map[string]any{
+				"target":   req.Target,
+				"tool":     req.Tool,
+				"category": cat,
+				"caller":   caller,
+				"reason":   result.Reason,
+			},
+		}); err != nil {
+			s.logger.Printf("warn: audit gate decision: %v", err)
+		}
+	}
+
+	// On non-allow, return without executing
+	if result.Decision != gate.DecisionAllow {
+		writeJSON(w, http.StatusOK, resp)
+		return
+	}
+
+	// Execute the wrapper
+	invocationID, err := newInvocationID()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
+	evidenceRoot := s.evidenceRoot
+	if evidenceRoot == "" {
+		evidenceRoot = "evidence"
+	}
+	evidenceDir := filepath.Join(evidenceRoot, id, invocationID)
+
+	inv := wrapper.Invocation{
+		EngagementID: id,
+		InvocationID: invocationID,
+		Target:       req.Target,
+		Params:       req.Params,
+		Operator:     caller,
+		EvidenceDir:  evidenceDir,
+		Timeout:      60 * time.Second,
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), inv.Timeout)
+	defer cancel()
+
+	wrapperOutput, err := wp.Execute(ctx, inv)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "execute_failed", err.Error())
+		return
+	}
+
+	manifest, err := wrapper.WriteEvidence(evidenceDir, inv, wrapperOutput, req.Tool)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "evidence_failed", err.Error())
+		return
+	}
+
+	resp.Execution = &InvokeExecution{
+		InvocationID: invocationID,
+		ExitCode:     wrapperOutput.ExitCode,
+		DurationMS:   wrapperOutput.Duration.Milliseconds(),
+		FindingCount: len(wrapperOutput.Findings),
+		BundleHash:   manifest.BundleHash,
+		EvidenceDir:  evidenceDir,
+		StartedAt:    wrapperOutput.StartedAt,
+		CompletedAt:  wrapperOutput.CompletedAt,
+		SideEffects:  wrapperOutput.SideEffects,
+	}
+
+	// Auto-register produced artifacts in the cleanup store.
+	if s.cleanupStore != nil && len(wrapperOutput.ProducedArtifacts) > 0 {
+		for _, pa := range wrapperOutput.ProducedArtifacts {
+			rec := cleanup.Record{
+				EngagementID:          id,
+				Kind:                  cleanup.ArtifactKind(pa.Kind),
+				ScopeHandle:           pa.ScopeHandle,
+				ProducedByInvocation:  invocationID,
+				CleanupMethod:         pa.CleanupMethod,
+				VerificationPredicate: pa.VerificationPredicate,
+				RequiredFor:           triggersFromStrings(pa.RequiredFor),
+			}
+			if err := s.cleanupStore.Create(r.Context(), &rec); err != nil {
+				s.logger.Printf("warn: register cleanup for %s: %v", pa.Kind, err)
+			}
+		}
+	}
+
+	// Audit the invocation
+	if s.auditWriter != nil {
+		if _, err := s.auditWriter.Append(audit.Entry{
+			EngagementID: id,
+			Kind:         audit.KindToolInvocation,
+			Stage:        audit.StageRecord,
+			Outcome:      audit.OutcomeRecord,
+			Detail: map[string]any{
+				"tool":          req.Tool,
+				"target":        req.Target,
+				"invocation_id": invocationID,
+				"exit_code":     wrapperOutput.ExitCode,
+				"finding_count": len(wrapperOutput.Findings),
+				"bundle_hash":   manifest.BundleHash,
+				"evidence_dir":  evidenceDir,
+			},
+		}); err != nil {
+			s.logger.Printf("warn: audit invocation: %v", err)
+		}
+	}
+
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// triggersFromStrings converts ProducedArtifact.RequiredFor strings to
+// cleanup.Trigger values. Empty input falls back to engagement_close
+// (handled by cleanup.Record.IsRequiredAt).
+func triggersFromStrings(s []string) []cleanup.Trigger {
+	if len(s) == 0 {
+		return nil
+	}
+	out := make([]cleanup.Trigger, 0, len(s))
+	for _, t := range s {
+		out = append(out, cleanup.Trigger(t))
+	}
+	return out
+}
+
+// newInvocationID generates a sortable, unique invocation identifier.
+func newInvocationID() (string, error) {
+	rnd := make([]byte, 4)
+	if _, err := rand.Read(rnd); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("inv-%s-%s",
+		time.Now().UTC().Format("20060102-150405"),
+		hex.EncodeToString(rnd)), nil
+}
+
+// --- helpers ---
+
+func engagementToResponse(e *engagement.Engagement) EngagementResponse {
+	return EngagementResponse{
+		ID:              e.ID,
+		State:           string(e.State),
+		PolicyHash:      e.PolicyHash,
+		PolicySignature: e.PolicySignature,
+		PolicySignedBy:  e.PolicySignedBy,
+		PolicyVersion:   e.PolicyVersion,
+		CreatedAt:       e.CreatedAt,
+		StateChangedAt:  e.StateChangedAt,
+	}
+}
+
+// loadGateFromPolicy parses + verifies a signed policy YAML and returns
+// a Gate. Used by Server.gateFor when a fresh engagement is created.
+func loadGateFromPolicy(policyContent string, pub ed25519.PublicKey) (*gate.Gate, error) {
+	// Write to a temp file because gate.Open takes a path. v0.2 will
+	// add a gate.OpenBytes alternative for in-memory loading.
+	f, err := os.CreateTemp("", "auspex-policy-*.yaml")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(f.Name()) //nolint:errcheck
+	if _, err := f.WriteString(policyContent); err != nil {
+		f.Close() //nolint:errcheck
+		return nil, err
+	}
+	if err := f.Close(); err != nil {
+		return nil, err
+	}
+	return gate.Open(f.Name(), pub)
+}

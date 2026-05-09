@@ -1,0 +1,54 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} — auspex</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  .badge-allow { @apply bg-emerald-100 text-emerald-800; }
+  .badge-refuse { @apply bg-red-100 text-red-800; }
+  .badge-escalate { @apply bg-amber-100 text-amber-800; }
+  .badge-active { @apply bg-blue-100 text-blue-800; }
+  .badge-paused { @apply bg-amber-100 text-amber-800; }
+  .badge-closed { @apply bg-slate-200 text-slate-700; }
+  .badge-archived { @apply bg-slate-300 text-slate-800; }
+  .badge-draft { @apply bg-yellow-100 text-yellow-800; }
+  .badge-authorized { @apply bg-indigo-100 text-indigo-800; }
+</style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen">
+
+<nav class="bg-slate-900 text-slate-100 shadow">
+  <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+    <a href="/ui/engagements" class="font-semibold text-lg tracking-tight">
+      <span class="text-amber-400">auspex</span>
+      <span class="text-slate-400 text-sm font-normal ml-2">control</span>
+    </a>
+    <div class="flex items-center gap-4 text-sm">
+      <a href="/ui/engagements" class="hover:text-amber-400">Engagements</a>
+      {{if .Operator}}
+      <span class="text-slate-400">{{.Operator}}</span>
+      <form method="POST" action="/ui/logout" class="inline">
+        <button type="submit" class="hover:text-amber-400">Logout</button>
+      </form>
+      {{end}}
+    </div>
+  </div>
+</nav>
+
+<main class="max-w-6xl mx-auto px-4 py-8">
+  {{if .Flash}}
+  <div class="mb-6 px-4 py-3 rounded {{if eq .Flash.Level "error"}}bg-red-100 text-red-900 border border-red-300{{else}}bg-emerald-100 text-emerald-900 border border-emerald-300{{end}}">
+    {{.Flash.Message}}
+  </div>
+  {{end}}
+  {{template "content" .}}
+</main>
+
+<footer class="text-center text-slate-400 text-xs py-8">
+  auspex {{.Version}} — signet-gated AI red team platform
+</footer>
+
+</body></html>
+{{end}}
