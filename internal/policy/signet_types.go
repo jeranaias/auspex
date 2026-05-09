@@ -119,3 +119,22 @@ type ContinuingConsentCheckConfig struct {
 	RevalidateEverySeconds int    `yaml:"revalidate_every_seconds"`
 	RevalidateAtTierAbove  string `yaml:"revalidate_at_tier_above,omitempty"`
 }
+
+// PromptInjectionCheckConfig configures prompt-injection detection.
+//
+// The check ships with a curated default pattern set covering the
+// best-known injection shapes (instruction-override, role-marker
+// leakage, mode-override). Operators can extend with engagement-
+// specific patterns via CustomPatterns; the patterns are compiled as
+// case-insensitive regular expressions.
+type PromptInjectionCheckConfig struct {
+	// CustomPatterns is an optional list of regex patterns to detect
+	// in addition to the curated defaults. Each pattern is applied
+	// case-insensitively against the request's free-form text fields.
+	CustomPatterns []string `yaml:"custom_patterns,omitempty"`
+
+	// DisableDefaults skips the curated pattern set when true. Useful
+	// for engagements that need exact-pattern control without bundled
+	// defaults; almost never the right choice for federal customers.
+	DisableDefaults bool `yaml:"disable_defaults,omitempty"`
+}
