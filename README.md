@@ -97,6 +97,24 @@ Full engagement-creation flow:
 
 State machine: `draft → authorized → active ⇄ paused → contraction_pending → cleanup → closed → archived`. Illegal transitions refused with explicit errors. Every transition is HMAC-chained in the audit ledger; tampering with any entry breaks verification at the offending offset.
 
+### Per-engagement audit chains (v0.2)
+
+`auspex-control` ships two audit-chain modes:
+
+```bash
+# Production: per-engagement chain + per-engagement HMAC key
+./bin/auspex-control serve \
+    --audit-root /var/lib/auspex/chains \
+    --audit-key-dir /etc/auspex/keys \
+    --evidence-key-dir /etc/auspex/evidence-keys \
+    [other flags...]
+
+# Legacy: single shared chain (kept for migration; warned at compile time)
+./bin/auspex-control serve --audit chain.jsonl --audit-key audit.hex [...]
+```
+
+The per-engagement layout means a compromise of one engagement's HMAC key cannot forge entries against any other engagement's chain. Migrate v0.1 deployments with `auspex-audit migrate-shared-to-per-engagement`. See [04-SIGNET-INTEGRATION.md](docs/04-SIGNET-INTEGRATION.md#per-engagement-chains-and-keys-v02) for the full layout and verification model.
+
 ## The wedge made executable (auspex-gate)
 
 ```bash
