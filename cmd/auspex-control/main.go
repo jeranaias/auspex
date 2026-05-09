@@ -135,6 +135,8 @@ func newServeCmd() *cobra.Command {
 			WrapperRegistry: registry,
 			EvidenceRoot:    *evidenceRoot,
 			CleanupStore:    cleanupStore,
+			AuditChainPath:  *auditPath,
+			AuditChainKey:   auditKey,
 			Logger:          log.New(os.Stderr, "auspex-control ", log.LstdFlags),
 		})
 		if err != nil {

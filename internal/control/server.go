@@ -58,6 +58,10 @@ type Server struct {
 	// cleanupStore auto-registers ProducedArtifacts after invoke.
 	cleanupStore cleanup.Store
 
+	// auditChainPath / auditChainKey power the UI detail-page timeline.
+	auditChainPath string
+	auditChainKey  []byte
+
 	logger *log.Logger
 }
 
@@ -92,6 +96,16 @@ type ServerConfig struct {
 	// wrapper invocations. If nil, ProducedArtifacts are ignored.
 	CleanupStore cleanup.Store
 
+	// AuditChainPath (optional) is the path to the JSONL audit chain.
+	// When set, the UI detail page renders state timeline and invocations
+	// by running the report.Build pipeline.
+	AuditChainPath string
+
+	// AuditChainKey (optional) is the HMAC key used to verify chain
+	// integrity when the UI loads. If absent, the timeline still renders
+	// but is marked unverified.
+	AuditChainKey []byte
+
 	// Logger; defaults to stderr.
 	Logger *log.Logger
 }
@@ -121,6 +135,8 @@ func New(cfg ServerConfig) (*Server, error) {
 		wrapperRegistry: cfg.WrapperRegistry,
 		evidenceRoot:    cfg.EvidenceRoot,
 		cleanupStore:    cfg.CleanupStore,
+		auditChainPath:  cfg.AuditChainPath,
+		auditChainKey:   cfg.AuditChainKey,
 		logger:          cfg.Logger,
 	}, nil
 }
@@ -151,6 +167,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /ui/engagements", s.uiAuthMiddleware(http.HandlerFunc(s.handleUIEngagements)))
 	mux.Handle("GET /ui/engagements/{id}", s.uiAuthMiddleware(http.HandlerFunc(s.handleUIEngagementDetail)))
 	mux.Handle("POST /ui/engagements/{id}/transition", s.uiAuthMiddleware(http.HandlerFunc(s.handleUITransitionPost)))
+	mux.Handle("POST /ui/engagements/{id}/invoke", s.uiAuthMiddleware(http.HandlerFunc(s.handleUIInvokePost)))
 
 	// Logging + recovery wraps everything
 	return s.loggingMiddleware(s.recoveryMiddleware(mux))

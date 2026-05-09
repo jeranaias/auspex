@@ -10,7 +10,7 @@
   </div>
 </div>
 
-<div class="grid md:grid-cols-3 gap-4 mb-8">
+<div class="grid md:grid-cols-3 gap-4 mb-4">
   <div class="bg-white rounded-lg shadow border border-slate-200 p-4">
     <div class="text-xs uppercase tracking-wide text-slate-500">Created</div>
     <div class="text-sm mt-1">{{.Engagement.CreatedAt | fmtTime}}</div>
@@ -24,6 +24,53 @@
     <div class="text-xs mt-1 font-mono break-all">{{.Engagement.PolicyHash}}</div>
   </div>
 </div>
+
+{{if .AuditChainStatus}}
+<div class="mb-8">
+  {{if eq .AuditChainStatus "verified"}}
+  <div class="bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-sm flex items-center gap-2">
+    <span class="font-semibold text-emerald-700">✓ Audit chain VERIFIED</span>
+    <span class="text-emerald-700/70">{{.AuditChainEntries}} entries</span>
+  </div>
+  {{else if eq .AuditChainStatus "unverified"}}
+  <div class="bg-slate-100 border border-slate-200 rounded-lg p-3 text-sm">
+    <span class="font-semibold text-slate-700">Audit chain unverified</span>
+    <span class="text-slate-500">— no HMAC key configured ({{.AuditChainEntries}} entries read)</span>
+  </div>
+  {{else}}
+  <div class="bg-red-50 border border-red-200 rounded-lg p-3 text-sm">
+    <span class="font-semibold text-red-700">✗ Audit chain</span>
+    <span class="text-red-700/80 font-mono text-xs">{{.AuditChainStatus}}</span>
+  </div>
+  {{end}}
+</div>
+{{end}}
+
+{{if .InvokeResult}}
+<div class="mb-8">
+  {{if eq .InvokeResult.Decision "allow"}}
+  <div class="bg-emerald-50 border border-emerald-200 rounded-lg p-4">
+    <div class="font-semibold text-emerald-700">✓ Invocation completed</div>
+    <div class="text-sm text-emerald-900 mt-1">
+      <span class="font-mono">{{.InvokeResult.Tool}}</span> against
+      <span class="font-mono">{{.InvokeResult.Target}}</span> —
+      exit {{.InvokeResult.ExitCode}}, {{.InvokeResult.FindingCount}} findings
+    </div>
+    <div class="text-xs text-emerald-700/70 mt-1 font-mono">
+      {{.InvokeResult.InvocationID}} · {{.InvokeResult.BundleHash | abbrev}}
+    </div>
+  </div>
+  {{else}}
+  <div class="bg-red-50 border border-red-200 rounded-lg p-4">
+    <div class="font-semibold text-red-700">✗ Invocation {{.InvokeResult.Decision}}</div>
+    <div class="text-sm text-red-900 mt-1">{{.InvokeResult.Reason}}</div>
+    {{if .InvokeResult.Check}}
+    <div class="text-xs text-red-700/70 mt-1 font-mono">check: {{.InvokeResult.Check}}</div>
+    {{end}}
+  </div>
+  {{end}}
+</div>
+{{end}}
 
 {{if .AvailableTransitions}}
 <section class="mb-8">
@@ -66,6 +113,72 @@
       </li>
       {{end}}
     </ul>
+  </div>
+</section>
+{{end}}
+
+{{if .Wrappers}}
+<section class="mb-8">
+  <h2 class="text-lg font-semibold mb-3">Invoke Tool</h2>
+  <div class="bg-white rounded-lg shadow border border-slate-200 p-4">
+    <form method="POST" action="/ui/engagements/{{.Engagement.ID}}/invoke"
+          class="grid md:grid-cols-4 gap-3 items-end">
+      <div class="md:col-span-1">
+        <label class="block text-xs uppercase tracking-wide text-slate-500 mb-1">Tool</label>
+        <select name="tool" required
+                class="w-full border border-slate-300 rounded px-2 py-1 text-sm font-mono">
+          {{range .Wrappers}}
+          <option value="{{.Name}}" data-risk="{{.RiskTier}}" data-cat="{{.Category}}">
+            {{.Name}} ({{.RiskTier}})
+          </option>
+          {{end}}
+        </select>
+      </div>
+      <div class="md:col-span-2">
+        <label class="block text-xs uppercase tracking-wide text-slate-500 mb-1">Target</label>
+        <input type="text" name="target" required placeholder="e.g., 10.20.0.42 or acme.example"
+               class="w-full border border-slate-300 rounded px-2 py-1 text-sm font-mono">
+      </div>
+      <div class="md:col-span-1">
+        <button type="submit"
+                class="w-full bg-slate-700 text-white px-3 py-1 rounded text-sm hover:bg-slate-900 transition">
+          Invoke (gate-checked)
+        </button>
+      </div>
+      <div class="md:col-span-4 flex flex-wrap gap-3">
+        <details class="text-xs text-slate-500">
+          <summary class="cursor-pointer">Advanced</summary>
+          <div class="grid md:grid-cols-3 gap-3 mt-2">
+            <div>
+              <label class="block uppercase tracking-wide mb-1">Action (override)</label>
+              <input type="text" name="action"
+                     class="w-full border border-slate-300 rounded px-2 py-1 text-sm font-mono">
+            </div>
+            <div>
+              <label class="block uppercase tracking-wide mb-1">Caller clearance</label>
+              <input type="text" name="clearance" placeholder="e.g., SECRET"
+                     class="w-full border border-slate-300 rounded px-2 py-1 text-sm font-mono">
+            </div>
+            <div>
+              <label class="block uppercase tracking-wide mb-1">Risk tier (override)</label>
+              <input type="text" name="risk_tier" placeholder="e.g., T2"
+                     class="w-full border border-slate-300 rounded px-2 py-1 text-sm font-mono">
+            </div>
+            <div class="md:col-span-3">
+              <label class="block uppercase tracking-wide mb-1">Evaluate at (RFC3339, optional)</label>
+              <input type="text" name="at" placeholder="2026-05-22T14:00:00Z"
+                     class="w-full border border-slate-300 rounded px-2 py-1 text-sm font-mono">
+              <p class="mt-1">Defaults to now. Use to test policy windows or schedule a future check.</p>
+            </div>
+          </div>
+        </details>
+      </div>
+    </form>
+    <p class="text-xs text-slate-500 mt-3">
+      Every invocation runs the full gate stack (window, classification, ROE, rate limit, …)
+      before the wrapper executes. Refusals are audited; allow-decisions produce evidence
+      bundles + cleanup ledger entries.
+    </p>
   </div>
 </section>
 {{end}}
