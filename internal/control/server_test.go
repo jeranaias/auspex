@@ -52,6 +52,14 @@ type testHarness struct {
 
 func setupHarness(t *testing.T) *testHarness {
 	t.Helper()
+	return setupHarnessWith(t, ServerConfig{})
+}
+
+// setupHarnessWith builds a Server with the supplied overrides merged
+// into the default test config. Fields left zero on overrides keep the
+// default test wiring (operator/approver keys, audit registry, etc.).
+func setupHarnessWith(t *testing.T, overrides ServerConfig) *testHarness {
+	t.Helper()
 	dir := t.TempDir()
 
 	// Operator + approver keys
@@ -103,7 +111,7 @@ func setupHarness(t *testing.T) *testHarness {
 	registry := wrapper.NewRegistry()
 	_ = registry.Register(wrapper.SyntheticReconWrapper{})
 
-	srv, err := New(ServerConfig{
+	cfg := ServerConfig{
 		EngagementStore: store,
 		AuditRegistry:   auditReg,
 		OperatorPub:     operatorPub,
@@ -116,7 +124,12 @@ func setupHarness(t *testing.T) *testHarness {
 		WrapperRegistry: registry,
 		EvidenceRoot:    filepath.Join(dir, "evidence"),
 		Logger:          log.New(io.Discard, "", 0),
-	})
+	}
+	// Selective overrides: only non-zero fields on overrides win.
+	if overrides.EvidenceKeyRegistry != nil {
+		cfg.EvidenceKeyRegistry = overrides.EvidenceKeyRegistry
+	}
+	srv, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -77,8 +77,24 @@ CREATE TABLE IF NOT EXISTS engagements (
 
 CREATE INDEX IF NOT EXISTS idx_engagements_state ON engagements(state);
 `
-	_, err := s.db.ExecContext(ctx, ddl)
-	return err
+	if _, err := s.db.ExecContext(ctx, ddl); err != nil {
+		return err
+	}
+	// Idempotent column add for stores predating the evidence-key
+	// lifecycle. ALTER TABLE ... ADD COLUMN ... is the SQLite idiom;
+	// we ignore the error if the column already exists.
+	if _, err := s.db.ExecContext(ctx,
+		`ALTER TABLE engagements ADD COLUMN evidence_key_ref TEXT NOT NULL DEFAULT ''`,
+	); err != nil && !isDuplicateColumnError(err) {
+		return fmt.Errorf("migrate evidence_key_ref: %w", err)
+	}
+	return nil
+}
+
+// isDuplicateColumnError matches SQLite's "duplicate column name" error
+// without pulling in a driver-specific error code lookup.
+func isDuplicateColumnError(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "duplicate column name")
 }
 
 // Close releases the underlying database connection.
@@ -117,13 +133,13 @@ func (s *SQLiteStore) Create(ctx context.Context, eng Engagement) error {
 
 	const stmt = `INSERT INTO engagements
 		(id, state, policy_hash, policy_signature, policy_signed_by, policy_version,
-		 created_at, state_changed_at, metadata)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		 created_at, state_changed_at, metadata, evidence_key_ref)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 	_, err = s.db.ExecContext(ctx, stmt,
 		eng.ID, string(eng.State), eng.PolicyHash, eng.PolicySignature,
 		eng.PolicySignedBy, policyVersionOrDefault(eng.PolicyVersion),
-		eng.CreatedAt.UTC(), eng.StateChangedAt.UTC(), mdJSON)
+		eng.CreatedAt.UTC(), eng.StateChangedAt.UTC(), mdJSON, eng.EvidenceKeyRef)
 
 	if err != nil {
 		// SQLite constraint violation maps to ErrAlreadyExists for cleaner UX.
@@ -138,7 +154,7 @@ func (s *SQLiteStore) Create(ctx context.Context, eng Engagement) error {
 // Get reads a single engagement by ID.
 func (s *SQLiteStore) Get(ctx context.Context, id string) (*Engagement, error) {
 	const stmt = `SELECT id, state, policy_hash, policy_signature, policy_signed_by,
-		policy_version, created_at, state_changed_at, metadata
+		policy_version, created_at, state_changed_at, metadata, evidence_key_ref
 		FROM engagements WHERE id = ?`
 
 	row := s.db.QueryRowContext(ctx, stmt, id)
@@ -148,7 +164,7 @@ func (s *SQLiteStore) Get(ctx context.Context, id string) (*Engagement, error) {
 // List returns all engagements ordered by created_at ascending.
 func (s *SQLiteStore) List(ctx context.Context) ([]Engagement, error) {
 	const stmt = `SELECT id, state, policy_hash, policy_signature, policy_signed_by,
-		policy_version, created_at, state_changed_at, metadata
+		policy_version, created_at, state_changed_at, metadata, evidence_key_ref
 		FROM engagements ORDER BY created_at ASC`
 
 	rows, err := s.db.QueryContext(ctx, stmt)
@@ -267,7 +283,7 @@ func scanEngagement(row rowScanner) (*Engagement, error) {
 	)
 	err := row.Scan(
 		&eng.ID, &stateS, &eng.PolicyHash, &eng.PolicySignature, &eng.PolicySignedBy,
-		&eng.PolicyVersion, &created, &changed, &mdJSON,
+		&eng.PolicyVersion, &created, &changed, &mdJSON, &eng.EvidenceKeyRef,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -294,7 +310,7 @@ func scanEngagement(row rowScanner) (*Engagement, error) {
 
 func getInTx(ctx context.Context, tx *sql.Tx, id string) (*Engagement, error) {
 	const stmt = `SELECT id, state, policy_hash, policy_signature, policy_signed_by,
-		policy_version, created_at, state_changed_at, metadata
+		policy_version, created_at, state_changed_at, metadata, evidence_key_ref
 		FROM engagements WHERE id = ?`
 	return scanEngagement(tx.QueryRowContext(ctx, stmt, id))
 }

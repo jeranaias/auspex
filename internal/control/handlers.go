@@ -100,6 +100,15 @@ func (s *Server) handleCreateEngagement(w http.ResponseWriter, r *http.Request) 
 		PolicySignedBy:  sp.SignedBy,
 		PolicyVersion:   1,
 	}
+	if s.evidenceKeys != nil {
+		ref, err := s.evidenceKeys.Generate(eng.ID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "evidence_key_generate",
+				fmt.Sprintf("evidence key: %v", err))
+			return
+		}
+		eng.EvidenceKeyRef = ref
+	}
 	if err := s.store.Create(r.Context(), eng); err != nil {
 		if errors.Is(err, engagement.ErrAlreadyExists) {
 			writeError(w, http.StatusConflict, "already_exists",
@@ -552,6 +561,7 @@ func engagementToResponse(e *engagement.Engagement) EngagementResponse {
 		PolicyVersion:   e.PolicyVersion,
 		CreatedAt:       e.CreatedAt,
 		StateChangedAt:  e.StateChangedAt,
+		EvidenceKeyRef:  e.EvidenceKeyRef,
 	}
 }
 

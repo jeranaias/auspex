@@ -48,6 +48,7 @@ import (
 	"github.com/jeranaias/auspex/internal/cleanup"
 	"github.com/jeranaias/auspex/internal/control"
 	"github.com/jeranaias/auspex/internal/engagement"
+	"github.com/jeranaias/auspex/internal/evidence"
 	"github.com/jeranaias/auspex/internal/policy"
 	"github.com/jeranaias/auspex/internal/wrapper"
 )
@@ -104,6 +105,11 @@ func newServeCmd() *cobra.Command {
 	tlsKey := cmd.Flags().String("tls-key", "", "Optional TLS private key path")
 	evidenceRoot := cmd.Flags().String("evidence-root", "evidence",
 		"Parent directory for per-engagement evidence bundles")
+	evidenceKeyDir := cmd.Flags().String("evidence-key-dir", "",
+		"Optional directory for per-engagement evidence-bundle encryption "+
+			"keys (one <id>.hex per engagement, generated at engagement "+
+			"creation). PR 2.1 wires AES-GCM at-rest encryption against "+
+			"these keys; for now they are reserved.")
 
 	_ = cmd.MarkFlagRequired("operator-pubkey")
 	_ = cmd.MarkFlagRequired("auth-tokens")
@@ -152,16 +158,26 @@ func newServeCmd() *cobra.Command {
 		_ = registry.Register(wrapper.NmapWrapper{})
 		_ = registry.Register(wrapper.HttpxWrapper{})
 
+		var evidenceKeys evidence.KeyRegistry
+		if *evidenceKeyDir != "" {
+			ekr, err := evidence.NewDiskKeyRegistry(*evidenceKeyDir)
+			if err != nil {
+				return fmt.Errorf("evidence key registry: %w", err)
+			}
+			evidenceKeys = ekr
+		}
+
 		srv, err := control.New(control.ServerConfig{
-			EngagementStore: store,
-			AuditRegistry:   auditReg,
-			OperatorPub:     operatorPub,
-			ApproverKeys:    approverKeys,
-			AuthTokens:      authTokens,
-			WrapperRegistry: registry,
-			EvidenceRoot:    *evidenceRoot,
-			CleanupStore:    cleanupStore,
-			Logger:          log.New(os.Stderr, "auspex-control ", log.LstdFlags),
+			EngagementStore:     store,
+			AuditRegistry:       auditReg,
+			OperatorPub:         operatorPub,
+			ApproverKeys:        approverKeys,
+			AuthTokens:          authTokens,
+			WrapperRegistry:     registry,
+			EvidenceRoot:        *evidenceRoot,
+			CleanupStore:        cleanupStore,
+			EvidenceKeyRegistry: evidenceKeys,
+			Logger:              log.New(os.Stderr, "auspex-control ", log.LstdFlags),
 		})
 		if err != nil {
 			return fmt.Errorf("server: %w", err)

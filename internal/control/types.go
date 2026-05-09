@@ -43,6 +43,7 @@ type EngagementResponse struct {
 	PolicyVersion   int       `json:"policy_version"`
 	CreatedAt       time.Time `json:"created_at"`
 	StateChangedAt  time.Time `json:"state_changed_at"`
+	EvidenceKeyRef  string    `json:"evidence_key_ref,omitempty"`
 }
 
 // EngagementListResponse wraps a list of engagements.
