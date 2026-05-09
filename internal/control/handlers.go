@@ -382,6 +382,7 @@ func (s *Server) handleInvoke(w http.ResponseWriter, r *http.Request) {
 		RiskTier:        gate.RiskTier(rt),
 		Classification:  req.Classification,
 		CallerClearance: req.CallerClearance,
+		BurnClass:       wp.BurnClass(),
 		Commitments:     commitments,
 		ApproverKeys:    s.approverKeys,
 		At:              at,
