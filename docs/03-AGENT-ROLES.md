@@ -147,19 +147,29 @@ phases:
 
 ## Sentinel — OPSEC watcher
 
-**Mandate.** Adversarial review of every action. "Would this burn? Would this drift? Would this surprise the customer?" Read-only across the engagement; produces advisory envelopes that gate execution.
+**Mandate.** Adversarial review of every action. "Would this burn? Would this drift? Would this surprise the customer?" Read-only across the engagement; produces advisory envelopes that gate execution. Also responsible for **amendment-lifecycle monitoring**: pre-amendment operational sanity checks, post-amendment plan-invalidation detection, and cleanup-verification cross-checks before contractions take effect.
 
-**Tools.** Read access to engagement state, the audit chain, and the EDR class profile in `engagement.signet.yaml`.
+**Tools.** Read access to engagement state, the audit chain, the EDR class profile in `engagement.signet.yaml`, the amendment proposal queue, Charon's cleanup verification reports, and active agent reasoning chains.
 
-**Risk envelope.** Read-only. Sentinel cannot execute tools, cannot write to memory, cannot modify findings.
+**Risk envelope.** Read-only. Sentinel cannot execute tools, cannot write to memory, cannot modify findings, cannot sign amendments.
 
 **Outputs.**
 
-- `BurnRiskAdvisory` — flags pending tool calls likely to be detected by the target's EDR class
-- `DriftAdvisory` — flags reasoning drift in agent envelopes (paired with `ScopeDriftCheck`)
-- `ConsistencyAdvisory` — flags engagement-wide inconsistencies (e.g., conflicting findings from different agents)
+- `BurnRiskAdvisory` — flags pending tool calls likely to be detected by the target's EDR class.
+- `DriftAdvisory` — flags reasoning drift in agent envelopes (paired with `ScopeDriftCheck`).
+- `ConsistencyAdvisory` — flags engagement-wide inconsistencies (e.g., conflicting findings from different agents).
+- `AmendmentReviewAdvisory` — pre-amendment evaluation. "Does this customer-requested change make operational sense given current engagement state?" Flags expansions that reference assets already discovered as customer-adjacent-but-foreign, contractions that would orphan active implants or live HITL commitments, ROE adjustments that conflict with already-filed findings, authority changes during in-flight high-tier operations.
+- `AmendmentDriftAdvisory` — post-amendment plan invalidation. When an amendment lands mid-engagement, Strategist's prior plan and active agents' reasoning chains may reference now-OOS assets or stale tier ceilings. Sentinel scans active plans against the new policy version and flags every active step that references material the new policy excludes. Strategist replans before agents resume.
+- `CleanupVerificationAdvisory` — pre-contraction cleanup cross-check. Before `AmendmentAuthorityCheck` permits a contraction to transition to apply, Sentinel cross-checks Charon's cleanup verification report against engagement state: every implant on now-OOS assets retired? every credential harvested from now-OOS systems flushed from cred-store? every persistence mechanism documented in the engagement's `cleanup_required` table cleared? Any failure prevents contraction transition.
 
-**Integration.** Sentinel advisories feed into signet COMMITMENT decisions. A high-severity `BurnRiskAdvisory` raises a tool call's risk tier by one, potentially escalating from autonomous to HITL.
+**Integration.** Sentinel advisories feed into signet COMMITMENT and amendment-apply decisions:
+
+- High-severity `BurnRiskAdvisory` raises a tool call's risk tier by one, potentially escalating from autonomous to HITL.
+- `CleanupVerificationAdvisory` failure blocks contraction apply via `AmendmentAuthorityCheck`'s cleanup gate (see [04-SIGNET-INTEGRATION.md](04-SIGNET-INTEGRATION.md)).
+- `AmendmentReviewAdvisory` is delivered to the customer-side approver alongside the amendment proposal — the operator-side "we have concerns" channel that the customer's AO sees before signing.
+- `AmendmentDriftAdvisory` triggers Strategist replanning before agents resume execution under the new policy version. Audit chain captures the replan as a discrete event.
+
+**OPSEC posture during amendment lifecycle.** Sentinel's amendment monitoring respects the engagement's `human_visible_alerts` setting. For true red team engagements where the customer's blue team is in the dark, advisories surface only to the engagement-side operator and AO; no traffic-pattern changes are introduced by the monitoring itself.
 
 ## Inter-agent message bus
 
@@ -261,3 +271,9 @@ This list is enforced architecturally, not by prompt:
 | Charon proposes destructive action | Architecturally refused (T7) | Engagement scope re-discussion with customer |
 | Scribe drafts finding with PII | `RegexOutputCheck` redacts; finding flagged | Manual review |
 | Sentinel flag-storm (too many advisories) | Escalates to "all consequential actions HITL" mode | Operator triages |
+| Amendment proposed mid-tool-call (race) | `AmendmentInFlightCheck` drains pending under old policy with timeout; new calls block during apply | Automatic; visible in audit chain via `policy_version_at_eval` |
+| Contraction proposed with active implants | Sentinel `CleanupVerificationAdvisory` + `AmendmentAuthorityCheck` cleanup gate refuses transition | Charon executes pre-contraction cleanup; verification re-runs; transition resumes |
+| Amendment lands mid-plan | Sentinel `AmendmentDriftAdvisory`; Strategist replans against new policy version before agents continue | Automatic replan; operator review if plan fundamentally changes |
+| Customer-claimed amendment fails identity verification | `AmendmentAuthorityCheck` refuses; engagement enters `incident_review` state | OOB confirmation with original AO via SOW-listed phone; potential customer-side IR |
+| Cleanup verification fails for a contraction | Engagement remains in `contraction_pending`; transition blocked indefinitely | Charon retries cleanup; operator escalates to customer if cleanup not achievable on customer-side assets |
+| Operator-initiated amendment proposal expires uncountersigned | Auto-expires after engagement window or 72h (whichever sooner); operator notified | Operator decides: re-propose with stronger evidence, or skip the asset |
