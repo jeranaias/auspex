@@ -214,6 +214,7 @@ func (s *Server) handleUIEngagementDetail(w http.ResponseWriter, r *http.Request
 			Store:         s.store,
 			AuditRegistry: s.auditRegistry,
 			EvidenceRoot:  s.evidenceRoot,
+			EvidenceKeys:  s.evidenceKeys,
 		}
 		rep, err := report.Build(r.Context(), id, opts)
 		if err == nil {
@@ -405,13 +406,23 @@ func (s *Server) handleUIInvokePost(w http.ResponseWriter, r *http.Request) {
 	}
 	evidenceDir := filepath.Join(evidenceRoot, id, invocationID)
 
+	encKey, err := s.resolveEvidenceKey(r.Context(), id)
+	if err != nil {
+		s.logger.Printf("ui invoke: resolve evidence key: %v", err)
+		http.Redirect(w, r, "/ui/engagements/"+id+
+			"?decision=refuse&reason=evidence_key_resolve&tool="+tool,
+			http.StatusSeeOther)
+		return
+	}
+
 	inv := wrapper.Invocation{
-		EngagementID: id,
-		InvocationID: invocationID,
-		Target:       target,
-		Operator:     caller,
-		EvidenceDir:  evidenceDir,
-		Timeout:      60 * time.Second,
+		EngagementID:  id,
+		InvocationID:  invocationID,
+		Target:        target,
+		Operator:      caller,
+		EvidenceDir:   evidenceDir,
+		Timeout:       60 * time.Second,
+		EncryptionKey: encKey,
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), inv.Timeout)

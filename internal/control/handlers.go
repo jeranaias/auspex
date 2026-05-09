@@ -448,14 +448,22 @@ func (s *Server) handleInvoke(w http.ResponseWriter, r *http.Request) {
 	}
 	evidenceDir := filepath.Join(evidenceRoot, id, invocationID)
 
+	encKey, err := s.resolveEvidenceKey(r.Context(), id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "evidence_key_resolve",
+			fmt.Sprintf("evidence key: %v", err))
+		return
+	}
+
 	inv := wrapper.Invocation{
-		EngagementID: id,
-		InvocationID: invocationID,
-		Target:       req.Target,
-		Params:       req.Params,
-		Operator:     caller,
-		EvidenceDir:  evidenceDir,
-		Timeout:      60 * time.Second,
+		EngagementID:  id,
+		InvocationID:  invocationID,
+		Target:        req.Target,
+		Params:        req.Params,
+		Operator:      caller,
+		EvidenceDir:   evidenceDir,
+		Timeout:       60 * time.Second,
+		EncryptionKey: encKey,
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), inv.Timeout)

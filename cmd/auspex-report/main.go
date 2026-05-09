@@ -26,6 +26,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/jeranaias/auspex/internal/engagement"
+	"github.com/jeranaias/auspex/internal/evidence"
 	"github.com/jeranaias/auspex/internal/report"
 )
 
@@ -61,6 +62,9 @@ func newGenerateCmd() *cobra.Command {
 		"Hex HMAC key file (required when --audit set)")
 	evidenceRoot := cmd.Flags().String("evidence-root", "evidence",
 		"Parent directory for evidence bundles")
+	evidenceKeyDir := cmd.Flags().String("evidence-key-dir", "",
+		"Per-engagement evidence-key directory; required to decrypt "+
+			"AES-GCM-encrypted bundles")
 	format := cmd.Flags().String("format", "markdown",
 		"Output format: markdown | html")
 	output := cmd.Flags().StringP("output", "o", "-", "Output file (- for stdout)")
@@ -91,6 +95,13 @@ func newGenerateCmd() *cobra.Command {
 			}
 			opts.AuditChainPath = *auditPath
 			opts.AuditChainKey = key
+		}
+		if *evidenceKeyDir != "" {
+			ekr, err := evidence.NewDiskKeyRegistry(*evidenceKeyDir)
+			if err != nil {
+				return fmt.Errorf("evidence key registry: %w", err)
+			}
+			opts.EvidenceKeys = ekr
 		}
 
 		r, err := report.Build(context.Background(), engagementID, opts)

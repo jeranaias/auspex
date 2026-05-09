@@ -44,6 +44,14 @@ type Invocation struct {
 
 	// Timeout caps the wrapper's runtime. Zero means default per-wrapper.
 	Timeout time.Duration
+
+	// EncryptionKey is the per-engagement evidence-bundle encryption
+	// key resolved from the engagement's evidence_key_ref. When set,
+	// WriteEvidence encrypts each bundled file with AES-256-GCM and
+	// records the algorithm + per-file nonce in the manifest. When
+	// nil, evidence is written unencrypted (back-compat for tests
+	// and demos that don't wire a key registry).
+	EncryptionKey []byte
 }
 
 // Output is the structured result of a wrapper invocation.
