@@ -154,3 +154,8 @@ func writeFile(path string, data []byte, mode fs.FileMode) error {
 func mkdirAll(path string, mode fs.FileMode) error {
 	return os.MkdirAll(path, mode)
 }
+
+// readFileImpl is a thin wrapper for os.ReadFile exposed for test helpers.
+func readFileImpl(path string) ([]byte, error) {
+	return os.ReadFile(path) //nolint:gosec
+}

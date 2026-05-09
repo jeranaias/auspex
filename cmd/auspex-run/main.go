@@ -62,9 +62,9 @@ func newRootCmd() *cobra.Command {
 }
 
 func registerWrappers() {
-	// Register synthetic wrapper at startup. Future wrappers register
-	// here as they're added.
+	// Register wrappers at startup. New wrappers register here as added.
 	_ = wrapper.DefaultRegistry.Register(wrapper.SyntheticReconWrapper{})
+	_ = wrapper.DefaultRegistry.Register(wrapper.PortScanWrapper{})
 }
 
 func newExecuteCmd() *cobra.Command {
