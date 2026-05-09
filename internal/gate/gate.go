@@ -177,9 +177,18 @@ func buildCheck(sc policy.SignetCheck) (Check, error) {
 			return nil, fmt.Errorf("ScopeDriftCheck: %w", err)
 		}
 		return NewScopeDriftCheck(cfg), nil
+	case "PromptInjectionCheck":
+		var cfg policy.PromptInjectionCheckConfig
+		if err := decodeConfig(sc.Config, &cfg); err != nil {
+			return nil, fmt.Errorf("PromptInjectionCheck: %w", err)
+		}
+		check, err := NewPromptInjectionCheck(cfg)
+		if err != nil {
+			return nil, err
+		}
+		return check, nil
 	case
-		"OwnerResolutionCheck",
-		"PromptInjectionCheck":
+		"OwnerResolutionCheck":
 		// Forward-compat: known check, not yet implemented in gate.
 		return nil, nil
 	default:
