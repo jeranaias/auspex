@@ -89,6 +89,12 @@ type Request struct {
 	// not subject to red-line refusal.
 	Action string
 
+	// BurnClass is the wrapper-declared detectability class
+	// (low / medium / high). Used by BurnRiskCheck. Empty string is
+	// treated as "low" (most conservative — least likely to exceed
+	// any threshold).
+	BurnClass string
+
 	// Commitments are operator commitment receipts presented with this
 	// request. ToolCallInspectorCheck consumes them to satisfy HITL and
 	// dual-control escalations. Empty means no receipts presented; the

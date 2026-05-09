@@ -159,9 +159,14 @@ func buildCheck(sc policy.SignetCheck) (Check, error) {
 			return nil, fmt.Errorf("RateLimitCheck: %w", err)
 		}
 		return NewRateLimitCheck(cfg), nil
+	case "BurnRiskCheck":
+		var cfg policy.BurnRiskCheckConfig
+		if err := decodeConfig(sc.Config, &cfg); err != nil {
+			return nil, fmt.Errorf("BurnRiskCheck: %w", err)
+		}
+		return NewBurnRiskCheck(cfg), nil
 	case
 		"OwnerResolutionCheck",
-		"BurnRiskCheck",
 		"PromptInjectionCheck",
 		"ScopeDriftCheck",
 		"ContinuingConsentCheck":

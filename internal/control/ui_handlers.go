@@ -351,6 +351,7 @@ func (s *Server) handleUIInvokePost(w http.ResponseWriter, r *http.Request) {
 		Category:        gate.Category(formOr(r, "category", wp.Category())),
 		RiskTier:        gate.RiskTier(formOr(r, "risk_tier", wp.RiskTier())),
 		CallerClearance: r.FormValue("clearance"),
+		BurnClass:       wp.BurnClass(),
 		ApproverKeys:    s.approverKeys,
 		Commitments:     []*commitment.Receipt{},
 		At:              at,
