@@ -73,7 +73,7 @@ func Open(policyPath string, pub ed25519.PublicKey) (*Gate, error) {
 
 	// Build the check pipeline from the policy.
 	for _, sc := range sp.Pipeline {
-		check, err := buildCheck(sc)
+		check, err := buildCheck(sc, sp.AmendmentReceipts)
 		if err != nil {
 			return nil, err
 		}
@@ -112,8 +112,10 @@ func (g *Gate) Evaluate(req Request) Result {
 func (g *Gate) CheckCount() int { return len(g.checks) }
 
 // buildCheck constructs a typed Check from a policy.SignetCheck row.
-// Returns nil for checks not yet implemented in gate.
-func buildCheck(sc policy.SignetCheck) (Check, error) {
+// Returns nil for checks not yet implemented in gate. Receipts is
+// the AmendmentReceipts list from the loaded policy; needed by
+// AmendmentAuthorityCheck which evaluates receipt structure.
+func buildCheck(sc policy.SignetCheck, receipts []policy.AmendmentReceipt) (Check, error) {
 	switch sc.Check {
 	case "OOSAddressCheck":
 		var cfg policy.OOSAddressCheckConfig
@@ -193,6 +195,12 @@ func buildCheck(sc policy.SignetCheck) (Check, error) {
 			return nil, fmt.Errorf("OwnerResolutionCheck: %w", err)
 		}
 		return NewOwnerResolutionCheck(cfg), nil
+	case "AmendmentAuthorityCheck":
+		var cfg policy.AmendmentAuthorityCheckConfig
+		if err := decodeConfig(sc.Config, &cfg); err != nil {
+			return nil, fmt.Errorf("AmendmentAuthorityCheck: %w", err)
+		}
+		return NewAmendmentAuthorityCheck(cfg, receipts), nil
 	default:
 		return nil, fmt.Errorf("%w: %s", ErrUnsupportedCheck, sc.Check)
 	}

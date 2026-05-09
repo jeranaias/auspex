@@ -137,6 +137,29 @@ type OwnerResolutionCheckConfig struct {
 	AuthoritySuffixes []string `yaml:"authority_suffixes,omitempty"`
 }
 
+// AmendmentAuthorityCheckConfig configures the gate-side
+// amendment-authority verification.
+//
+// AOIdentity is the expected SignedBy identifier for amendment
+// receipts (typically a `user-<id>` form derived from the
+// authorizing_official's email at compile time). When an Authority-
+// shape amendment rotates the AO, subsequent amendments must show
+// the new identity here; the rotation is recorded on the engagement
+// record and the gate is reloaded.
+//
+// In v0.x the check is structural: each receipt must (a) have a
+// non-empty Signature, (b) have SignedBy == AOIdentity (or, for
+// amendments AFTER an authority rotation, match the rotated
+// identity recorded in the prior Authority receipt). Cryptographic
+// re-verification of the AO signature against the canonical
+// amendment bytes lands in PR 2.7 (which stores amendment files
+// alongside the engagement record). Documented limitation: a
+// receipt with a forged Signature passes the v0.x structural check;
+// a forged SignedBy does not.
+type AmendmentAuthorityCheckConfig struct {
+	AOIdentity string `yaml:"ao_identity,omitempty"`
+}
+
 // PromptInjectionCheckConfig configures prompt-injection detection.
 //
 // The check ships with a curated default pattern set covering the

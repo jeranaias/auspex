@@ -114,6 +114,10 @@ func buildPipeline(doc *Engagement, opts CompileOptions) []SignetCheck {
 				Check: "ContinuingConsentCheck",
 				Config: compileContinuingConsent(opts),
 			},
+			SignetCheck{
+				Check:  "AmendmentAuthorityCheck",
+				Config: compileAmendmentAuthority(doc),
+			},
 		)
 	}
 
@@ -327,6 +331,34 @@ func indexByteASCII(s string, b byte) int {
 		}
 	}
 	return -1
+}
+
+// compileAmendmentAuthority derives the expected AO identity from the
+// authorizing_official's email. The mapping email→user-id is the same
+// rule used by lintHITLApproversResolve so policy files don't need a
+// separate identity field.
+func compileAmendmentAuthority(doc *Engagement) AmendmentAuthorityCheckConfig {
+	email := doc.Authorization.AuthorizingOfficial.Email
+	if email == "" {
+		return AmendmentAuthorityCheckConfig{}
+	}
+	at := indexByteASCII(email, '@')
+	if at <= 0 {
+		return AmendmentAuthorityCheckConfig{}
+	}
+	local := email[:at]
+	// Lowercase for stable comparison.
+	lc := make([]byte, len(local))
+	for i := 0; i < len(local); i++ {
+		c := local[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		lc[i] = c
+	}
+	return AmendmentAuthorityCheckConfig{
+		AOIdentity: "user-" + string(lc),
+	}
 }
 
 func compileScopeDrift() ScopeDriftCheckConfig {
