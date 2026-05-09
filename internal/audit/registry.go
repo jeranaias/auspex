@@ -26,6 +26,19 @@ type Registry interface {
 	// calls with the same engagementID return the same *Writer.
 	For(engagementID string) (*Writer, error)
 
+	// ChainPath returns the on-disk chain file for engagementID, ensuring
+	// (in the disk-backed case) that the engagement has a Writer open so
+	// the path is meaningful. Reporting code uses this to stream the
+	// chain as JSONL after Verify confirms integrity.
+	ChainPath(engagementID string) (string, error)
+
+	// Verify walks and authenticates the engagement's chain. Implementations
+	// must use the engagement's HMAC key without exposing it to the caller.
+	// In shared-registry mode the same chain is returned regardless of id;
+	// callers that care about per-engagement filtering must apply it
+	// during streaming themselves.
+	Verify(engagementID string) (VerifyResult, error)
+
 	// Close releases all cached writers and zeroes any keys held in
 	// memory. After Close, For returns ErrRegistryClosed.
 	Close()
@@ -131,6 +144,58 @@ func (r *DiskRegistry) For(engagementID string) (*Writer, error) {
 	return w, nil
 }
 
+// ChainPath returns the chain file path for engagementID, opening the
+// Writer (and thereby creating the chain directory + key) on first call.
+// The file itself may not yet exist if no entries have been appended;
+// callers should be prepared for os.IsNotExist on read.
+func (r *DiskRegistry) ChainPath(engagementID string) (string, error) {
+	if _, err := r.For(engagementID); err != nil {
+		return "", err
+	}
+	return filepath.Join(r.ChainRoot, engagementID, "chain.jsonl"), nil
+}
+
+// Verify walks and authenticates the engagement's chain.
+func (r *DiskRegistry) Verify(engagementID string) (VerifyResult, error) {
+	if err := validateEngagementID(engagementID); err != nil {
+		return VerifyResult{}, err
+	}
+	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return VerifyResult{}, ErrRegistryClosed
+	}
+	r.mu.Unlock()
+
+	// Resolve the key without opening a Writer: chains may exist on disk
+	// from a previous process that hasn't been opened in this one yet.
+	key, err := r.loadKeyForVerify(engagementID)
+	if err != nil {
+		return VerifyResult{}, err
+	}
+	chainPath := filepath.Join(r.ChainRoot, engagementID, "chain.jsonl")
+	return Verify(chainPath, key)
+}
+
+// loadKeyForVerify reads the engagement's key from disk if it exists.
+// Verify is read-only — if no key has ever been generated for this
+// engagement, return an error rather than silently creating one.
+func (r *DiskRegistry) loadKeyForVerify(engagementID string) ([]byte, error) {
+	path := r.keyPath(engagementID)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read key %s: %w", path, err)
+	}
+	key, err := hex.DecodeString(strings.TrimSpace(string(data)))
+	if err != nil {
+		return nil, fmt.Errorf("decode key %s: %w", path, err)
+	}
+	if len(key) < minHMACKeyBytes {
+		return nil, fmt.Errorf("key %s shorter than %d bytes", path, minHMACKeyBytes)
+	}
+	return key, nil
+}
+
 // Close releases all cached writers and clears their keys.
 func (r *DiskRegistry) Close() {
 	r.mu.Lock()
@@ -191,13 +256,19 @@ func (r *DiskRegistry) loadOrCreateKey(engagementID string) ([]byte, error) {
 // Production deployments should not use SharedRegistry. policy.Lint
 // emits a warning when AuditConfig templates lack {id} (PR 1.6).
 type sharedRegistry struct {
-	w *Writer
+	w   *Writer
+	key []byte
 }
 
 // NewSharedRegistry wraps an existing Writer in a Registry that returns
-// it for every engagement.
+// it for every engagement. The key is retained alongside the writer so
+// that Verify can authenticate the chain without re-reading from disk.
 func NewSharedRegistry(w *Writer) Registry {
-	return &sharedRegistry{w: w}
+	if w == nil {
+		return &sharedRegistry{}
+	}
+	keyCopy := append([]byte(nil), w.key...)
+	return &sharedRegistry{w: w, key: keyCopy}
 }
 
 func (r *sharedRegistry) For(engagementID string) (*Writer, error) {
@@ -207,11 +278,29 @@ func (r *sharedRegistry) For(engagementID string) (*Writer, error) {
 	return r.w, nil
 }
 
+func (r *sharedRegistry) ChainPath(engagementID string) (string, error) {
+	if r.w == nil {
+		return "", ErrRegistryClosed
+	}
+	return r.w.path, nil
+}
+
+func (r *sharedRegistry) Verify(engagementID string) (VerifyResult, error) {
+	if r.w == nil {
+		return VerifyResult{}, ErrRegistryClosed
+	}
+	return Verify(r.w.path, r.key)
+}
+
 func (r *sharedRegistry) Close() {
 	if r.w != nil {
 		r.w.Close()
 		r.w = nil
 	}
+	for i := range r.key {
+		r.key[i] = 0
+	}
+	r.key = nil
 }
 
 // validateEngagementID rejects engagement IDs that would unsafely affect

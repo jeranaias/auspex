@@ -190,6 +190,80 @@ func TestDiskRegistry_ClosedRegistryRefuses(t *testing.T) {
 	reg.Close()
 }
 
+func TestDiskRegistry_VerifyAuthenticatesPerEngagementChain(t *testing.T) {
+	dir := t.TempDir()
+	reg, err := NewDiskRegistry(filepath.Join(dir, "c"), filepath.Join(dir, "k"))
+	if err != nil {
+		t.Fatalf("NewDiskRegistry: %v", err)
+	}
+	defer reg.Close()
+
+	wA, err := reg.For("ENG-A")
+	if err != nil {
+		t.Fatalf("For: %v", err)
+	}
+	if _, err := wA.Append(Entry{EngagementID: "ENG-A", Kind: KindStateTransition}); err != nil {
+		t.Fatalf("append: %v", err)
+	}
+
+	resA, err := reg.Verify("ENG-A")
+	if err != nil {
+		t.Fatalf("Verify ENG-A: %v", err)
+	}
+	if !resA.Valid || resA.EntryCount != 1 {
+		t.Fatalf("Verify ENG-A: valid=%v count=%d", resA.Valid, resA.EntryCount)
+	}
+
+	// ChainPath surfaces the same path the writer is using.
+	cp, err := reg.ChainPath("ENG-A")
+	if err != nil {
+		t.Fatalf("ChainPath: %v", err)
+	}
+	if cp != wA.path {
+		t.Fatalf("ChainPath = %q, writer path = %q", cp, wA.path)
+	}
+
+	// Verify on an engagement with no key on disk is an error (not a
+	// silent allow-empty).
+	if _, err := reg.Verify("ENG-NEVER"); err == nil {
+		t.Fatal("Verify on never-opened engagement should error")
+	}
+}
+
+func TestSharedRegistry_VerifyAndChainPath(t *testing.T) {
+	dir := t.TempDir()
+	chainPath := filepath.Join(dir, "shared.jsonl")
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i + 7)
+	}
+	w, err := NewWriter(chainPath, key)
+	if err != nil {
+		t.Fatalf("NewWriter: %v", err)
+	}
+	if _, err := w.Append(Entry{EngagementID: "ENG-X", Kind: KindStateTransition}); err != nil {
+		t.Fatalf("append: %v", err)
+	}
+
+	reg := NewSharedRegistry(w)
+	defer reg.Close()
+
+	got, err := reg.ChainPath("ENG-X")
+	if err != nil {
+		t.Fatalf("ChainPath: %v", err)
+	}
+	if got != chainPath {
+		t.Fatalf("ChainPath = %q, want %q", got, chainPath)
+	}
+	res, err := reg.Verify("ENG-X")
+	if err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+	if !res.Valid || res.EntryCount != 1 {
+		t.Fatalf("Verify: valid=%v count=%d", res.Valid, res.EntryCount)
+	}
+}
+
 func TestSharedRegistry_AlwaysReturnsSameWriter(t *testing.T) {
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "key.bin")

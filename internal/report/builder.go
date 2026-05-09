@@ -21,11 +21,15 @@ type BuildOptions struct {
 	// Store is the engagement persistence (required).
 	Store *engagement.SQLiteStore
 
-	// AuditChainPath is the JSONL audit chain (optional).
-	AuditChainPath string
+	// AuditRegistry resolves the per-engagement audit chain (preferred).
+	// When set, Build verifies and reads the chain via the registry,
+	// which keeps HMAC keys inside the audit package.
+	AuditRegistry audit.Registry
 
-	// AuditChainKey is the HMAC key for audit chain verification (required if AuditChainPath set).
-	AuditChainKey []byte
+	// AuditChainPath / AuditChainKey are a legacy fallback for callers
+	// that don't yet hold a Registry. Ignored when AuditRegistry is set.
+	AuditChainPath string
+	AuditChainKey  []byte
 
 	// EvidenceRoot is the parent directory for per-engagement evidence bundles (optional).
 	EvidenceRoot string
@@ -71,7 +75,11 @@ func Build(ctx context.Context, engagementID string, opts BuildOptions) (*Report
 	}
 
 	// Audit chain: state transitions, gate activity, invocation links
-	if opts.AuditChainPath != "" {
+	if opts.AuditRegistry != nil {
+		if err := loadAuditViaRegistry(opts.AuditRegistry, engagementID, r); err != nil {
+			return nil, fmt.Errorf("load audit: %w", err)
+		}
+	} else if opts.AuditChainPath != "" {
 		if err := loadAudit(opts.AuditChainPath, opts.AuditChainKey, engagementID, r); err != nil {
 			return nil, fmt.Errorf("load audit: %w", err)
 		}
@@ -85,6 +93,37 @@ func Build(ctx context.Context, engagementID string, opts BuildOptions) (*Report
 	}
 
 	return r, nil
+}
+
+// loadAuditViaRegistry resolves the engagement's chain through the
+// registry, verifies it, then streams entries into the report.
+func loadAuditViaRegistry(reg audit.Registry, engagementID string, r *Report) error {
+	res, err := reg.Verify(engagementID)
+	if err != nil {
+		// Verify-failure-as-error is normal in two cases: chain doesn't
+		// exist yet (engagement just created), or registry is misconfigured.
+		// Either way we record the detail and return success so the report
+		// still renders.
+		r.AuditChain.VerifyDetail = err.Error()
+		return nil
+	}
+	path, err := reg.ChainPath(engagementID)
+	if err != nil {
+		r.AuditChain.VerifyDetail = err.Error()
+		return nil
+	}
+	r.AuditChain.Path = path
+	r.AuditChain.EntryCount = res.EntryCount
+	r.AuditChain.EarliestEntry = res.EarliestEntry
+	r.AuditChain.LatestEntry = res.LatestEntry
+	r.AuditChain.Verified = res.Valid
+	if !res.Valid && res.FirstFailure != nil {
+		r.AuditChain.VerifyDetail = fmt.Sprintf(
+			"first failure at sequence %d: %v (%s)",
+			res.FirstFailure.Sequence, res.FirstFailure.Reason, res.FirstFailure.Detail)
+		return nil
+	}
+	return streamAuditFile(path, engagementID, r)
 }
 
 // loadAudit walks the audit chain (filtered to this engagement) and
@@ -110,9 +149,21 @@ func loadAudit(path string, key []byte, engagementID string, r *Report) error {
 		}
 	}
 
-	// Stream entries, filter by engagement, populate sections.
+	return streamAuditFile(path, engagementID, r)
+}
+
+// streamAuditFile reads a chain JSONL file, filters entries to
+// engagementID, and populates the report's gate activity, state
+// timeline, and invocation summary fields. In per-engagement mode the
+// filter is a defense-in-depth no-op (every entry is for this id); in
+// shared mode the filter is load-bearing.
+func streamAuditFile(path, engagementID string, r *Report) error {
 	f, err := os.Open(path) //nolint:gosec
 	if err != nil {
+		if os.IsNotExist(err) {
+			// Chain not yet created — engagement has produced no entries.
+			return nil
+		}
 		return err
 	}
 	defer f.Close() //nolint:errcheck

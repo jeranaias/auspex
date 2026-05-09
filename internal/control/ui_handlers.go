@@ -207,14 +207,13 @@ func (s *Server) handleUIEngagementDetail(w http.ResponseWriter, r *http.Request
 		AvailableTransitions: availableTransitions(eng.State),
 	}
 
-	// Audit chain: when configured on the server, pull timeline +
-	// invocations + gate activity via the report builder.
-	if s.auditChainPath != "" {
+	// Audit chain: pull engagement-specific timeline + invocations +
+	// gate activity via the registry-aware report builder.
+	if s.auditRegistry != nil {
 		opts := report.BuildOptions{
-			Store:          s.store,
-			AuditChainPath: s.auditChainPath,
-			AuditChainKey:  s.auditChainKey,
-			EvidenceRoot:   s.evidenceRoot,
+			Store:         s.store,
+			AuditRegistry: s.auditRegistry,
+			EvidenceRoot:  s.evidenceRoot,
 		}
 		rep, err := report.Build(r.Context(), id, opts)
 		if err == nil {

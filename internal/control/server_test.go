@@ -115,8 +115,6 @@ func setupHarness(t *testing.T) *testHarness {
 		},
 		WrapperRegistry: registry,
 		EvidenceRoot:    filepath.Join(dir, "evidence"),
-		AuditChainPath:  auditPath,
-		AuditChainKey:   auditKey,
 		Logger:          log.New(io.Discard, "", 0),
 	})
 	if err != nil {
