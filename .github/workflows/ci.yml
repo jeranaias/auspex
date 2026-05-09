@@ -74,7 +74,7 @@ jobs:
           mkdir -p bin
           ext=""
           if [ "$GOOS" = "windows" ]; then ext=".exe"; fi
-          for cmd in auspex-policyc auspex-audit auspex-engagement auspex-gate auspex-commit auspex-control auspex-run; do
+          for cmd in auspex-policyc auspex-audit auspex-engagement auspex-gate auspex-commit auspex-control auspex-run auspex-report; do
             go build -trimpath -ldflags "-s -w" \
               -o bin/${cmd}-${GOOS}-${GOARCH}${ext} \
               ./cmd/${cmd}
@@ -90,3 +90,4 @@ jobs:
           ./bin/auspex-commit-linux-amd64 --version
           ./bin/auspex-control-linux-amd64 --version
           ./bin/auspex-run-linux-amd64 list
+          ./bin/auspex-report-linux-amd64 --version
