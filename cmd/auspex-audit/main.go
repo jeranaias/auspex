@@ -7,6 +7,9 @@
 //	auspex-audit head   <chain.jsonl> [-n N]
 //	auspex-audit tail   <chain.jsonl> [-n N]
 //	auspex-audit gen-key [--out <path>]
+//	auspex-audit migrate-shared-to-per-engagement <old.jsonl> \
+//	    --key <old-hmac-key.hex> \
+//	    --root <new-chain-root> --key-dir <new-key-dir>
 package main
 
 import (
@@ -44,6 +47,7 @@ func newRootCmd() *cobra.Command {
 		newHeadCmd(),
 		newTailCmd(),
 		newGenKeyCmd(),
+		newMigrateCmd(),
 	)
 	return root
 }

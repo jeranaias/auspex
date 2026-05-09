@@ -163,6 +163,16 @@ func (w *Writer) Close() {
 	w.key = nil
 }
 
+// KeyFingerprint returns a short, non-reversible identifier of an
+// HMAC key — the first 8 hex chars of HMAC-SHA-256(key, "fingerprint").
+// Useful for migration provenance ("this chain was protected by THAT
+// key") without exposing the key itself.
+func KeyFingerprint(key []byte) string {
+	h := hmac.New(sha256.New, key)
+	h.Write([]byte("fingerprint"))
+	return hex.EncodeToString(h.Sum(nil))[:16]
+}
+
 // computeHMAC computes the HMAC-SHA256 over PrevHMAC || canonical_content(entry).
 func computeHMAC(key []byte, e *Entry) (string, error) {
 	canon, err := e.canonicalContent()
