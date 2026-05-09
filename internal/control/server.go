@@ -1,0 +1,279 @@
+package control
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/jeranaias/auspex/internal/audit"
+	"github.com/jeranaias/auspex/internal/cleanup"
+	"github.com/jeranaias/auspex/internal/engagement"
+	"github.com/jeranaias/auspex/internal/gate"
+	"github.com/jeranaias/auspex/internal/wrapper"
+)
+
+// Version is set at link time.
+const Version = "v0.1.0-dev"
+
+// Server is the auspex HTTP control plane.
+//
+// Holds shared state (engagement store, audit writer, operator/approver
+// pubkeys, auth tokens) and lazily caches gates per engagement.
+type Server struct {
+	cfg ServerConfig
+
+	store       *engagement.SQLiteStore
+	auditWriter *audit.Writer
+
+	// gates caches one Gate per engagement (lazy-loaded on first evaluate).
+	gateMu sync.RWMutex
+	gates  map[string]*gate.Gate
+
+	// approverKeys is the static map provided at startup; production may
+	// hot-reload from IdP.
+	approverKeys map[string]ed25519.PublicKey
+
+	// operatorPub is the public key used to verify engagement.signet.yaml
+	// signatures when loading a gate. v0.1 supports a single operator key;
+	// v0.2 will support per-engagement operator keys via a directory.
+	operatorPub ed25519.PublicKey
+
+	// authTokens maps bearer-token to operator identity.
+	authTokens map[string]string
+
+	// wrapperRegistry holds tool wrappers available for invocation.
+	// Optional: if nil, /invoke returns 503.
+	wrapperRegistry *wrapper.Registry
+
+	// evidenceRoot is the parent directory under which per-engagement /
+	// per-invocation evidence bundles are written.
+	evidenceRoot string
+
+	// cleanupStore auto-registers ProducedArtifacts after invoke.
+	cleanupStore cleanup.Store
+
+	logger *log.Logger
+}
+
+// ServerConfig is the configuration for a Server.
+type ServerConfig struct {
+	// EngagementStore is the SQLiteStore for engagement persistence.
+	EngagementStore *engagement.SQLiteStore
+
+	// AuditWriter is the audit chain writer (engagement-bound; v0.1 uses
+	// a single chain across engagements for simplicity, v0.2 per-engagement).
+	AuditWriter *audit.Writer
+
+	// OperatorPub verifies signed engagement.signet.yaml policies.
+	OperatorPub ed25519.PublicKey
+
+	// ApproverKeys maps approver identifier to ed25519 public key for
+	// commitment receipt verification.
+	ApproverKeys map[string]ed25519.PublicKey
+
+	// AuthTokens maps bearer-token strings to operator identifier.
+	AuthTokens map[string]string
+
+	// WrapperRegistry holds tool wrappers available for invocation.
+	// Optional: if nil, /invoke returns 503.
+	WrapperRegistry *wrapper.Registry
+
+	// EvidenceRoot is the parent directory under which per-engagement /
+	// per-invocation evidence bundles are written.
+	EvidenceRoot string
+
+	// CleanupStore (optional) auto-registers artifacts produced by
+	// wrapper invocations. If nil, ProducedArtifacts are ignored.
+	CleanupStore cleanup.Store
+
+	// Logger; defaults to stderr.
+	Logger *log.Logger
+}
+
+// New constructs a Server from configuration.
+func New(cfg ServerConfig) (*Server, error) {
+	if cfg.EngagementStore == nil {
+		return nil, errors.New("ServerConfig: EngagementStore required")
+	}
+	if cfg.AuditWriter == nil {
+		return nil, errors.New("ServerConfig: AuditWriter required")
+	}
+	if len(cfg.OperatorPub) != ed25519.PublicKeySize {
+		return nil, errors.New("ServerConfig: OperatorPub required (PKIX-encoded ed25519)")
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = log.Default()
+	}
+	return &Server{
+		cfg:             cfg,
+		store:           cfg.EngagementStore,
+		auditWriter:     cfg.AuditWriter,
+		gates:           map[string]*gate.Gate{},
+		approverKeys:    cfg.ApproverKeys,
+		operatorPub:     cfg.OperatorPub,
+		authTokens:      cfg.AuthTokens,
+		wrapperRegistry: cfg.WrapperRegistry,
+		evidenceRoot:    cfg.EvidenceRoot,
+		cleanupStore:    cfg.CleanupStore,
+		logger:          cfg.Logger,
+	}, nil
+}
+
+// Handler returns the HTTP handler for the control plane.
+//
+// Wraps the route mux with auth and logging middleware.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+
+	// Public endpoints (no auth)
+	mux.HandleFunc("GET /healthz", s.handleHealth)
+	mux.HandleFunc("GET /v1/version", s.handleVersion)
+
+	// Authenticated endpoints
+	mux.Handle("POST /v1/engagements", s.authMiddleware(http.HandlerFunc(s.handleCreateEngagement)))
+	mux.Handle("GET /v1/engagements", s.authMiddleware(http.HandlerFunc(s.handleListEngagements)))
+	mux.Handle("GET /v1/engagements/{id}", s.authMiddleware(http.HandlerFunc(s.handleGetEngagement)))
+	mux.Handle("POST /v1/engagements/{id}/transition", s.authMiddleware(http.HandlerFunc(s.handleTransitionEngagement)))
+	mux.Handle("POST /v1/engagements/{id}/evaluate", s.authMiddleware(http.HandlerFunc(s.handleEvaluate)))
+	mux.Handle("POST /v1/engagements/{id}/invoke", s.authMiddleware(http.HandlerFunc(s.handleInvoke)))
+
+	// Web UI
+	mux.HandleFunc("GET /ui/login", s.handleUILoginGet)
+	mux.HandleFunc("POST /ui/login", s.handleUILoginPost)
+	mux.HandleFunc("POST /ui/logout", s.handleUILogoutPost)
+	mux.HandleFunc("GET /ui", s.handleUIRoot)
+	mux.Handle("GET /ui/engagements", s.uiAuthMiddleware(http.HandlerFunc(s.handleUIEngagements)))
+	mux.Handle("GET /ui/engagements/{id}", s.uiAuthMiddleware(http.HandlerFunc(s.handleUIEngagementDetail)))
+	mux.Handle("POST /ui/engagements/{id}/transition", s.uiAuthMiddleware(http.HandlerFunc(s.handleUITransitionPost)))
+
+	// Logging + recovery wraps everything
+	return s.loggingMiddleware(s.recoveryMiddleware(mux))
+}
+
+// ServeHTTP implements http.Handler so a Server can be served directly.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.Handler().ServeHTTP(w, r)
+}
+
+// --- middleware ---
+
+// authContextKey is the request-context key for the authenticated identity.
+type authContextKey struct{}
+
+// authMiddleware enforces Authorization: Bearer <token>.
+//
+// On success, attaches the operator identity to the request context.
+// On failure, returns 401 with structured error.
+func (s *Server) authMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		header := r.Header.Get("Authorization")
+		const prefix = "Bearer "
+		if len(header) <= len(prefix) || header[:len(prefix)] != prefix {
+			writeError(w, http.StatusUnauthorized, "missing_bearer", "Authorization: Bearer <token> required")
+			return
+		}
+		token := header[len(prefix):]
+		identity, ok := s.authTokens[token]
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "invalid_token", "bearer token not recognized")
+			return
+		}
+		ctx := context.WithValue(r.Context(), authContextKey{}, identity)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// callerFromContext extracts the authenticated identity from a request context.
+func callerFromContext(ctx context.Context) string {
+	v, _ := ctx.Value(authContextKey{}).(string)
+	return v
+}
+
+// loggingMiddleware logs each request with method, path, status, duration.
+func (s *Server) loggingMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		ww := &statusCapturingWriter{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(ww, r)
+		s.logger.Printf("%s %s -> %d (%s)",
+			r.Method, r.URL.Path, ww.status, time.Since(start))
+	})
+}
+
+type statusCapturingWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusCapturingWriter) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+// recoveryMiddleware turns panics into 500 errors instead of crashing the server.
+func (s *Server) recoveryMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				s.logger.Printf("PANIC %s %s: %v", r.Method, r.URL.Path, rec)
+				writeError(w, http.StatusInternalServerError,
+					"internal", "internal server error")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+// --- response helpers ---
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, ErrorResponse{Error: code, Message: message})
+}
+
+func decodeJSON(r *http.Request, dst any) error {
+	if r.Body == nil {
+		return fmt.Errorf("empty body")
+	}
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	return dec.Decode(dst)
+}
+
+// --- gate cache ---
+
+// gateFor returns the cached Gate for an engagement, loading it on first use.
+func (s *Server) gateFor(engagementID, policyContent string) (*gate.Gate, error) {
+	s.gateMu.RLock()
+	g, ok := s.gates[engagementID]
+	s.gateMu.RUnlock()
+	if ok {
+		return g, nil
+	}
+
+	s.gateMu.Lock()
+	defer s.gateMu.Unlock()
+	// Re-check under write lock
+	if g, ok := s.gates[engagementID]; ok {
+		return g, nil
+	}
+
+	// Load from policy content (caller passes the signed policy bytes).
+	g, err := loadGateFromPolicy(policyContent, s.operatorPub)
+	if err != nil {
+		return nil, fmt.Errorf("load gate for %s: %w", engagementID, err)
+	}
+	s.gates[engagementID] = g
+	return g, nil
+}

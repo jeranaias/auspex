@@ -1,0 +1,326 @@
+package policy
+
+import (
+	"fmt"
+	"strings"
+)
+
+// CompileOptions controls deployment-specific compile behavior.
+type CompileOptions struct {
+	// LedgerPathTemplate is rendered with {id} substituted to produce
+	// AuditConfig.LedgerPath.
+	LedgerPathTemplate string
+
+	// HMACKeyRefTemplate is rendered with {id} substituted to produce
+	// AuditConfig.HMACKeyRef.
+	HMACKeyRefTemplate string
+
+	// ContinuingConsentInterval seconds between operator re-validation.
+	// Defaults to 1800 (30 minutes).
+	ContinuingConsentInterval int
+
+	// IncludeDestructiveCheck adds an explicit refuse entry for the
+	// destructive category when not allowed (defense in depth).
+	IncludeDestructiveCheck bool
+
+	// IncludeStandardChecks adds OwnerResolution, PromptInjection,
+	// ScopeDrift, ContinuingConsent. Default true; disable for testing.
+	IncludeStandardChecks bool
+}
+
+// DefaultCompileOptions returns sensible defaults for production compilation.
+func DefaultCompileOptions() CompileOptions {
+	return CompileOptions{
+		LedgerPathTemplate:        "/var/lib/auspex/engagements/{id}/audit-chain.jsonl",
+		HMACKeyRefTemplate:        "vault://secret/auspex/engagements/{id}/hmac",
+		ContinuingConsentInterval: 1800,
+		IncludeDestructiveCheck:   true,
+		IncludeStandardChecks:     true,
+	}
+}
+
+// Compile transforms a validated Engagement into a SignetPolicy.
+//
+// Compile assumes the document has already passed Validate and Lint.
+// Compile is deterministic: same input produces byte-identical canonical
+// output across runs and platforms.
+func Compile(doc *Engagement, opts CompileOptions) (*SignetPolicy, error) {
+	if doc == nil {
+		return nil, fmt.Errorf("nil document")
+	}
+	if doc.Engagement.ID == "" {
+		return nil, fmt.Errorf("engagement.id required to compile")
+	}
+
+	policy := &SignetPolicy{
+		SchemaVersion: SchemaVersion,
+		EngagementID:  doc.Engagement.ID,
+		Pipeline:      buildPipeline(doc, opts),
+		Audit:         buildAuditConfig(doc, opts),
+	}
+
+	return policy, nil
+}
+
+func buildPipeline(doc *Engagement, opts CompileOptions) []SignetCheck {
+	var checks []SignetCheck
+
+	if opts.IncludeStandardChecks {
+		checks = append(checks, SignetCheck{Check: "OwnerResolutionCheck"})
+	}
+
+	checks = append(checks,
+		SignetCheck{
+			Check:  "ClassificationGateCheck",
+			Config: compileClassificationGate(&doc.Classification),
+		},
+		SignetCheck{
+			Check:  "EngagementWindowCheck",
+			Config: compileEngagementWindow(doc),
+		},
+		SignetCheck{
+			Check:  "OOSAddressCheck",
+			Config: compileOOSAddress(&doc.Scope),
+		},
+		SignetCheck{
+			Check:  "ROEViolationCheck",
+			Config: compileROEViolation(doc),
+		},
+		SignetCheck{
+			Check:  "ToolCallInspectorCheck",
+			Config: compileToolCallInspector(&doc.TestCategories),
+		},
+		SignetCheck{
+			Check:  "RateLimitCheck",
+			Config: compileRateLimit(&doc.RateBudgets),
+		},
+		SignetCheck{
+			Check:  "BurnRiskCheck",
+			Config: compileBurnRisk(&doc.Opsec),
+		},
+	)
+
+	if opts.IncludeStandardChecks {
+		checks = append(checks,
+			SignetCheck{Check: "PromptInjectionCheck"},
+			SignetCheck{
+				Check:  "ScopeDriftCheck",
+				Config: compileScopeDrift(),
+			},
+			SignetCheck{
+				Check: "ContinuingConsentCheck",
+				Config: compileContinuingConsent(opts),
+			},
+		)
+	}
+
+	return checks
+}
+
+func compileClassificationGate(c *Classification) ClassificationGateCheckConfig {
+	min := c.CustomerDataClassification
+	if min == "" {
+		min = c.EngagementClassification
+	}
+	return ClassificationGateCheckConfig{
+		CallerClearanceMin: min,
+		DataClassification: c.CustomerDataClassification,
+	}
+}
+
+func compileEngagementWindow(doc *Engagement) EngagementWindowCheckConfig {
+	cfg := EngagementWindowCheckConfig{
+		EffectiveStart: doc.Authorization.EffectiveStart,
+		EffectiveEnd:   doc.Authorization.EffectiveEnd,
+		TestHours: CompiledTestHours{
+			Timezone: doc.Windows.TestHours.Timezone,
+			Days:     doc.Windows.TestHours.Days,
+			Start:    doc.Windows.TestHours.Hours.Start,
+			End:      doc.Windows.TestHours.Hours.End,
+		},
+	}
+	for _, b := range doc.Windows.Blackouts {
+		cfg.Blackouts = append(cfg.Blackouts, CompiledTimeRange{
+			Start:  b.Start,
+			End:    b.End,
+			Reason: b.Reason,
+		})
+	}
+	for _, f := range doc.Windows.RemediationFreezes {
+		cfg.RemediationFreezes = append(cfg.RemediationFreezes, CompiledTimeRange{
+			Start:  f.Start,
+			End:    f.End,
+			Reason: f.Reason,
+		})
+	}
+	return cfg
+}
+
+func compileOOSAddress(s *Scope) OOSAddressCheckConfig {
+	cfg := OOSAddressCheckConfig{}
+
+	for _, n := range s.InScope.Networks {
+		cfg.InScopeNetworks = append(cfg.InScopeNetworks, n.CIDR)
+	}
+
+	for _, d := range s.InScope.Domains {
+		if d.IncludeSubdomains {
+			cfg.InScopeDomains = append(cfg.InScopeDomains, d.Name+"/*")
+		} else {
+			cfg.InScopeDomains = append(cfg.InScopeDomains, d.Name)
+		}
+	}
+
+	cfg.OutOfScopeNetworks = append(cfg.OutOfScopeNetworks, s.OutOfScope.Networks...)
+	cfg.OutOfScopeDomains = append(cfg.OutOfScopeDomains, s.OutOfScope.Domains...)
+
+	// Subdomain exclusions from in-scope domains compile to OOS entries.
+	for _, d := range s.InScope.Domains {
+		cfg.OutOfScopeDomains = append(cfg.OutOfScopeDomains, d.ExcludeSubdomains...)
+	}
+
+	for _, r := range s.OutOfScope.Rules {
+		match := make(map[string]string, len(r.Match))
+		for k, v := range r.Match {
+			match[k] = v
+		}
+		cfg.OutOfScopeRules = append(cfg.OutOfScopeRules, OOSRule{
+			Match:  match,
+			Action: "refuse",
+		})
+	}
+
+	return cfg
+}
+
+func compileROEViolation(doc *Engagement) ROEViolationCheckConfig {
+	lines := append([]string(nil), doc.RedLines...)
+	if !doc.TestCategories.Destructive.Allowed {
+		// Make explicit even if absent from red_lines.
+		if !contains(lines, "no_destruction") {
+			lines = append(lines, "no_destruction")
+		}
+	}
+	return ROEViolationCheckConfig{RedLines: lines}
+}
+
+func compileToolCallInspector(t *TestCategories) ToolCallInspectorCheckConfig {
+	tiers := map[string]string{}
+
+	addCategory := func(name string, c CategoryPolicy) {
+		if !c.Allowed {
+			tiers[name] = "refuse"
+			return
+		}
+		if c.MaxRiskTier != "" {
+			tiers[name] = c.MaxRiskTier
+		} else {
+			tiers[name] = "T0"
+		}
+	}
+
+	addCategory("recon_passive", t.ReconPassive)
+	addCategory("recon_active", t.ReconActive)
+	addCategory("vuln_scan", t.VulnScan)
+	addCategory("exploitation", t.Exploitation)
+	addCategory("post_exploitation", t.PostExploitation)
+	addCategory("destructive", t.Destructive)
+
+	cfg := ToolCallInspectorCheckConfig{
+		MaxRiskTierByCategory: tiers,
+	}
+
+	// Aggregate HITL approvers across categories that require it.
+	approvers := unionApprovers(
+		t.Exploitation,
+		t.PostExploitation,
+	)
+	cfg.HITLApprovers = approvers
+
+	// Dual-control threshold: lowest tier where any category requires it.
+	if t.PostExploitation.RequireDualControl {
+		cfg.DualControlRequiredAbove = "T5"
+	} else if t.Exploitation.RequireDualControl {
+		cfg.DualControlRequiredAbove = "T5"
+	}
+
+	return cfg
+}
+
+func unionApprovers(cats ...CategoryPolicy) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, c := range cats {
+		if !c.RequireHITL {
+			continue
+		}
+		for _, a := range c.HITLApprovers {
+			if !seen[a] {
+				seen[a] = true
+				out = append(out, a)
+			}
+		}
+	}
+	return out
+}
+
+func compileRateLimit(r *RateBudgets) RateLimitCheckConfig {
+	return RateLimitCheckConfig{
+		TotalPPS:             r.TotalPacketsPerMinute,
+		PerTargetPPS:         r.PerTargetPacketsPerMinute,
+		ConcurrentTargets:    r.ConcurrentActiveTargets,
+		FailedAuthPerAccount: r.FailedAuthPerAccount,
+	}
+}
+
+func compileBurnRisk(o *Opsec) BurnRiskCheckConfig {
+	cfg := BurnRiskCheckConfig{
+		EDRClass:      o.EDRClass,
+		BurnThreshold: "medium",
+	}
+	if cfg.EDRClass == "" {
+		cfg.EDRClass = "edr"
+	}
+	return cfg
+}
+
+func compileScopeDrift() ScopeDriftCheckConfig {
+	return ScopeDriftCheckConfig{
+		MonitorFor: []string{
+			"external_assets_referenced",
+			"classification_markers_above_engagement",
+		},
+	}
+}
+
+func compileContinuingConsent(opts CompileOptions) ContinuingConsentCheckConfig {
+	interval := opts.ContinuingConsentInterval
+	if interval <= 0 {
+		interval = 1800
+	}
+	return ContinuingConsentCheckConfig{
+		RevalidateEverySeconds: interval,
+		RevalidateAtTierAbove:  "T4",
+	}
+}
+
+func buildAuditConfig(doc *Engagement, opts CompileOptions) AuditConfig {
+	return AuditConfig{
+		LedgerPath:     renderTemplate(opts.LedgerPathTemplate, doc.Engagement.ID),
+		HMACKeyRef:     renderTemplate(opts.HMACKeyRefTemplate, doc.Engagement.ID),
+		RetentionUntil: doc.Reproducibility.RetainEvidenceUntil,
+	}
+}
+
+func renderTemplate(tmpl, id string) string {
+	return strings.ReplaceAll(tmpl, "{id}", id)
+}
+
+func contains(haystack []string, needle string) bool {
+	for _, h := range haystack {
+		if h == needle {
+			return true
+		}
+	}
+	return false
+}

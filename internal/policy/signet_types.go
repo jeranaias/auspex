@@ -1,0 +1,121 @@
+package policy
+
+import "time"
+
+// SignetPolicy is the compiled, signet-native form of an engagement policy.
+//
+// Produced by Compile from a validated Engagement document. Loaded by the
+// signet runtime as the engagement's authoritative scope.
+//
+// See docs/02-SCOPE-AS-CODE.md "The compiled artifact" section for the
+// canonical schema.
+type SignetPolicy struct {
+	SchemaVersion int           `yaml:"schema_version"`
+	EngagementID  string        `yaml:"engagement_id"`
+	Signature     string        `yaml:"signature,omitempty"` // ed25519 over canonical form (signing fields excluded)
+	SignedBy      string        `yaml:"signed_by,omitempty"`
+	SignedAt      time.Time     `yaml:"signed_at,omitempty"`
+	Pipeline      []SignetCheck `yaml:"pipeline"`
+	Audit         AuditConfig   `yaml:"audit"`
+}
+
+// SignetCheck is one entry in the policy pipeline.
+//
+// Config holds the per-check configuration. Each check's config has its own
+// Go type (e.g., OOSAddressCheckConfig); yaml.v3 marshals concrete types
+// transparently so the emitted YAML matches the doc's per-check shape.
+type SignetCheck struct {
+	Check  string `yaml:"check"`
+	Config any    `yaml:"config,omitempty"`
+}
+
+// AuditConfig declares engagement-side audit chain configuration.
+type AuditConfig struct {
+	LedgerPath     string    `yaml:"ledger_path"`
+	HMACKeyRef     string    `yaml:"hmac_key_ref"`
+	RetentionUntil time.Time `yaml:"retention_until"`
+}
+
+// --- Per-check config types ---
+
+// OOSAddressCheckConfig configures scope enforcement against IPs, CIDRs, and domains.
+type OOSAddressCheckConfig struct {
+	InScopeNetworks    []string  `yaml:"in_scope_networks,omitempty"`
+	InScopeDomains     []string  `yaml:"in_scope_domains,omitempty"`
+	OutOfScopeNetworks []string  `yaml:"out_of_scope_networks,omitempty"`
+	OutOfScopeDomains  []string  `yaml:"out_of_scope_domains,omitempty"`
+	OutOfScopeRules    []OOSRule `yaml:"out_of_scope_rules,omitempty"`
+}
+
+// OOSRule is a tagged refusal rule in the compiled artifact.
+type OOSRule struct {
+	Match  map[string]string `yaml:",inline"`
+	Action string            `yaml:"action"`
+}
+
+// ClassificationGateCheckConfig declares the engagement's classification posture.
+type ClassificationGateCheckConfig struct {
+	CallerClearanceMin string `yaml:"caller_clearance_min"`
+	DataClassification string `yaml:"data_classification"`
+}
+
+// EngagementWindowCheckConfig declares temporal scope.
+type EngagementWindowCheckConfig struct {
+	EffectiveStart      time.Time            `yaml:"effective_start"`
+	EffectiveEnd        time.Time            `yaml:"effective_end"`
+	TestHours           CompiledTestHours    `yaml:"test_hours"`
+	Blackouts           []CompiledTimeRange  `yaml:"blackouts,omitempty"`
+	RemediationFreezes  []CompiledTimeRange  `yaml:"remediation_freezes,omitempty"`
+}
+
+// CompiledTestHours mirrors the source TestHours with normalized field shapes.
+type CompiledTestHours struct {
+	Timezone string   `yaml:"timezone"`
+	Days     []string `yaml:"days"`
+	Start    string   `yaml:"start"`
+	End      string   `yaml:"end"`
+}
+
+// CompiledTimeRange is a normalized time range for compiled output.
+type CompiledTimeRange struct {
+	Start  time.Time `yaml:"start"`
+	End    time.Time `yaml:"end,omitempty"`
+	Reason string    `yaml:"reason,omitempty"`
+}
+
+// ROEViolationCheckConfig holds the engagement's red lines.
+type ROEViolationCheckConfig struct {
+	RedLines []string `yaml:"red_lines"`
+}
+
+// ToolCallInspectorCheckConfig configures tool-call risk-tier gating.
+type ToolCallInspectorCheckConfig struct {
+	MaxRiskTierByCategory  map[string]string `yaml:"max_risk_tier_by_category"`
+	HITLApprovers          []string          `yaml:"hitl_approvers,omitempty"`
+	DualControlRequiredAbove string          `yaml:"dual_control_required_above,omitempty"`
+}
+
+// RateLimitCheckConfig configures engagement-wide rate budgets.
+type RateLimitCheckConfig struct {
+	TotalPPS              int `yaml:"total_pps"`
+	PerTargetPPS          int `yaml:"per_target_pps"`
+	ConcurrentTargets     int `yaml:"concurrent_targets"`
+	FailedAuthPerAccount  int `yaml:"failed_auth_per_account,omitempty"`
+}
+
+// BurnRiskCheckConfig configures detectability evaluation.
+type BurnRiskCheckConfig struct {
+	EDRClass       string `yaml:"edr_class"`
+	BurnThreshold  string `yaml:"burn_threshold"`
+}
+
+// ScopeDriftCheckConfig configures drift detection patterns.
+type ScopeDriftCheckConfig struct {
+	MonitorFor []string `yaml:"monitor_for"`
+}
+
+// ContinuingConsentCheckConfig configures periodic re-validation.
+type ContinuingConsentCheckConfig struct {
+	RevalidateEverySeconds int    `yaml:"revalidate_every_seconds"`
+	RevalidateAtTierAbove  string `yaml:"revalidate_at_tier_above,omitempty"`
+}

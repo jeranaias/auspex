@@ -1,0 +1,49 @@
+{{define "content"}}
+<div class="flex items-center justify-between mb-6">
+  <h1 class="text-2xl font-semibold tracking-tight">Engagements</h1>
+  <span class="text-sm text-slate-500">{{len .Engagements}} total</span>
+</div>
+
+{{if .Engagements}}
+<div class="bg-white rounded-lg shadow border border-slate-200 overflow-hidden">
+  <table class="w-full text-sm">
+    <thead class="bg-slate-100 text-slate-600 text-xs uppercase tracking-wide">
+      <tr>
+        <th class="text-left px-4 py-3">ID</th>
+        <th class="text-left px-4 py-3">State</th>
+        <th class="text-left px-4 py-3">Signed By</th>
+        <th class="text-left px-4 py-3">State Changed</th>
+        <th class="text-left px-4 py-3"></th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-slate-100">
+      {{range .Engagements}}
+      <tr class="hover:bg-slate-50">
+        <td class="px-4 py-3 font-mono text-xs">{{.ID}}</td>
+        <td class="px-4 py-3">
+          <span class="inline-block px-2 py-1 rounded text-xs font-medium badge-{{.State}}">
+            {{.State}}
+          </span>
+        </td>
+        <td class="px-4 py-3">{{.PolicySignedBy}}</td>
+        <td class="px-4 py-3 text-slate-500 text-xs">{{.StateChangedAt | fmtTime}}</td>
+        <td class="px-4 py-3 text-right">
+          <a href="/ui/engagements/{{.ID}}" class="text-blue-600 hover:text-blue-800 text-sm">view →</a>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{else}}
+<div class="bg-white rounded-lg shadow border border-slate-200 p-12 text-center text-slate-500">
+  No engagements yet. Use the API to create one:
+  <pre class="bg-slate-100 text-left text-xs p-4 rounded mt-4 inline-block">
+curl -X POST http://localhost:8080/v1/engagements \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"policy_content": "..."}'
+  </pre>
+</div>
+{{end}}
+{{end}}
