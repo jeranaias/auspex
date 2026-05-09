@@ -377,15 +377,37 @@ classification: UNCLASS//FOUO
 
 Auspex extends signet's row schema with engagement-specific fields (`engagement_id`, `agent_id`). Schema migration is forward-compatible.
 
+## Per-engagement chains and keys (v0.2)
+
+Each engagement gets its own audit chain file and its own HMAC key. The layout produced by `auspex-control` running with `--audit-root` and `--audit-key-dir` is:
+
+```
+<audit-root>/
+  <engagement-id-A>/
+    chain.jsonl       # appended-only, HMAC-chained
+  <engagement-id-B>/
+    chain.jsonl
+
+<audit-key-dir>/
+  <engagement-id-A>.hex   # 32-byte HMAC key, 0600
+  <engagement-id-B>.hex
+```
+
+The federal-defensibility property this layout buys: compromise of one engagement's HMAC key does not allow forging entries in any other engagement's chain. A verifier reasoning about engagement A reads only A's chain and authenticates it only with A's key.
+
+The earlier v0.1 layout (single shared chain, single shared key) is preserved for migration tooling under `auspex-control --audit / --audit-key`. Production deployments should choose the per-engagement form. `policy.LintCompileOptions` warns at compile time when the policy's `ledger_path_template` or `hmac_key_ref_template` lack the `{id}` placeholder, since that produces the v0.1 layout silently.
+
+Going from v0.1 to v0.2 in-place: `auspex-audit migrate-shared-to-per-engagement <old-chain.jsonl> --key <old-hmac-key.hex> --root <new-root> --key-dir <new-key-dir>` verifies the source chain end-to-end (refusing migration if it's tampered), buckets entries by `engagement_id`, and writes a per-engagement chain for each bucket under a freshly generated HMAC key. Each new chain's first entry is a self-describing migration_summary recording source path, source sequence range, and a non-reversible fingerprint of the old key.
+
 ## Verification path
 
 The audit chain is verifiable offline. Customers receive:
 
-- The full chain as a JSONL file
-- The HMAC key (or its public verification material if rotation is in play)
+- The engagement's chain.jsonl file
+- The engagement's HMAC key (or its public verification material if rotation is in play)
 - A `signet verify` invocation that walks the chain and reports any breakage
 
-Tampering with any row breaks its own HMAC AND every subsequent row's link. Tampering is detectable on first verification.
+Tampering with any row breaks its own HMAC AND every subsequent row's link. Tampering is detectable on first verification, and is contained to the affected engagement — the per-engagement layout means a compromised chain cannot mask itself by mutating a neighbour.
 
 ## What signet's existing checks do for us, unmodified
 
