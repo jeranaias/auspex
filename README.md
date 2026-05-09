@@ -4,8 +4,28 @@
 
 A signet-gated, scope-as-code, capability-bounded AI red team platform for federal and authorized commercial offensive security engagements. Built to be the missing piece between "AI does pentesting" demos and offensive tooling that a federal customer will actually buy and run inside their enclave.
 
-**Status:** plan. No code yet. This repo is the design.
+**Status:** Phase 0. Planning corpus complete (~7,200 lines across 26 docs). First implementation underway: `auspex-policyc` v0.1 (the scope-as-code compiler).
 **License:** TBD (see [docs/12-GTM.md](docs/12-GTM.md) — likely dual: AGPL community core + commercial federal edition).
+
+## Quick start (auspex-policyc)
+
+```bash
+go build -o bin/auspex-policyc ./cmd/auspex-policyc
+
+# parse + validate + lint + canonical hash, in one command
+./bin/auspex-policyc check internal/policy/testdata/valid/acme-external.yaml
+#   validate: OK
+#   lint:     OK
+#   hash:     sha256:ad53391ae9fdf45aa3c5be3922f90350a5e27263003f5e4d8e361f1193f8b935
+
+# subcommands available
+./bin/auspex-policyc validate <file>     # schema validation
+./bin/auspex-policyc lint     <file>     # cross-field consistency
+./bin/auspex-policyc canonical <file>    # canonical YAML emit
+./bin/auspex-policyc hash     <file>     # canonical SHA-256
+```
+
+`auspex-policyc` is the v0.1 implementation of the scope-as-code compiler from [docs/02-SCOPE-AS-CODE.md](docs/02-SCOPE-AS-CODE.md). v0.2 will extend with compilation to `engagement.signet.yaml` (the signet-native runtime artifact); v0.3 adds operator commitment receipt support.
 **Sister projects:**
 - [signet](https://github.com/jeranaias/signet) — capability gate (load-bearing dependency)
 - [mycelium](https://github.com/jeranaias/mycelium) — distributed local-first inference (load-bearing for IL5)

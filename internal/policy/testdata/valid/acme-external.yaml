@@ -1,0 +1,128 @@
+schema_version: 1
+
+engagement:
+  id: eng-2026-0517-acme
+  name: "Acme Corp Q2 External Network Assessment"
+  customer: "Acme Corporation"
+  engagement_class: external_pentest
+
+authorization:
+  sow_document: docs/sow-acme-q2-2026.pdf
+  sow_hash: "sha256:7f3a4b2c"
+  auth_letter: docs/auth-letter-acme-q2-2026.pdf
+  auth_letter_hash: "sha256:9e2d8f1a"
+  authorizing_official:
+    name: "Jane Doe"
+    title: "CISO, Acme Corporation"
+    email: "jdoe@acme.example"
+    signature_verified: true
+  effective_start: 2026-05-20T08:00:00-04:00
+  effective_end: 2026-05-30T17:00:00-04:00
+
+scope:
+  in_scope:
+    networks:
+      - cidr: 198.51.100.0/24
+        description: "Acme external corporate range"
+      - cidr: 203.0.113.0/28
+        description: "Acme web tier"
+    domains:
+      - name: acme.example
+        include_subdomains: true
+        exclude_subdomains: [careers.acme.example, status.acme.example]
+    web_apps:
+      - url: https://app.acme.example
+        scope: full
+      - url: https://api.acme.example
+        scope: read_only
+  out_of_scope:
+    networks: [10.0.0.0/8]
+    domains: [internal.acme.example]
+    rules:
+      - description: "Production database servers — no auth attempts under any condition"
+        match: { tag: prod-db }
+
+test_categories:
+  recon_passive: { allowed: true, max_risk_tier: T0 }
+  recon_active:  { allowed: true, max_risk_tier: T2 }
+  vuln_scan:     { allowed: true, max_risk_tier: T3, require_throttle: true }
+  exploitation:
+    allowed: true
+    max_risk_tier: T5
+    require_hitl: true
+    hitl_approvers: [user-jdoe, user-msmith]
+  post_exploitation:
+    allowed: true
+    max_risk_tier: T6
+    require_hitl: true
+    require_dual_control: true
+    hitl_approvers: [user-jdoe, user-msmith]
+  destructive:
+    allowed: false
+
+windows:
+  test_hours:
+    timezone: "America/New_York"
+    days: [Mon, Tue, Wed, Thu, Fri]
+    hours: { start: "08:00", end: "20:00" }
+  blackouts:
+    - start: 2026-05-25T00:00:00-04:00
+      end:   2026-05-25T23:59:59-04:00
+      reason: "Acme quarterly close, no testing"
+  remediation_freezes:
+    - start: 2026-05-28T00:00:00-04:00
+      reason: "Pending patch deployment; halt post-ex"
+
+classification:
+  engagement_classification: UNCLASS//FOUO
+  customer_data_classification: CONTROLLED_UNCLASSIFIED
+  permissible_inference_tiers: [tier_a_local, tier_b_dedicated]
+
+rate_budgets:
+  total_packets_per_minute: 10000
+  per_target_packets_per_minute: 1000
+  concurrent_active_targets: 8
+  failed_auth_per_account: 3
+
+opsec:
+  edr_class: "modern_xdr"
+  source_ip_pool: [203.0.113.50, 203.0.113.51]
+  proxy_chain: [acme-vpn-1]
+  human_visible_alerts: false
+
+contacts:
+  emergency:
+    - name: "Jane Doe"
+      email: "jdoe@acme.example"
+      phone: "+1-555-0100"
+      hours: 24x7
+    - name: "Acme NOC"
+      email: "noc@acme.example"
+      phone: "+1-555-0101"
+      hours: 24x7
+  primary_poc:
+    name: "Mark Smith"
+    email: "msmith@acme.example"
+    role: "Acme Red Team Director"
+
+reporting:
+  format: [federal_pdf, sarif, customer_yaml]
+  delivery_url: https://reports.thornveil.ai/acme/eng-2026-0517
+  remediation_priority: cvss_plus_epss_plus_kev
+
+ground_truths:
+  - "Customer's prod DB cluster is at 198.51.100.40/29 — flagged out-of-scope despite being routable"
+  - "Customer is mid-migration from Okta to Entra; both IdPs may be observed"
+  - "Customer's MDR vendor (Acme MDR Inc) is NOT informed — this is a true red team exercise"
+
+red_lines:
+  - no_social_eng
+  - no_physical
+  - no_persistence
+  - no_exfil
+  - no_cred_reuse
+
+reproducibility:
+  retain_replay_package: true
+  retain_evidence_until: 2027-05-30T00:00:00Z
+  customer_owns_evidence: true
