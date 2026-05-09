@@ -119,7 +119,7 @@ func TestEndToEnd(t *testing.T) {
 	// --- 3. Engagement state machine ---
 
 	storePath := filepath.Join(dir, "engagements.db")
-	store, err := engagement.OpenSQLite(storePath, auditWriter)
+	store, err := engagement.OpenSQLite(storePath, audit.NewSharedRegistry(auditWriter))
 	if err != nil {
 		t.Fatalf("OpenSQLite: %v", err)
 	}

@@ -28,31 +28,32 @@ type Store interface {
 
 // SQLiteStore is the SQLite-backed Store implementation.
 //
-// AuditWriter is optional; when set, every successful transition produces
-// a state_transition audit entry. Transitions are atomic across the SQL
-// commit and audit append (audit append happens before commit; rollback
-// skips audit).
+// AuditRegistry is optional; when set, every successful transition produces
+// a state_transition audit entry on the engagement's per-engagement chain.
+// Transitions are atomic across the SQL commit and audit append (audit
+// append happens before commit; rollback skips audit).
 //
 // CleanupStore is optional; when set, the close transition refuses with
 // ErrCleanupPending if any cleanup record is pending under the
 // engagement_close trigger. Set via SetCleanupStore.
 type SQLiteStore struct {
-	db           *sql.DB
-	auditWriter  *audit.Writer
-	cleanupStore cleanup.Store
+	db            *sql.DB
+	auditRegistry audit.Registry
+	cleanupStore  cleanup.Store
 
 	mu sync.Mutex
 }
 
-// OpenSQLite opens (or creates) a SQLite-backed engagement store at path.
+// OpenSQLite opens (or creates) a SQLite-backed engagement store at path,
+// wiring the supplied audit Registry for state-transition appends.
 //
-// auditWriter may be nil for tests that don't need audit-coupled transitions.
-func OpenSQLite(path string, auditWriter *audit.Writer) (*SQLiteStore, error) {
+// reg may be nil for tests that don't need audit-coupled transitions.
+func OpenSQLite(path string, reg audit.Registry) (*SQLiteStore, error) {
 	db, err := sql.Open("sqlite", path+"?_journal_mode=WAL&_synchronous=NORMAL&_busy_timeout=5000")
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
 	}
-	s := &SQLiteStore{db: db, auditWriter: auditWriter}
+	s := &SQLiteStore{db: db, auditRegistry: reg}
 	if err := s.migrate(context.Background()); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
@@ -220,8 +221,12 @@ func (s *SQLiteStore) Transition(ctx context.Context, t Transition) (*Engagement
 		return nil, fmt.Errorf("update: %w", err)
 	}
 
-	if s.auditWriter != nil {
-		_, auditErr := s.auditWriter.Append(audit.Entry{
+	if s.auditRegistry != nil {
+		w, err := s.auditRegistry.For(eng.ID)
+		if err != nil {
+			return nil, fmt.Errorf("audit registry: %w", err)
+		}
+		if _, auditErr := w.Append(audit.Entry{
 			EngagementID: eng.ID,
 			Kind:         audit.KindStateTransition,
 			Stage:        audit.StageRecord,
@@ -232,8 +237,7 @@ func (s *SQLiteStore) Transition(ctx context.Context, t Transition) (*Engagement
 				"actor":  t.Actor,
 				"reason": t.Reason,
 			},
-		})
-		if auditErr != nil {
+		}); auditErr != nil {
 			return nil, fmt.Errorf("audit: %w", auditErr)
 		}
 	}

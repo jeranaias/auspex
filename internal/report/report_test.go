@@ -46,7 +46,7 @@ func setup(t *testing.T) *harness {
 	}
 	t.Cleanup(func() { auditWriter.Close() })
 
-	store, err := engagement.OpenSQLite(storePath, auditWriter)
+	store, err := engagement.OpenSQLite(storePath, audit.NewSharedRegistry(auditWriter))
 	if err != nil {
 		t.Fatal(err)
 	}

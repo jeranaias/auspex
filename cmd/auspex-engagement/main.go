@@ -171,7 +171,7 @@ func openStore(cmd *cobra.Command) (*engagement.SQLiteStore, error) {
 	auditPath, _ := cmd.Flags().GetString("audit")
 	auditKeyPath, _ := cmd.Flags().GetString("audit-key")
 
-	var auditWriter *audit.Writer
+	var auditReg audit.Registry
 	if auditPath != "" {
 		if auditKeyPath == "" {
 			return nil, fmt.Errorf("--audit set without --audit-key")
@@ -180,13 +180,14 @@ func openStore(cmd *cobra.Command) (*engagement.SQLiteStore, error) {
 		if err != nil {
 			return nil, err
 		}
-		auditWriter, err = audit.NewWriter(auditPath, key)
+		w, err := audit.NewWriter(auditPath, key)
 		if err != nil {
 			return nil, err
 		}
+		auditReg = audit.NewSharedRegistry(w)
 	}
 
-	store, err := engagement.OpenSQLite(storePath, auditWriter)
+	store, err := engagement.OpenSQLite(storePath, auditReg)
 	if err != nil {
 		return nil, err
 	}

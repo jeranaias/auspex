@@ -398,30 +398,27 @@ func (s *Server) handleInvoke(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Audit the gate decision
-	if s.auditWriter != nil {
-		auditOutcome := audit.OutcomeAllow
-		switch result.Decision {
-		case gate.DecisionRefuse:
-			auditOutcome = audit.OutcomeRefuse
-		case gate.DecisionEscalate:
-			auditOutcome = audit.OutcomeEscalate
-		}
-		if _, err := s.auditWriter.Append(audit.Entry{
-			EngagementID: id,
-			Kind:         audit.KindCheckResult,
-			Stage:        audit.StageAdmission,
-			Check:        result.Check,
-			Outcome:      auditOutcome,
-			Detail: map[string]any{
-				"target":   req.Target,
-				"tool":     req.Tool,
-				"category": cat,
-				"caller":   caller,
-				"reason":   result.Reason,
-			},
-		}); err != nil {
-			s.logger.Printf("warn: audit gate decision: %v", err)
-		}
+	auditOutcome := audit.OutcomeAllow
+	switch result.Decision {
+	case gate.DecisionRefuse:
+		auditOutcome = audit.OutcomeRefuse
+	case gate.DecisionEscalate:
+		auditOutcome = audit.OutcomeEscalate
+	}
+	if err := s.appendAudit(id, audit.Entry{
+		Kind:    audit.KindCheckResult,
+		Stage:   audit.StageAdmission,
+		Check:   result.Check,
+		Outcome: auditOutcome,
+		Detail: map[string]any{
+			"target":   req.Target,
+			"tool":     req.Tool,
+			"category": cat,
+			"caller":   caller,
+			"reason":   result.Reason,
+		},
+	}); err != nil {
+		s.logger.Printf("warn: audit gate decision: %v", err)
 	}
 
 	// On non-allow, return without executing
@@ -498,24 +495,21 @@ func (s *Server) handleInvoke(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Audit the invocation
-	if s.auditWriter != nil {
-		if _, err := s.auditWriter.Append(audit.Entry{
-			EngagementID: id,
-			Kind:         audit.KindToolInvocation,
-			Stage:        audit.StageRecord,
-			Outcome:      audit.OutcomeRecord,
-			Detail: map[string]any{
-				"tool":          req.Tool,
-				"target":        req.Target,
-				"invocation_id": invocationID,
-				"exit_code":     wrapperOutput.ExitCode,
-				"finding_count": len(wrapperOutput.Findings),
-				"bundle_hash":   manifest.BundleHash,
-				"evidence_dir":  evidenceDir,
-			},
-		}); err != nil {
-			s.logger.Printf("warn: audit invocation: %v", err)
-		}
+	if err := s.appendAudit(id, audit.Entry{
+		Kind:    audit.KindToolInvocation,
+		Stage:   audit.StageRecord,
+		Outcome: audit.OutcomeRecord,
+		Detail: map[string]any{
+			"tool":          req.Tool,
+			"target":        req.Target,
+			"invocation_id": invocationID,
+			"exit_code":     wrapperOutput.ExitCode,
+			"finding_count": len(wrapperOutput.Findings),
+			"bundle_hash":   manifest.BundleHash,
+			"evidence_dir":  evidenceDir,
+		},
+	}); err != nil {
+		s.logger.Printf("warn: audit invocation: %v", err)
 	}
 
 	writeJSON(w, http.StatusOK, resp)
