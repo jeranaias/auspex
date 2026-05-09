@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jeranaias/auspex/internal/audit"
+	"github.com/jeranaias/auspex/internal/cleanup"
 	"github.com/jeranaias/auspex/internal/engagement"
 	"github.com/jeranaias/auspex/internal/gate"
 	"github.com/jeranaias/auspex/internal/wrapper"
@@ -54,6 +55,9 @@ type Server struct {
 	// per-invocation evidence bundles are written.
 	evidenceRoot string
 
+	// cleanupStore auto-registers ProducedArtifacts after invoke.
+	cleanupStore cleanup.Store
+
 	logger *log.Logger
 }
 
@@ -84,6 +88,10 @@ type ServerConfig struct {
 	// per-invocation evidence bundles are written.
 	EvidenceRoot string
 
+	// CleanupStore (optional) auto-registers artifacts produced by
+	// wrapper invocations. If nil, ProducedArtifacts are ignored.
+	CleanupStore cleanup.Store
+
 	// Logger; defaults to stderr.
 	Logger *log.Logger
 }
@@ -112,6 +120,7 @@ func New(cfg ServerConfig) (*Server, error) {
 		authTokens:      cfg.AuthTokens,
 		wrapperRegistry: cfg.WrapperRegistry,
 		evidenceRoot:    cfg.EvidenceRoot,
+		cleanupStore:    cfg.CleanupStore,
 		logger:          cfg.Logger,
 	}, nil
 }

@@ -69,9 +69,41 @@ type Output struct {
 
 	// SideEffects names categories of state the wrapper changed on the
 	// target (e.g., "target_traffic", "logged_in_target_firewall").
-	// Used by audit and by the cleanup_required machinery.
+	// Informational only; cleanup tracking lives in ProducedArtifacts.
 	SideEffects []string
+
+	// ProducedArtifacts lists engagement-side artifacts created by this
+	// invocation. The orchestrator auto-registers each in the cleanup
+	// store; the engagement state machine refuses to close while any
+	// pending. Wrappers without persistent side effects (e.g., the
+	// synthetic recon wrapper) leave this empty.
+	ProducedArtifacts []ProducedArtifact
 }
+
+// ProducedArtifact describes one engagement-side artifact created by a
+// wrapper invocation. Mirrors the cleanup.Record shape minus the
+// engagement_id and produced_by_invocation, which the orchestrator fills.
+type ProducedArtifact struct {
+	// Kind names the artifact category (matches cleanup.ArtifactKind).
+	Kind string
+
+	// ScopeHandle identifies the artifact location/scope (e.g.,
+	// "host:10.10.0.42", "user:domain\\service-acct").
+	ScopeHandle string
+
+	// CleanupMethod is the wrapper-defined approach for resolving the
+	// artifact (e.g., "sliver_implant_retire", "registry_value_delete").
+	CleanupMethod string
+
+	// VerificationPredicate is the check the orchestrator uses to confirm
+	// cleanup succeeded (e.g., "implant_no_callback", "registry_value_absent").
+	VerificationPredicate string
+
+	// RequiredFor lists the trigger conditions under which this artifact
+	// must be cleaned up. Default: ["engagement_close"].
+	RequiredFor []string
+}
+
 
 // Finding is one structured discovery from a wrapper.
 type Finding struct {

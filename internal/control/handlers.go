@@ -16,6 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/jeranaias/auspex/internal/audit"
+	"github.com/jeranaias/auspex/internal/cleanup"
 	"github.com/jeranaias/auspex/internal/commitment"
 	"github.com/jeranaias/auspex/internal/engagement"
 	"github.com/jeranaias/auspex/internal/gate"
@@ -477,6 +478,24 @@ func (s *Server) handleInvoke(w http.ResponseWriter, r *http.Request) {
 		SideEffects:  wrapperOutput.SideEffects,
 	}
 
+	// Auto-register produced artifacts in the cleanup store.
+	if s.cleanupStore != nil && len(wrapperOutput.ProducedArtifacts) > 0 {
+		for _, pa := range wrapperOutput.ProducedArtifacts {
+			rec := cleanup.Record{
+				EngagementID:          id,
+				Kind:                  cleanup.ArtifactKind(pa.Kind),
+				ScopeHandle:           pa.ScopeHandle,
+				ProducedByInvocation:  invocationID,
+				CleanupMethod:         pa.CleanupMethod,
+				VerificationPredicate: pa.VerificationPredicate,
+				RequiredFor:           triggersFromStrings(pa.RequiredFor),
+			}
+			if err := s.cleanupStore.Create(r.Context(), &rec); err != nil {
+				s.logger.Printf("warn: register cleanup for %s: %v", pa.Kind, err)
+			}
+		}
+	}
+
 	// Audit the invocation
 	if s.auditWriter != nil {
 		if _, err := s.auditWriter.Append(audit.Entry{
@@ -499,6 +518,20 @@ func (s *Server) handleInvoke(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// triggersFromStrings converts ProducedArtifact.RequiredFor strings to
+// cleanup.Trigger values. Empty input falls back to engagement_close
+// (handled by cleanup.Record.IsRequiredAt).
+func triggersFromStrings(s []string) []cleanup.Trigger {
+	if len(s) == 0 {
+		return nil
+	}
+	out := make([]cleanup.Trigger, 0, len(s))
+	for _, t := range s {
+		out = append(out, cleanup.Trigger(t))
+	}
+	return out
 }
 
 // newInvocationID generates a sortable, unique invocation identifier.

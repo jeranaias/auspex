@@ -34,6 +34,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/jeranaias/auspex/internal/audit"
+	"github.com/jeranaias/auspex/internal/cleanup"
 	"github.com/jeranaias/auspex/internal/gate"
 	"github.com/jeranaias/auspex/internal/policy"
 	"github.com/jeranaias/auspex/internal/wrapper"
@@ -82,6 +83,8 @@ func newExecuteCmd() *cobra.Command {
 	evidenceRoot := cmd.Flags().String("evidence-root", "./evidence", "Evidence directory root")
 	auditPath := cmd.Flags().String("audit", "", "Audit chain JSONL path")
 	auditKeyPath := cmd.Flags().String("audit-key", "", "Audit HMAC key (hex file)")
+	cleanupStorePath := cmd.Flags().String("cleanup-store", "",
+		"SQLite cleanup store path (auto-register produced artifacts)")
 	atArg := cmd.Flags().String("at", "", "Override evaluation time (RFC3339)")
 	timeout := cmd.Flags().Duration("timeout", 60*time.Second, "Wrapper execution timeout")
 
@@ -243,6 +246,38 @@ func newExecuteCmd() *cobra.Command {
 		fmt.Fprintf(out, "  evidence:     %s\n", evidenceDir)
 		fmt.Fprintf(out, "  bundle_hash:  %s\n", manifest.BundleHash)
 
+		// Auto-register produced artifacts for cleanup tracking
+		registeredArtifacts := 0
+		if *cleanupStorePath != "" && len(wrapperOutput.ProducedArtifacts) > 0 {
+			cs, err := cleanup.OpenSQLite(*cleanupStorePath)
+			if err != nil {
+				fmt.Fprintf(cmd.OutOrStderr(), "warn: open cleanup store: %v\n", err)
+			} else {
+				defer cs.Close() //nolint:errcheck
+				for _, pa := range wrapperOutput.ProducedArtifacts {
+					rec := cleanup.Record{
+						EngagementID:          g.EngagementID,
+						Kind:                  cleanup.ArtifactKind(pa.Kind),
+						ScopeHandle:           pa.ScopeHandle,
+						ProducedByInvocation:  invocationID,
+						CleanupMethod:         pa.CleanupMethod,
+						VerificationPredicate: pa.VerificationPredicate,
+						RequiredFor:           parseTriggers(pa.RequiredFor),
+					}
+					if err := cs.Create(context.Background(), &rec); err != nil {
+						fmt.Fprintf(cmd.OutOrStderr(),
+							"warn: register cleanup for %s: %v\n", pa.Kind, err)
+					} else {
+						registeredArtifacts++
+					}
+				}
+			}
+			if registeredArtifacts > 0 {
+				fmt.Fprintf(out, "  cleanup_required: %d artifact(s) registered\n",
+					registeredArtifacts)
+			}
+		}
+
 		// Audit the invocation
 		if auditWriter != nil {
 			_, err := auditWriter.Append(audit.Entry{
@@ -303,6 +338,18 @@ func readHexKey(path string) ([]byte, error) {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
 	return hex.DecodeString(strings.TrimSpace(string(data)))
+}
+
+// parseTriggers converts string trigger names into cleanup.Trigger values.
+func parseTriggers(s []string) []cleanup.Trigger {
+	if len(s) == 0 {
+		return nil
+	}
+	out := make([]cleanup.Trigger, 0, len(s))
+	for _, t := range s {
+		out = append(out, cleanup.Trigger(t))
+	}
+	return out
 }
 
 // Reserved

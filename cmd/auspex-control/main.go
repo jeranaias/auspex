@@ -29,6 +29,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/jeranaias/auspex/internal/audit"
+	"github.com/jeranaias/auspex/internal/cleanup"
 	"github.com/jeranaias/auspex/internal/control"
 	"github.com/jeranaias/auspex/internal/engagement"
 	"github.com/jeranaias/auspex/internal/policy"
@@ -112,6 +113,14 @@ func newServeCmd() *cobra.Command {
 		}
 		defer store.Close() //nolint:errcheck
 
+		// Open cleanup store on the same SQLite file (tables namespaced).
+		cleanupStore, err := cleanup.OpenSQLite(*storePath)
+		if err != nil {
+			return fmt.Errorf("cleanup store: %w", err)
+		}
+		defer cleanupStore.Close() //nolint:errcheck
+		store.SetCleanupStore(cleanupStore)
+
 		// Register wrappers
 		registry := wrapper.NewRegistry()
 		_ = registry.Register(wrapper.SyntheticReconWrapper{})
@@ -124,6 +133,7 @@ func newServeCmd() *cobra.Command {
 			AuthTokens:      authTokens,
 			WrapperRegistry: registry,
 			EvidenceRoot:    *evidenceRoot,
+			CleanupStore:    cleanupStore,
 			Logger:          log.New(os.Stderr, "auspex-control ", log.LstdFlags),
 		})
 		if err != nil {
