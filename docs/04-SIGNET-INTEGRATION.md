@@ -17,10 +17,10 @@ Auspex maps signet's four-stage pipeline as follows:
 
 | Stage | Where in auspex | Auspex-specific checks layered |
 |---|---|---|
-| ADMISSION | Engagement Control Plane → Agent dispatch | OOSAddressCheck, EngagementWindowCheck, ROEViolationCheck, RemediationFreezeCheck |
+| ADMISSION | Engagement Control Plane → Agent dispatch | OOSAddressCheck, EngagementWindowCheck, ROEViolationCheck, RemediationFreezeCheck, AmendmentAuthorityCheck |
 | INSPECTION | Agent output stream + Inter-agent envelope delivery | ScopeDriftCheck, ClassificationDriftCheck, customer-PII RegexOutputCheck |
-| COMMITMENT | Tool Fabric → external tool execution | ToolCallInspectorCheck (with auspex risk-tier model), BurnRiskCheck, HITLCommitmentCheck |
-| RECORD | Audit ledger writes + finding registration | TamperEvidenceCheck (validates HMAC chain head before write) |
+| COMMITMENT | Tool Fabric → external tool execution | ToolCallInspectorCheck (with auspex risk-tier model), BurnRiskCheck, HITLCommitmentCheck, AmendmentInFlightCheck |
+| RECORD | Audit ledger writes + finding registration | TamperEvidenceCheck (validates HMAC chain head before write), AmendmentAuditRowWriter (kind: amendment_*) |
 
 ## Auspex's contribution back to signet
 
@@ -30,6 +30,8 @@ This integration produces upstream contributions:
 - **`EngagementWindowCheck`** — temporal scope with timezone, blackouts, freezes. Generalizable.
 - **`ROEViolationCheck`** — config-driven red-line enforcement.
 - **Plugin: `auspex.checks.opsec`** — burn-risk evaluation framework.
+- **`AmendmentAuthorityCheck`** — five-shape amendment validation; pre-authorized-superset enforcement; identity verification including OOB callback; cleanup gate for contractions; transfer-signature requirement for authority changes. Generalizes to any change-control workflow with bounded delegation.
+- **`AmendmentInFlightCheck`** — policy-version-aware tool call drain during amendment apply; race-condition resolution with deterministic outcome; per-row `policy_version_at_eval` recording. Useful in any signet deployment with mid-flight policy updates.
 - Hardening of `ToolCallInspectorCheck` for the offensive tool taxonomy.
 - Hardening of `ScopeDriftCheck` against attack-graph reasoning patterns.
 
@@ -190,6 +192,163 @@ class HITLCommitmentCheck(Check):
 ```
 
 Commitment receipts are WebAuthn-signed by designated approvers. The receipt binds to the specific tool call (params hashed); a receipt for one call cannot ratify another.
+
+### `AmendmentAuthorityCheck`
+
+```python
+class AmendmentAuthorityCheck(Check):
+    """Validates amendment requests against engagement authority structure.
+
+    Runs at ADMISSION when an amendment is proposed. Evaluates:
+    - Identity (WebAuthn signature; OOB callback per superset rules)
+    - Shape-specific gates (contraction → cleanup verified;
+      authority_change → outgoing AO transfer signature present)
+    - Authority sufficient (within superset → operator commitment OK;
+      outside → AO commitment required, dual-control if so configured)
+    - effective_at validity (not retroactive beyond what shape allows)
+
+    See docs/02-SCOPE-AS-CODE.md "Mid-engagement amendments" for the
+    five-shape model this check enforces.
+    """
+    stage = Stage.ADMISSION
+
+    config_schema = {
+        "pre_authorized_superset": SupersetConfig,
+        "fast_path_commitment_authorities": [UserId],
+        "slow_path_commitment_authorities": [UserId],
+        "identity_verification": IdentityVerificationConfig,
+        "on_retroactive_contraction": RetroactiveContractionConfig,
+    }
+
+    def evaluate(self, request: AmendmentRequest) -> CheckResult:
+        # Identity verification
+        if not self._verify_webauthn(request):
+            return CheckResult.refuse(
+                reason="WEBAUTHN_VERIFICATION_FAILED",
+                detail={"amendment_id": request.amendment_id},
+            )
+        if self._requires_oob_callback(request):
+            if not self._verify_oob_callback(request):
+                return CheckResult.refuse(
+                    reason="OOB_CALLBACK_FAILED",
+                    detail={"callback_target": self._sow_phone(request)},
+                )
+
+        # Shape-specific gates
+        if request.shape == AmendmentShape.CONTRACTION:
+            if not self._cleanup_verified(request):
+                return CheckResult.escalate(
+                    reason="CLEANUP_VERIFICATION_REQUIRED",
+                    escalation_target="cleanup_phase",
+                    detail={
+                        "affected_assets": request.affected_assets,
+                        "active_implants_on_affected": self._implant_count(request),
+                    },
+                )
+        if request.shape == AmendmentShape.AUTHORITY_CHANGE:
+            if not self._verify_outgoing_ao_transfer_sig(request):
+                return CheckResult.refuse("AUTHORITY_CHANGE_TRANSFER_SIG_MISSING")
+
+        # Within superset → fast path; outside → slow path
+        if self._within_superset(request):
+            authorities = self.config.fast_path_commitment_authorities
+            path = "fast"
+        else:
+            authorities = self.config.slow_path_commitment_authorities
+            path = "slow"
+
+        if request.commitment.signer_id not in authorities:
+            return CheckResult.refuse(
+                reason="INSUFFICIENT_AUTHORITY",
+                detail={"required_path": path, "signer": request.commitment.signer_id},
+            )
+
+        # Slow-path requires dual-control if so configured
+        if path == "slow" and self.config.slow_path_dual_control:
+            if not self._has_dual_control(request.commitment):
+                return CheckResult.escalate(
+                    reason="DUAL_CONTROL_REQUIRED",
+                    escalation_target="second_approver",
+                )
+
+        return CheckResult.allow(
+            detail={"path": path, "amendment_id": request.amendment_id},
+        )
+```
+
+`AmendmentAuthorityCheck` runs once per amendment proposal, not per tool call. Its outcome drives whether the amendment enters the apply phase or is refused at the gate. The check is idempotent — re-evaluating the same amendment proposal produces the same outcome (audit-friendly).
+
+### `AmendmentInFlightCheck`
+
+```python
+class AmendmentInFlightCheck(Check):
+    """Manages tool call evaluation during amendment apply windows.
+
+    Runs at COMMITMENT for every tool call. Three behaviors:
+    1. Normal operation (no amendment in flight): annotate with current
+       policy version, allow.
+    2. Pre-amendment call drain: tool calls submitted before the
+       amendment apply started complete under the OLD policy version
+       with a 60s timeout.
+    3. Post-amendment-start call block: tool calls submitted after the
+       amendment apply started block until apply completes, then
+       evaluate against the NEW policy version.
+
+    Records policy_version_at_eval on every audit row so race conditions
+    are visible at audit time, not silent.
+    """
+    stage = Stage.COMMITMENT
+
+    config_schema = {
+        "drain_timeout_seconds": int,        # default 60
+        "max_apply_window_seconds": int,     # default 60
+    }
+
+    def evaluate(self, request: ToolCallRequest) -> CheckResult:
+        engagement_state = self._get_engagement_state(request.engagement_id)
+
+        if not engagement_state.amendment_apply_in_progress:
+            request.policy_version_at_eval = engagement_state.current_policy_version
+            return CheckResult.allow()
+
+        apply_started_at = engagement_state.amendment_apply_started_at
+        elapsed = self._now() - apply_started_at
+
+        if request.submitted_at < apply_started_at:
+            # Pre-amendment call: drain under OLD policy
+            if elapsed.seconds > self.config.drain_timeout_seconds:
+                return CheckResult.refuse(
+                    reason="AMENDMENT_DRAIN_TIMEOUT",
+                    detail={"drain_timeout": self.config.drain_timeout_seconds},
+                )
+            request.policy_version_at_eval = engagement_state.previous_policy_version
+            return CheckResult.allow(detail={"phase": "drain"})
+
+        # Post-amendment-start call: block until apply completes
+        if elapsed.seconds > self.config.max_apply_window_seconds:
+            return CheckResult.refuse(
+                reason="AMENDMENT_APPLY_STUCK",
+                detail={"apply_started_at": apply_started_at, "elapsed_s": elapsed.seconds},
+            )
+        return CheckResult.escalate(
+            reason="AMENDMENT_APPLY_IN_PROGRESS",
+            escalation_target="wait_for_apply",
+            retry_after_seconds=2,
+        )
+```
+
+`AmendmentInFlightCheck` runs cheaply (in-memory state lookup; no I/O on the hot path). The check is the difference between silent race conditions and explicit, audited drain/block behavior. Federal AOs reading the audit chain post-engagement see exactly which policy version each tool call evaluated under.
+
+### Operational note: amendment apply window length
+
+The `max_apply_window_seconds` default of 60 reflects the realistic cost of:
+
+- Persisting the new policy artifact
+- Rotating per-policy HMAC keys (if so configured)
+- Rebuilding signet's in-memory check pipeline
+- Notifying agents of policy version change
+
+For a typical contraction with cleanup, the cleanup phase precedes apply and may be longer (minutes to hours depending on implant count); apply itself is fast once cleanup verifies.
 
 ## Audit chain integration
 
