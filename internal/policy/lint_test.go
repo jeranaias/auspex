@@ -128,3 +128,61 @@ func lintHasField(issues LintIssues, field string) bool {
 	}
 	return false
 }
+
+func TestLintCompileOptions_WarnsOnMissingPlaceholder(t *testing.T) {
+	cases := []struct {
+		name        string
+		opts        CompileOptions
+		wantFields  []string
+		wantNothing bool
+	}{
+		{
+			name: "default options are clean",
+			opts: DefaultCompileOptions(),
+		},
+		{
+			name: "shared chain literal — both fields missing {id}",
+			opts: CompileOptions{
+				LedgerPathTemplate: "/var/lib/auspex/chain.jsonl",
+				HMACKeyRefTemplate: "vault://secret/auspex/hmac",
+			},
+			wantFields: []string{
+				"compile_options.ledger_path_template",
+				"compile_options.hmac_key_ref_template",
+			},
+		},
+		{
+			name: "ledger missing, key ref correct",
+			opts: CompileOptions{
+				LedgerPathTemplate: "/var/lib/auspex/chain.jsonl",
+				HMACKeyRefTemplate: "vault://secret/auspex/{id}/hmac",
+			},
+			wantFields: []string{
+				"compile_options.ledger_path_template",
+			},
+		},
+		{
+			name:        "empty templates produce no warnings (caller will use defaults)",
+			opts:        CompileOptions{},
+			wantNothing: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := LintCompileOptions(tc.opts)
+			if tc.wantNothing && len(got) != 0 {
+				t.Fatalf("expected zero issues, got %v", got)
+			}
+			for _, f := range tc.wantFields {
+				if !lintHasField(got, f) {
+					t.Errorf("expected warning on %q, got: %v", f, got)
+				}
+			}
+			for _, i := range got {
+				if i.Severity != LintWarning {
+					t.Errorf("expected warning severity, got %s on %s", i.Severity, i.Field)
+				}
+			}
+		})
+	}
+}

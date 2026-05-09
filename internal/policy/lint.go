@@ -305,6 +305,42 @@ func lintRedLines(doc *Engagement) LintIssues {
 	return issues
 }
 
+// LintCompileOptions inspects compile options for configurations that
+// would produce a federally-questionable runtime artifact, primarily
+// the v0.1 single-shared-chain layout retired by audit.WriterRegistry.
+//
+// The check is template-shape: AuditConfig.LedgerPath and
+// AuditConfig.HMACKeyRef must each contain the literal "{id}" placeholder
+// or every engagement will resolve to the same chain file and the same
+// HMAC key. That layout means a compromise of one engagement's key
+// forges entries against every other engagement's chain on the host —
+// the property that motivated per-engagement chains in the first place.
+//
+// Returns LintWarnings (not errors) so existing single-chain deployments
+// can compile their policies during the migration window without losing
+// the policyc-check gate.
+func LintCompileOptions(opts CompileOptions) LintIssues {
+	var issues LintIssues
+
+	if opts.LedgerPathTemplate != "" && !strings.Contains(opts.LedgerPathTemplate, "{id}") {
+		issues = append(issues, LintIssue{
+			Severity: LintWarning,
+			Field:    "compile_options.ledger_path_template",
+			Message: "lacks {id} placeholder; every engagement will share the " +
+				"same audit chain file. Use {root}/{id}/chain.jsonl or equivalent.",
+		})
+	}
+	if opts.HMACKeyRefTemplate != "" && !strings.Contains(opts.HMACKeyRefTemplate, "{id}") {
+		issues = append(issues, LintIssue{
+			Severity: LintWarning,
+			Field:    "compile_options.hmac_key_ref_template",
+			Message: "lacks {id} placeholder; every engagement will share the " +
+				"same HMAC key. Use vault://.../{id}/hmac or equivalent.",
+		})
+	}
+	return issues
+}
+
 // --- helpers ---
 
 type cidrEntry struct {

@@ -261,6 +261,15 @@ attach an operator commitment receipt.`,
 			opts.HMACKeyRefTemplate = *hmacTmpl
 		}
 
+		// Compile-options lint runs even when --skip-lint is set: the
+		// template warning catches a federally-blocking misconfiguration
+		// (every engagement on one chain) that the source-doc lint can't
+		// see. Silence with --skip-lint=false has no path here on
+		// purpose.
+		for _, issue := range policy.LintCompileOptions(opts) {
+			fmt.Fprintln(cmd.OutOrStderr(), issue.Error())
+		}
+
 		compiled, err := policy.Compile(doc, opts)
 		if err != nil {
 			return err
