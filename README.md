@@ -4,21 +4,25 @@
 
 A signet-gated, scope-as-code, capability-bounded AI red team platform for federal and authorized commercial offensive security engagements. Built to be the missing piece between "AI does pentesting" demos and offensive tooling that a federal customer will actually buy and run inside their enclave.
 
-**Status:** Phase 0 foundation operational end-to-end. ~17,500 LOC Go across 10 internal packages. 67–86% test coverage per package. All race-clean.
+**Status:** Phase 0 foundation operational end-to-end. ~19,000 LOC Go across 10 internal packages. All race-clean.
 
 **Eight production binaries:**
 - `auspex-policyc` — engagement policy compiler (parse/validate/lint/canonicalize/compile/sign/verify)
 - `auspex-audit` — tamper-evident HMAC-chained audit chain (writer + verifier)
 - `auspex-engagement` — engagement state machine + cleanup tracking (SQLite-backed, audit-coupled)
-- `auspex-gate` — in-process policy gate; signed-policy loader; 6 of 11 standard checks (OOSAddress / EngagementWindow / ToolCallInspector / ClassificationGate / ROEViolation / RateLimit) plus commitment-receipt consumption for HITL/dual-control satisfaction
+- `auspex-gate` — in-process policy gate; signed-policy loader; 7 of 11 standard checks (OOSAddress / EngagementWindow / ToolCallInspector / ClassificationGate / ROEViolation / RateLimit / BurnRisk) plus commitment-receipt consumption for HITL/dual-control satisfaction
 - `auspex-commit` — operator commitment receipts (Ed25519, request-bound, expiry-enforced)
-- `auspex-control` — HTTP REST API + server-rendered web UI (engagement list/detail/transitions, gate evaluations, wrapper invocation, cleanup tracking)
+- `auspex-control` — HTTP REST API + server-rendered web UI (engagement list/detail/transitions, gate evaluations, wrapper invocation form, audit-chain timeline, cleanup tracking)
 - `auspex-run` — gated tool execution CLI (load policy → evaluate → execute → write evidence → audit)
 - `auspex-report` — federal-grade engagement report generator (Markdown + HTML, with audit chain integrity verification)
 
-**Two tool wrappers:**
+**Four tool wrappers:**
 - `synthetic_recon` (T0) — deterministic recon-shaped findings; CI-friendly; no system deps
 - `tcp_portscan` (T1) — pure-Go TCP connect-scanner across well-known service ports
+- `nmap` (T2) — nmap subprocess wrapper with XML output parsing; allowlist-checked args
+- `httpx` (T1) — Project Discovery's httpx; status / title / tech / server detection from JSONL
+
+**End-to-end demo:** [`scripts/demo.sh`](scripts/demo.sh) walks the full flow — keygen → policy compile + sign → server boot → engagement create / authorize / activate → in-scope invoke (allow) → OOS invoke (refuse) → Markdown report → audit-chain verify. Auto-detects `jq` or `python` for JSON helpers; runs in <30 seconds.
 
 **License:** TBD (see [docs/12-GTM.md](docs/12-GTM.md) — likely dual: AGPL community core + commercial federal edition).
 
