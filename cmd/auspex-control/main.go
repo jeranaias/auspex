@@ -109,7 +109,7 @@ func newServeCmd() *cobra.Command {
 	_ = cmd.MarkFlagRequired("auth-tokens")
 
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
-		auditReg, sharedChainPath, sharedChainKey, err := buildAuditRegistry(
+		auditReg, sharedChainPath, err := buildAuditRegistry(
 			*auditRoot, *auditKeyDir, *auditPath, *auditKeyPath)
 		if err != nil {
 			return fmt.Errorf("audit: %w", err)
@@ -161,8 +161,6 @@ func newServeCmd() *cobra.Command {
 			WrapperRegistry: registry,
 			EvidenceRoot:    *evidenceRoot,
 			CleanupStore:    cleanupStore,
-			AuditChainPath:  sharedChainPath,
-			AuditChainKey:   sharedChainKey,
 			Logger:          log.New(os.Stderr, "auspex-control ", log.LstdFlags),
 		})
 		if err != nil {
@@ -195,47 +193,45 @@ func newServeCmd() *cobra.Command {
 }
 
 // buildAuditRegistry resolves the audit configuration to a Registry,
-// rejecting mixed flag sets. Returns (registry, sharedChainPath,
-// sharedChainKey, error). The shared chain path/key are populated only
-// in legacy mode so the UI detail-page audit timeline can render against
-// them; per-engagement mode leaves them empty (PR 1.3 wires the UI to
-// resolve the chain via the registry).
-func buildAuditRegistry(auditRoot, auditKeyDir, auditPath, auditKeyPath string) (audit.Registry, string, []byte, error) {
+// rejecting mixed flag sets. The second return is the shared chain
+// path when running in legacy mode (purely informational, used by the
+// startup banner); per-engagement mode leaves it empty.
+func buildAuditRegistry(auditRoot, auditKeyDir, auditPath, auditKeyPath string) (audit.Registry, string, error) {
 	perEngagement := auditRoot != "" || auditKeyDir != ""
 	shared := auditPath != "" || auditKeyPath != ""
 	if perEngagement && shared {
-		return nil, "", nil, fmt.Errorf(
+		return nil, "", fmt.Errorf(
 			"--audit-root/--audit-key-dir and --audit/--audit-key are mutually exclusive")
 	}
 	if perEngagement {
 		if auditRoot == "" || auditKeyDir == "" {
-			return nil, "", nil, fmt.Errorf(
+			return nil, "", fmt.Errorf(
 				"--audit-root and --audit-key-dir must both be set")
 		}
 		reg, err := audit.NewDiskRegistry(auditRoot, auditKeyDir)
 		if err != nil {
-			return nil, "", nil, err
+			return nil, "", err
 		}
-		return reg, "", nil, nil
+		return reg, "", nil
 	}
 	if !shared {
-		return nil, "", nil, fmt.Errorf(
+		return nil, "", fmt.Errorf(
 			"audit configuration required: pass --audit-root + --audit-key-dir " +
 				"(production) or --audit + --audit-key (legacy)")
 	}
 	if auditPath == "" || auditKeyPath == "" {
-		return nil, "", nil, fmt.Errorf(
+		return nil, "", fmt.Errorf(
 			"shared mode requires both --audit and --audit-key")
 	}
 	key, err := readHexKey(auditKeyPath)
 	if err != nil {
-		return nil, "", nil, fmt.Errorf("audit key: %w", err)
+		return nil, "", fmt.Errorf("audit key: %w", err)
 	}
 	w, err := audit.NewWriter(auditPath, key)
 	if err != nil {
-		return nil, "", nil, fmt.Errorf("audit writer: %w", err)
+		return nil, "", fmt.Errorf("audit writer: %w", err)
 	}
-	return audit.NewSharedRegistry(w), auditPath, key, nil
+	return audit.NewSharedRegistry(w), auditPath, nil
 }
 
 // --- helpers ---
