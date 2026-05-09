@@ -7,14 +7,19 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/jeranaias/auspex/internal/audit"
 	"github.com/jeranaias/auspex/internal/cleanup"
+	"github.com/jeranaias/auspex/internal/commitment"
 	"github.com/jeranaias/auspex/internal/control/ui"
 	"github.com/jeranaias/auspex/internal/engagement"
+	"github.com/jeranaias/auspex/internal/gate"
 	"github.com/jeranaias/auspex/internal/report"
+	"github.com/jeranaias/auspex/internal/wrapper"
 )
 
 // SessionCookieName is the auth cookie used by the web UI.
@@ -35,6 +40,23 @@ type templateData struct {
 	GateActivity         report.GateActivitySummary
 	AvailableTransitions []string
 	CleanupPending       []cleanup.Record
+	Wrappers             []wrapper.Descriptor
+	AuditChainStatus     string
+	AuditChainEntries    uint64
+	InvokeResult         *uiInvokeResult
+}
+
+// uiInvokeResult is the post-invoke flash payload rendered on the detail page.
+type uiInvokeResult struct {
+	Decision     string
+	Reason       string
+	Check        string
+	Tool         string
+	Target       string
+	InvocationID string
+	ExitCode     int
+	FindingCount int
+	BundleHash   string
 }
 
 // Flash is a one-shot UI message (success or error) shown after an action.
@@ -185,16 +207,33 @@ func (s *Server) handleUIEngagementDetail(w http.ResponseWriter, r *http.Request
 		AvailableTransitions: availableTransitions(eng.State),
 	}
 
-	// If audit chain configured, build report and pull timeline + invocations + gate activity
-	if s.auditWriter != nil {
-		// Use the same logic as the report builder. Read directly without verifying
-		// (UI is informational; the audit verify CLI is the source of truth for
-		// integrity).
-		// To keep the UI fast, we'd ideally cache the report; v0.1 builds inline.
-		// We don't have direct access to the audit chain path here; the report
-		// package walks the chain. For UI v0.1, populate from any available
-		// state-machine snapshot only. Future: thread audit-chain path through
-		// ServerConfig so the UI can show full timeline.
+	// Audit chain: when configured on the server, pull timeline +
+	// invocations + gate activity via the report builder.
+	if s.auditChainPath != "" {
+		opts := report.BuildOptions{
+			Store:          s.store,
+			AuditChainPath: s.auditChainPath,
+			AuditChainKey:  s.auditChainKey,
+			EvidenceRoot:   s.evidenceRoot,
+		}
+		rep, err := report.Build(r.Context(), id, opts)
+		if err == nil {
+			td.Transitions = rep.StateTimeline
+			td.Invocations = rep.Invocations
+			td.GateActivity = rep.GateActivity
+			td.AuditChainEntries = rep.AuditChain.EntryCount
+			switch {
+			case rep.AuditChain.Verified:
+				td.AuditChainStatus = "verified"
+			case rep.AuditChain.VerifyDetail != "":
+				td.AuditChainStatus = "fail: " + rep.AuditChain.VerifyDetail
+			default:
+				td.AuditChainStatus = "unverified"
+			}
+		} else {
+			s.logger.Printf("warn: report.Build for UI: %v", err)
+			td.AuditChainStatus = "error: " + err.Error()
+		}
 	}
 
 	// Cleanup pending
@@ -205,7 +244,254 @@ func (s *Server) handleUIEngagementDetail(w http.ResponseWriter, r *http.Request
 		}
 	}
 
+	// Wrapper picker (only when engagement is active)
+	if eng.State == engagement.StateActive && s.wrapperRegistry != nil {
+		td.Wrappers = s.wrapperRegistry.List()
+	}
+
+	// Flash from query string (e.g., after invoke redirect)
+	if q := r.URL.Query(); q.Get("decision") != "" {
+		td.InvokeResult = &uiInvokeResult{
+			Decision:     q.Get("decision"),
+			Reason:       q.Get("reason"),
+			Check:        q.Get("check"),
+			Tool:         q.Get("tool"),
+			Target:       q.Get("target"),
+			InvocationID: q.Get("invocation_id"),
+		}
+		if v := q.Get("exit_code"); v != "" {
+			fmt.Sscanf(v, "%d", &td.InvokeResult.ExitCode)
+		}
+		if v := q.Get("finding_count"); v != "" {
+			fmt.Sscanf(v, "%d", &td.InvokeResult.FindingCount)
+		}
+		td.InvokeResult.BundleHash = q.Get("bundle_hash")
+	}
+
 	s.renderTemplate(w, "engagement_detail.html", td)
+}
+
+// handleUIInvokePost runs the gate + wrapper for a form submission.
+//
+// Mirrors handleInvoke (REST) minus JSON envelope. On gate refuse/escalate,
+// redirects back with decision in query string (no execute). On allow,
+// executes wrapper, writes evidence, registers cleanup artifacts, and
+// audits both gate decision and invocation.
+func (s *Server) handleUIInvokePost(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return
+	}
+
+	eng, err := s.store.Get(r.Context(), id)
+	if errors.Is(err, engagement.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		http.Error(w, "get: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if eng.State != engagement.StateActive {
+		http.Redirect(w, r, "/ui/engagements/"+id+
+			"?decision=refuse&reason=engagement_not_active",
+			http.StatusSeeOther)
+		return
+	}
+	if s.wrapperRegistry == nil {
+		http.Redirect(w, r, "/ui/engagements/"+id+
+			"?decision=refuse&reason=wrappers_disabled",
+			http.StatusSeeOther)
+		return
+	}
+
+	tool := r.FormValue("tool")
+	target := r.FormValue("target")
+	if tool == "" || target == "" {
+		http.Redirect(w, r, "/ui/engagements/"+id+
+			"?decision=refuse&reason=missing_tool_or_target",
+			http.StatusSeeOther)
+		return
+	}
+
+	wp, ok := s.wrapperRegistry.Get(tool)
+	if !ok {
+		http.Redirect(w, r, "/ui/engagements/"+id+
+			"?decision=refuse&reason=unknown_tool&tool="+tool,
+			http.StatusSeeOther)
+		return
+	}
+
+	// Gate must already be loaded (engagement was authorized via REST in v0.1).
+	s.gateMu.RLock()
+	g, gateLoaded := s.gates[id]
+	s.gateMu.RUnlock()
+	if !gateLoaded {
+		http.Redirect(w, r, "/ui/engagements/"+id+
+			"?decision=refuse&reason=gate_not_loaded",
+			http.StatusSeeOther)
+		return
+	}
+
+	caller := callerFromContext(r.Context())
+	at := time.Now().UTC()
+	if v := r.FormValue("at"); v != "" {
+		// Advanced field; tolerate parse errors silently and fall back to now.
+		if parsed, err := time.Parse(time.RFC3339, v); err == nil {
+			at = parsed
+		}
+	}
+	gateReq := gate.Request{
+		Target:          target,
+		Tool:            tool,
+		Caller:          caller,
+		Action:          r.FormValue("action"),
+		Category:        gate.Category(formOr(r, "category", wp.Category())),
+		RiskTier:        gate.RiskTier(formOr(r, "risk_tier", wp.RiskTier())),
+		CallerClearance: r.FormValue("clearance"),
+		ApproverKeys:    s.approverKeys,
+		Commitments:     []*commitment.Receipt{},
+		At:              at,
+	}
+
+	result := g.Evaluate(gateReq)
+
+	if s.auditWriter != nil {
+		auditOutcome := audit.OutcomeAllow
+		switch result.Decision {
+		case gate.DecisionRefuse:
+			auditOutcome = audit.OutcomeRefuse
+		case gate.DecisionEscalate:
+			auditOutcome = audit.OutcomeEscalate
+		}
+		if _, err := s.auditWriter.Append(audit.Entry{
+			EngagementID: id,
+			Kind:         audit.KindCheckResult,
+			Stage:        audit.StageAdmission,
+			Check:        result.Check,
+			Outcome:      auditOutcome,
+			Detail: map[string]any{
+				"target":   target,
+				"tool":     tool,
+				"category": string(gateReq.Category),
+				"caller":   caller,
+				"reason":   result.Reason,
+				"source":   "ui",
+			},
+		}); err != nil {
+			s.logger.Printf("warn: audit gate decision: %v", err)
+		}
+	}
+
+	if result.Decision != gate.DecisionAllow {
+		q := url.Values{}
+		q.Set("decision", string(result.Decision))
+		q.Set("reason", result.Reason)
+		q.Set("check", result.Check)
+		q.Set("tool", tool)
+		q.Set("target", target)
+		http.Redirect(w, r, "/ui/engagements/"+id+"?"+q.Encode(),
+			http.StatusSeeOther)
+		return
+	}
+
+	invocationID, err := newInvocationID()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	evidenceRoot := s.evidenceRoot
+	if evidenceRoot == "" {
+		evidenceRoot = "evidence"
+	}
+	evidenceDir := filepath.Join(evidenceRoot, id, invocationID)
+
+	inv := wrapper.Invocation{
+		EngagementID: id,
+		InvocationID: invocationID,
+		Target:       target,
+		Operator:     caller,
+		EvidenceDir:  evidenceDir,
+		Timeout:      60 * time.Second,
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), inv.Timeout)
+	defer cancel()
+
+	out, err := wp.Execute(ctx, inv)
+	if err != nil {
+		s.logger.Printf("ui invoke execute: %v", err)
+		http.Redirect(w, r, "/ui/engagements/"+id+
+			"?decision=refuse&reason=execute_failed&tool="+tool,
+			http.StatusSeeOther)
+		return
+	}
+
+	manifest, err := wrapper.WriteEvidence(evidenceDir, inv, out, tool)
+	if err != nil {
+		s.logger.Printf("ui invoke evidence: %v", err)
+	}
+
+	if s.auditWriter != nil && manifest != nil {
+		if _, err := s.auditWriter.Append(audit.Entry{
+			EngagementID: id,
+			Kind:         audit.KindToolInvocation,
+			Stage:        audit.StageRecord,
+			Outcome:      audit.OutcomeRecord,
+			Detail: map[string]any{
+				"tool":          tool,
+				"target":        target,
+				"invocation_id": invocationID,
+				"exit_code":     out.ExitCode,
+				"finding_count": len(out.Findings),
+				"bundle_hash":   manifest.BundleHash,
+				"evidence_dir":  evidenceDir,
+				"source":        "ui",
+			},
+		}); err != nil {
+			s.logger.Printf("warn: audit invocation: %v", err)
+		}
+	}
+
+	if s.cleanupStore != nil {
+		for _, pa := range out.ProducedArtifacts {
+			rec := cleanup.Record{
+				EngagementID:          id,
+				Kind:                  cleanup.ArtifactKind(pa.Kind),
+				ScopeHandle:           pa.ScopeHandle,
+				ProducedByInvocation:  invocationID,
+				CleanupMethod:         pa.CleanupMethod,
+				VerificationPredicate: pa.VerificationPredicate,
+				RequiredFor:           triggersFromStrings(pa.RequiredFor),
+			}
+			if err := s.cleanupStore.Create(r.Context(), &rec); err != nil {
+				s.logger.Printf("warn: register cleanup: %v", err)
+			}
+		}
+	}
+
+	q := url.Values{}
+	q.Set("decision", "allow")
+	q.Set("tool", tool)
+	q.Set("target", target)
+	q.Set("invocation_id", invocationID)
+	q.Set("exit_code", fmt.Sprintf("%d", out.ExitCode))
+	q.Set("finding_count", fmt.Sprintf("%d", len(out.Findings)))
+	if manifest != nil {
+		q.Set("bundle_hash", manifest.BundleHash)
+	}
+	http.Redirect(w, r, "/ui/engagements/"+id+"?"+q.Encode(),
+		http.StatusSeeOther)
+}
+
+func formOr(r *http.Request, key, fallback string) string {
+	v := r.FormValue(key)
+	if v == "" {
+		return fallback
+	}
+	return v
 }
 
 func (s *Server) handleUITransitionPost(w http.ResponseWriter, r *http.Request) {
@@ -261,4 +547,3 @@ func uiTemplatePath() string {
 
 // stub: keeps imports useful even if some go unused later
 var _ = strings.Contains
-var _ = fmt.Sprintf

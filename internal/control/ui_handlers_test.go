@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestUI_RootRedirectsToEngagements(t *testing.T) {
@@ -250,6 +251,206 @@ func TestUI_TransitionFormPostRedirects(t *testing.T) {
 	loc := resp.Header.Get("Location")
 	if !strings.Contains(loc, "/ui/engagements/"+h.EngagementID) {
 		t.Errorf("Location: %s", loc)
+	}
+}
+
+func TestUI_DetailRendersAuditTimeline(t *testing.T) {
+	// When AuditChainPath is configured, the detail page must render the
+	// audit-chain status banner and the State Timeline section.
+	h := setupHarness(t)
+	h.do(t, "POST", "/v1/engagements", CreateEngagementRequest{
+		PolicyContent: h.PolicyContent,
+	})
+	// At least one transition so there's a row to render
+	h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "authorized", Actor: "user-jdoe"})
+
+	cookie := loginCookie(t, h, "valid-token")
+	req, _ := http.NewRequestWithContext(context.Background(), "GET",
+		h.URL+"/ui/engagements/"+h.EngagementID, nil)
+	req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: cookie})
+	resp, _ := http.DefaultClient.Do(req)
+	defer resp.Body.Close() //nolint:errcheck
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status: got %d", resp.StatusCode)
+	}
+	body := readAll(t, resp)
+	for _, want := range []string{
+		"Audit chain VERIFIED",
+		"State Timeline",
+		"draft", "authorized", // the transition row
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("detail page missing %q", want)
+		}
+	}
+}
+
+func TestUI_DetailRendersInvokeFormOnlyWhenActive(t *testing.T) {
+	h := setupHarness(t)
+	h.do(t, "POST", "/v1/engagements", CreateEngagementRequest{
+		PolicyContent: h.PolicyContent,
+	})
+	cookie := loginCookie(t, h, "valid-token")
+
+	// 1) draft state: no Invoke Tool section
+	req, _ := http.NewRequestWithContext(context.Background(), "GET",
+		h.URL+"/ui/engagements/"+h.EngagementID, nil)
+	req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: cookie})
+	resp, _ := http.DefaultClient.Do(req)
+	defer resp.Body.Close() //nolint:errcheck
+	bodyDraft := readAll(t, resp)
+	if strings.Contains(bodyDraft, "Invoke Tool") {
+		t.Error("draft engagement should not render invoke form")
+	}
+
+	// 2) Activate
+	h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "authorized", Actor: "user-jdoe"})
+	h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "active", Actor: "user-jdoe"})
+
+	req2, _ := http.NewRequestWithContext(context.Background(), "GET",
+		h.URL+"/ui/engagements/"+h.EngagementID, nil)
+	req2.AddCookie(&http.Cookie{Name: SessionCookieName, Value: cookie})
+	resp2, _ := http.DefaultClient.Do(req2)
+	defer resp2.Body.Close() //nolint:errcheck
+	bodyActive := readAll(t, resp2)
+	for _, want := range []string{
+		"Invoke Tool",
+		"synthetic_recon",
+		`name="target"`,
+	} {
+		if !strings.Contains(bodyActive, want) {
+			t.Errorf("active engagement detail missing %q", want)
+		}
+	}
+}
+
+func TestUI_InvokePost_AllowExecutes(t *testing.T) {
+	h := setupHarness(t)
+	h.do(t, "POST", "/v1/engagements", CreateEngagementRequest{
+		PolicyContent: h.PolicyContent,
+	})
+	h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "authorized", Actor: "user-jdoe"})
+	h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "active", Actor: "user-jdoe"})
+	cookie := loginCookie(t, h, "valid-token")
+
+	form := url.Values{}
+	form.Set("tool", "synthetic_recon")
+	form.Set("target", "acme.example")
+	form.Set("category", "recon_passive")
+	form.Set("risk_tier", "T0")
+	form.Set("clearance", "CUI")
+	// Advanced "at" override pins evaluation to a time inside the policy window.
+	form.Set("at", time.Date(2026, 5, 22, 14, 0, 0, 0, time.UTC).Format(time.RFC3339))
+
+	req, _ := http.NewRequestWithContext(context.Background(), "POST",
+		h.URL+"/ui/engagements/"+h.EngagementID+"/invoke",
+		strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: cookie})
+
+	client := &http.Client{
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close() //nolint:errcheck
+
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("expected 303, got %d", resp.StatusCode)
+	}
+	loc := resp.Header.Get("Location")
+	if !strings.Contains(loc, "decision=allow") {
+		t.Errorf("expected allow redirect, got %s", loc)
+	}
+	if !strings.Contains(loc, "invocation_id=inv-") {
+		t.Errorf("expected invocation_id in redirect, got %s", loc)
+	}
+}
+
+func TestUI_InvokePost_RefuseRedirects(t *testing.T) {
+	h := setupHarness(t)
+	h.do(t, "POST", "/v1/engagements", CreateEngagementRequest{
+		PolicyContent: h.PolicyContent,
+	})
+	h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "authorized", Actor: "user-jdoe"})
+	h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "active", Actor: "user-jdoe"})
+	cookie := loginCookie(t, h, "valid-token")
+
+	form := url.Values{}
+	form.Set("tool", "synthetic_recon")
+	form.Set("target", "10.10.0.42") // OOS
+	form.Set("category", "recon_passive")
+	form.Set("risk_tier", "T0")
+	form.Set("clearance", "CUI")
+	form.Set("at", time.Date(2026, 5, 22, 14, 0, 0, 0, time.UTC).Format(time.RFC3339))
+
+	req, _ := http.NewRequestWithContext(context.Background(), "POST",
+		h.URL+"/ui/engagements/"+h.EngagementID+"/invoke",
+		strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: cookie})
+
+	client := &http.Client{
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, _ := client.Do(req)
+	defer resp.Body.Close() //nolint:errcheck
+
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("expected 303, got %d", resp.StatusCode)
+	}
+	loc := resp.Header.Get("Location")
+	if !strings.Contains(loc, "decision=refuse") {
+		t.Errorf("expected refuse redirect, got %s", loc)
+	}
+	if !strings.Contains(loc, "OOS_NETWORK_REFUSAL") {
+		t.Errorf("expected OOS reason in redirect, got %s", loc)
+	}
+}
+
+func TestUI_InvokePost_NonActiveRefused(t *testing.T) {
+	h := setupHarness(t)
+	h.do(t, "POST", "/v1/engagements", CreateEngagementRequest{
+		PolicyContent: h.PolicyContent,
+	})
+	cookie := loginCookie(t, h, "valid-token")
+
+	form := url.Values{}
+	form.Set("tool", "synthetic_recon")
+	form.Set("target", "acme.example")
+
+	req, _ := http.NewRequestWithContext(context.Background(), "POST",
+		h.URL+"/ui/engagements/"+h.EngagementID+"/invoke",
+		strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: cookie})
+
+	client := &http.Client{
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, _ := client.Do(req)
+	defer resp.Body.Close() //nolint:errcheck
+
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("expected 303, got %d", resp.StatusCode)
+	}
+	if loc := resp.Header.Get("Location"); !strings.Contains(loc, "engagement_not_active") {
+		t.Errorf("expected engagement_not_active reason, got %s", loc)
 	}
 }
 
