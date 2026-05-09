@@ -125,6 +125,7 @@ func newServeCmd() *cobra.Command {
 		registry := wrapper.NewRegistry()
 		_ = registry.Register(wrapper.SyntheticReconWrapper{})
 		_ = registry.Register(wrapper.PortScanWrapper{})
+		_ = registry.Register(wrapper.NmapWrapper{})
 
 		srv, err := control.New(control.ServerConfig{
 			EngagementStore: store,
