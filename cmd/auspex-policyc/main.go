@@ -50,6 +50,8 @@ The schema is documented in docs/02-SCOPE-AS-CODE.md.`,
 		newKeygenCmd(),
 		newSignCmd(),
 		newVerifyCmd(),
+		newAmendCmd(),
+		newVerifyAmendmentCmd(),
 	)
 	return root
 }

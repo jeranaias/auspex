@@ -10,13 +10,14 @@ import "time"
 // See docs/02-SCOPE-AS-CODE.md "The compiled artifact" section for the
 // canonical schema.
 type SignetPolicy struct {
-	SchemaVersion int           `yaml:"schema_version"`
-	EngagementID  string        `yaml:"engagement_id"`
-	Signature     string        `yaml:"signature,omitempty"` // ed25519 over canonical form (signing fields excluded)
-	SignedBy      string        `yaml:"signed_by,omitempty"`
-	SignedAt      time.Time     `yaml:"signed_at,omitempty"`
-	Pipeline      []SignetCheck `yaml:"pipeline"`
-	Audit         AuditConfig   `yaml:"audit"`
+	SchemaVersion     int                `yaml:"schema_version"`
+	EngagementID      string             `yaml:"engagement_id"`
+	Signature         string             `yaml:"signature,omitempty"` // ed25519 over canonical form (signing fields excluded)
+	SignedBy          string             `yaml:"signed_by,omitempty"`
+	SignedAt          time.Time          `yaml:"signed_at,omitempty"`
+	Pipeline          []SignetCheck      `yaml:"pipeline"`
+	Audit             AuditConfig        `yaml:"audit"`
+	AmendmentReceipts []AmendmentReceipt `yaml:"amendment_receipts,omitempty"`
 }
 
 // SignetCheck is one entry in the policy pipeline.
