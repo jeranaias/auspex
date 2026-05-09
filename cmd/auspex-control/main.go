@@ -3,13 +3,29 @@
 // Listens on a configurable address and serves the v1 REST API
 // described in internal/control/types.go.
 //
+// Audit chain configuration supports two modes:
+//
+//	per-engagement (production):
+//	    --audit-root /var/lib/auspex/chains \
+//	    --audit-key-dir /etc/auspex/keys
+//
+//	shared (legacy / migration):
+//	    --audit chain.jsonl \
+//	    --audit-key audit.hex
+//
+// Per-engagement is the federally-defensible shape: each engagement's
+// chain has a separate HMAC key so that compromise of one engagement
+// cannot forge entries against another. Shared mode is preserved for
+// migration tooling and pre-existing deployments; new deployments
+// should choose per-engagement.
+//
 // Usage:
 //
 //	auspex-control serve \
 //	    --listen :8080 \
 //	    --store engagements.db \
-//	    --audit chain.jsonl \
-//	    --audit-key audit.hex \
+//	    --audit-root /var/lib/auspex/chains \
+//	    --audit-key-dir /etc/auspex/keys \
 //	    --operator-pubkey op.pub.pem \
 //	    --approver-keys approvers/ \
 //	    --auth-tokens tokens.txt
@@ -63,8 +79,21 @@ func newServeCmd() *cobra.Command {
 	}
 	listen := cmd.Flags().String("listen", ":8080", "Listen address (host:port)")
 	storePath := cmd.Flags().String("store", "engagements.db", "SQLite engagement store path")
-	auditPath := cmd.Flags().String("audit", "chain.jsonl", "Audit chain path")
-	auditKeyPath := cmd.Flags().String("audit-key", "", "Audit chain HMAC key (hex file)")
+
+	// Audit configuration: production per-engagement mode (--audit-root /
+	// --audit-key-dir) or legacy shared mode (--audit / --audit-key).
+	auditRoot := cmd.Flags().String("audit-root", "",
+		"Per-engagement audit chain root (e.g. /var/lib/auspex/chains). "+
+			"Each engagement gets <root>/<id>/chain.jsonl.")
+	auditKeyDir := cmd.Flags().String("audit-key-dir", "",
+		"Per-engagement audit HMAC key directory (e.g. /etc/auspex/keys). "+
+			"Each engagement gets <dir>/<id>.hex generated on first use.")
+	auditPath := cmd.Flags().String("audit", "",
+		"Legacy: shared audit chain JSONL path. Use --audit-root in new "+
+			"deployments. Mutually exclusive with --audit-root.")
+	auditKeyPath := cmd.Flags().String("audit-key", "",
+		"Legacy: shared audit HMAC key (hex file). Pairs with --audit.")
+
 	operatorPubPath := cmd.Flags().String("operator-pubkey", "",
 		"Operator public key (PKIX PEM) for verifying engagement.signet.yaml signatures")
 	approverDir := cmd.Flags().String("approver-keys", "",
@@ -76,15 +105,16 @@ func newServeCmd() *cobra.Command {
 	evidenceRoot := cmd.Flags().String("evidence-root", "evidence",
 		"Parent directory for per-engagement evidence bundles")
 
-	_ = cmd.MarkFlagRequired("audit-key")
 	_ = cmd.MarkFlagRequired("operator-pubkey")
 	_ = cmd.MarkFlagRequired("auth-tokens")
 
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
-		auditKey, err := readHexKey(*auditKeyPath)
+		auditReg, sharedChainPath, sharedChainKey, err := buildAuditRegistry(
+			*auditRoot, *auditKeyDir, *auditPath, *auditKeyPath)
 		if err != nil {
-			return fmt.Errorf("audit key: %w", err)
+			return fmt.Errorf("audit: %w", err)
 		}
+		defer auditReg.Close()
 
 		operatorPub, err := policy.LoadPublicKey(*operatorPubPath)
 		if err != nil {
@@ -101,13 +131,7 @@ func newServeCmd() *cobra.Command {
 			return fmt.Errorf("auth tokens: %w", err)
 		}
 
-		auditWriter, err := audit.NewWriter(*auditPath, auditKey)
-		if err != nil {
-			return fmt.Errorf("audit writer: %w", err)
-		}
-		defer auditWriter.Close()
-
-		store, err := engagement.OpenSQLite(*storePath, auditWriter)
+		store, err := engagement.OpenSQLite(*storePath, auditReg)
 		if err != nil {
 			return fmt.Errorf("engagement store: %w", err)
 		}
@@ -130,15 +154,15 @@ func newServeCmd() *cobra.Command {
 
 		srv, err := control.New(control.ServerConfig{
 			EngagementStore: store,
-			AuditWriter:     auditWriter,
+			AuditRegistry:   auditReg,
 			OperatorPub:     operatorPub,
 			ApproverKeys:    approverKeys,
 			AuthTokens:      authTokens,
 			WrapperRegistry: registry,
 			EvidenceRoot:    *evidenceRoot,
 			CleanupStore:    cleanupStore,
-			AuditChainPath:  *auditPath,
-			AuditChainKey:   auditKey,
+			AuditChainPath:  sharedChainPath,
+			AuditChainKey:   sharedChainKey,
 			Logger:          log.New(os.Stderr, "auspex-control ", log.LstdFlags),
 		})
 		if err != nil {
@@ -151,10 +175,16 @@ func newServeCmd() *cobra.Command {
 			ReadHeaderTimeout: 10 * time.Second,
 		}
 
+		auditMode := "per-engagement"
+		auditDesc := fmt.Sprintf("%s + %s", *auditRoot, *auditKeyDir)
+		if sharedChainPath != "" {
+			auditMode = "shared (legacy)"
+			auditDesc = sharedChainPath
+		}
 		fmt.Fprintf(cmd.OutOrStdout(),
-			"auspex-control %s listening on %s\n  store: %s\n  audit: %s\n  operator pubkey: %s\n  approvers: %d\n  auth tokens: %d\n",
-			Version, *listen, *storePath, *auditPath, *operatorPubPath,
-			len(approverKeys), len(authTokens))
+			"auspex-control %s listening on %s\n  store: %s\n  audit (%s): %s\n  operator pubkey: %s\n  approvers: %d\n  auth tokens: %d\n",
+			Version, *listen, *storePath, auditMode, auditDesc,
+			*operatorPubPath, len(approverKeys), len(authTokens))
 
 		if *tlsCert != "" && *tlsKey != "" {
 			return s.ListenAndServeTLS(*tlsCert, *tlsKey)
@@ -162,6 +192,50 @@ func newServeCmd() *cobra.Command {
 		return s.ListenAndServe()
 	}
 	return cmd
+}
+
+// buildAuditRegistry resolves the audit configuration to a Registry,
+// rejecting mixed flag sets. Returns (registry, sharedChainPath,
+// sharedChainKey, error). The shared chain path/key are populated only
+// in legacy mode so the UI detail-page audit timeline can render against
+// them; per-engagement mode leaves them empty (PR 1.3 wires the UI to
+// resolve the chain via the registry).
+func buildAuditRegistry(auditRoot, auditKeyDir, auditPath, auditKeyPath string) (audit.Registry, string, []byte, error) {
+	perEngagement := auditRoot != "" || auditKeyDir != ""
+	shared := auditPath != "" || auditKeyPath != ""
+	if perEngagement && shared {
+		return nil, "", nil, fmt.Errorf(
+			"--audit-root/--audit-key-dir and --audit/--audit-key are mutually exclusive")
+	}
+	if perEngagement {
+		if auditRoot == "" || auditKeyDir == "" {
+			return nil, "", nil, fmt.Errorf(
+				"--audit-root and --audit-key-dir must both be set")
+		}
+		reg, err := audit.NewDiskRegistry(auditRoot, auditKeyDir)
+		if err != nil {
+			return nil, "", nil, err
+		}
+		return reg, "", nil, nil
+	}
+	if !shared {
+		return nil, "", nil, fmt.Errorf(
+			"audit configuration required: pass --audit-root + --audit-key-dir " +
+				"(production) or --audit + --audit-key (legacy)")
+	}
+	if auditPath == "" || auditKeyPath == "" {
+		return nil, "", nil, fmt.Errorf(
+			"shared mode requires both --audit and --audit-key")
+	}
+	key, err := readHexKey(auditKeyPath)
+	if err != nil {
+		return nil, "", nil, fmt.Errorf("audit key: %w", err)
+	}
+	w, err := audit.NewWriter(auditPath, key)
+	if err != nil {
+		return nil, "", nil, fmt.Errorf("audit writer: %w", err)
+	}
+	return audit.NewSharedRegistry(w), auditPath, key, nil
 }
 
 // --- helpers ---

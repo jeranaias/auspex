@@ -23,13 +23,13 @@ const Version = "v0.1.0-dev"
 
 // Server is the auspex HTTP control plane.
 //
-// Holds shared state (engagement store, audit writer, operator/approver
+// Holds shared state (engagement store, audit registry, operator/approver
 // pubkeys, auth tokens) and lazily caches gates per engagement.
 type Server struct {
 	cfg ServerConfig
 
-	store       *engagement.SQLiteStore
-	auditWriter *audit.Writer
+	store         *engagement.SQLiteStore
+	auditRegistry audit.Registry
 
 	// gates caches one Gate per engagement (lazy-loaded on first evaluate).
 	gateMu sync.RWMutex
@@ -70,9 +70,11 @@ type ServerConfig struct {
 	// EngagementStore is the SQLiteStore for engagement persistence.
 	EngagementStore *engagement.SQLiteStore
 
-	// AuditWriter is the audit chain writer (engagement-bound; v0.1 uses
-	// a single chain across engagements for simplicity, v0.2 per-engagement).
-	AuditWriter *audit.Writer
+	// AuditRegistry resolves the per-engagement audit Writer. Required.
+	// Production deployments use audit.NewDiskRegistry to get
+	// per-engagement chains; legacy single-chain deployments may pass
+	// audit.NewSharedRegistry around an existing Writer.
+	AuditRegistry audit.Registry
 
 	// OperatorPub verifies signed engagement.signet.yaml policies.
 	OperatorPub ed25519.PublicKey
@@ -115,8 +117,8 @@ func New(cfg ServerConfig) (*Server, error) {
 	if cfg.EngagementStore == nil {
 		return nil, errors.New("ServerConfig: EngagementStore required")
 	}
-	if cfg.AuditWriter == nil {
-		return nil, errors.New("ServerConfig: AuditWriter required")
+	if cfg.AuditRegistry == nil {
+		return nil, errors.New("ServerConfig: AuditRegistry required")
 	}
 	if len(cfg.OperatorPub) != ed25519.PublicKeySize {
 		return nil, errors.New("ServerConfig: OperatorPub required (PKIX-encoded ed25519)")
@@ -127,7 +129,7 @@ func New(cfg ServerConfig) (*Server, error) {
 	return &Server{
 		cfg:             cfg,
 		store:           cfg.EngagementStore,
-		auditWriter:     cfg.AuditWriter,
+		auditRegistry:   cfg.AuditRegistry,
 		gates:           map[string]*gate.Gate{},
 		approverKeys:    cfg.ApproverKeys,
 		operatorPub:     cfg.OperatorPub,
@@ -210,6 +212,25 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 func callerFromContext(ctx context.Context) string {
 	v, _ := ctx.Value(authContextKey{}).(string)
 	return v
+}
+
+// appendAudit resolves the per-engagement Writer from the registry and
+// appends entry. If the registry is nil (no audit configured), the call
+// is a no-op. Returns the registry's error so the caller can decide
+// whether to log or fail the request.
+func (s *Server) appendAudit(engagementID string, entry audit.Entry) error {
+	if s.auditRegistry == nil {
+		return nil
+	}
+	w, err := s.auditRegistry.For(engagementID)
+	if err != nil {
+		return err
+	}
+	if entry.EngagementID == "" {
+		entry.EngagementID = engagementID
+	}
+	_, err = w.Append(entry)
+	return err
 }
 
 // loggingMiddleware logs each request with method, path, status, duration.

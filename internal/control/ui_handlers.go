@@ -359,31 +359,28 @@ func (s *Server) handleUIInvokePost(w http.ResponseWriter, r *http.Request) {
 
 	result := g.Evaluate(gateReq)
 
-	if s.auditWriter != nil {
-		auditOutcome := audit.OutcomeAllow
-		switch result.Decision {
-		case gate.DecisionRefuse:
-			auditOutcome = audit.OutcomeRefuse
-		case gate.DecisionEscalate:
-			auditOutcome = audit.OutcomeEscalate
-		}
-		if _, err := s.auditWriter.Append(audit.Entry{
-			EngagementID: id,
-			Kind:         audit.KindCheckResult,
-			Stage:        audit.StageAdmission,
-			Check:        result.Check,
-			Outcome:      auditOutcome,
-			Detail: map[string]any{
-				"target":   target,
-				"tool":     tool,
-				"category": string(gateReq.Category),
-				"caller":   caller,
-				"reason":   result.Reason,
-				"source":   "ui",
-			},
-		}); err != nil {
-			s.logger.Printf("warn: audit gate decision: %v", err)
-		}
+	auditOutcome := audit.OutcomeAllow
+	switch result.Decision {
+	case gate.DecisionRefuse:
+		auditOutcome = audit.OutcomeRefuse
+	case gate.DecisionEscalate:
+		auditOutcome = audit.OutcomeEscalate
+	}
+	if err := s.appendAudit(id, audit.Entry{
+		Kind:    audit.KindCheckResult,
+		Stage:   audit.StageAdmission,
+		Check:   result.Check,
+		Outcome: auditOutcome,
+		Detail: map[string]any{
+			"target":   target,
+			"tool":     tool,
+			"category": string(gateReq.Category),
+			"caller":   caller,
+			"reason":   result.Reason,
+			"source":   "ui",
+		},
+	}); err != nil {
+		s.logger.Printf("warn: audit gate decision: %v", err)
 	}
 
 	if result.Decision != gate.DecisionAllow {
@@ -435,12 +432,11 @@ func (s *Server) handleUIInvokePost(w http.ResponseWriter, r *http.Request) {
 		s.logger.Printf("ui invoke evidence: %v", err)
 	}
 
-	if s.auditWriter != nil && manifest != nil {
-		if _, err := s.auditWriter.Append(audit.Entry{
-			EngagementID: id,
-			Kind:         audit.KindToolInvocation,
-			Stage:        audit.StageRecord,
-			Outcome:      audit.OutcomeRecord,
+	if manifest != nil {
+		if err := s.appendAudit(id, audit.Entry{
+			Kind:    audit.KindToolInvocation,
+			Stage:   audit.StageRecord,
+			Outcome: audit.OutcomeRecord,
 			Detail: map[string]any{
 				"tool":          tool,
 				"target":        target,

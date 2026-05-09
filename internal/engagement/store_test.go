@@ -33,7 +33,7 @@ func tempStoreWithAudit(t *testing.T) (*SQLiteStore, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, err := OpenSQLite(filepath.Join(dir, "store.db"), w)
+	store, err := OpenSQLite(filepath.Join(dir, "store.db"), audit.NewSharedRegistry(w))
 	if err != nil {
 		t.Fatal(err)
 	}

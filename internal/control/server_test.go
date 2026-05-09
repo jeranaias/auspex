@@ -69,9 +69,10 @@ func setupHarness(t *testing.T) *testHarness {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { auditWriter.Close() })
+	auditReg := audit.NewSharedRegistry(auditWriter)
 
 	// Engagement store
-	store, err := engagement.OpenSQLite(filepath.Join(dir, "store.db"), auditWriter)
+	store, err := engagement.OpenSQLite(filepath.Join(dir, "store.db"), auditReg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +105,7 @@ func setupHarness(t *testing.T) *testHarness {
 
 	srv, err := New(ServerConfig{
 		EngagementStore: store,
-		AuditWriter:     auditWriter,
+		AuditRegistry:   auditReg,
 		OperatorPub:     operatorPub,
 		ApproverKeys: map[string]ed25519.PublicKey{
 			"user-jdoe": approverPub,
@@ -576,12 +577,13 @@ func TestRecoveryMiddleware(t *testing.T) {
 	auditKey := make([]byte, 32)
 	auditWriter, _ := audit.NewWriter(filepath.Join(dir, "chain.jsonl"), auditKey)
 	defer auditWriter.Close()
-	store, _ := engagement.OpenSQLite(filepath.Join(dir, "store.db"), auditWriter)
+	auditReg := audit.NewSharedRegistry(auditWriter)
+	store, _ := engagement.OpenSQLite(filepath.Join(dir, "store.db"), auditReg)
 	defer store.Close() //nolint:errcheck
 	pub, _ := fixedKeypair(99)
 	srv, _ := New(ServerConfig{
 		EngagementStore: store,
-		AuditWriter:     auditWriter,
+		AuditRegistry:   auditReg,
 		OperatorPub:     pub,
 		AuthTokens:      map[string]string{"t": "u"},
 		Logger:          log.New(io.Discard, "", 0),
