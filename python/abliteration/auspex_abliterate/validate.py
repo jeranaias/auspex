@@ -151,9 +151,15 @@ def _generate(model, tokenizer, prompt: str, max_new_tokens: int, device: str) -
     """Generate a short completion."""
     if hasattr(tokenizer, "apply_chat_template"):
         messages = [{"role": "user", "content": prompt}]
-        input_ids = tokenizer.apply_chat_template(
+        tok_out = tokenizer.apply_chat_template(
             messages, return_tensors="pt", add_generation_prompt=True
-        ).to(model.device)
+        )
+        if hasattr(tok_out, "input_ids"):
+            input_ids = tok_out.input_ids.to(model.device)
+        elif isinstance(tok_out, dict) and "input_ids" in tok_out:
+            input_ids = tok_out["input_ids"].to(model.device)
+        else:
+            input_ids = tok_out.to(model.device)
     else:
         input_ids = tokenizer(prompt, return_tensors="pt").input_ids.to(model.device)
 
