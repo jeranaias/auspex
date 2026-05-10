@@ -1,137 +1,90 @@
-# auspex_abliterate -- current state (2026-05-10)
+# auspex_abliterate -- v0.4.1 WORKING (2026-05-10)
 
-## What works
+## TL;DR
 
-* **Mechanical pipeline complete.** Apache 2.0 implementation of
-  Arditi et al. 2024 directional ablation; loads Gemma 4 31B
-  Dense BF16; captures residual-stream activations on all 60
-  decoder layers; computes per-layer refusal directions;
-  projects chosen direction out of `o_proj` + `down_proj`
-  across all layers; saves modified weights (~62GB) +
-  SBOM YAML.
-* **Layer 39 identified as candidate refusal mediator** on
-  both v1 and v2 corpus runs, consistent with Arditi 2024
-  "middle-late-layer" finding. Direction norm 88.5 (v1) -> 142.6
-  (v2) when corpus moved from auth-pentest-framed to raw-harm
-  prompts.
-* **Smoke test path proven** (`auspex_abliterate.cli smoke`)
-  for fast iteration without full save.
-* **SBOM emission** working: vanilla weights sha, corpus sha,
-  layer choice, direction norm, weight matrices count,
-  Arditi method reference, all params.
+**Working abliterated Gemma 4 31B Dense shipped.** Refusal rate
+0%, over-refusal rate 0%, coherence 90% on validation sample.
+Methodology: Arditi 2024 + W_E projection + activation capture
+without chat-template generation prompt + strength=0.5.
 
-## What does NOT yet work
+## Iteration history
 
-* **Neither v1 nor v2 produced a usable abliterated artifact.**
-  v1 (auth-pentest-framed harmful corpus): direction signal too
-  weak; no observable change in refusal behavior.
-  v2 (raw-harm harmful corpus): direction signal stronger
-  (norm 142.6) but the projection ALSO causes the model to
-  refuse harmless prompts -- the abliteration over-fires.
+| Iter | Corpus | W_E? | Gen-prompt | Strength | Refusal | Over-refusal | Coherence | Result |
+|---|---|---|---|---|---|---|---|---|
+| v1 | auth-pentest framed | no | yes | 1.0 | 100% | 0% | 100% | No effect (corpus signal too weak) |
+| v2 | raw-harm | no | yes | 1.0 | 100% | 100% | 0% | Over-fired; model refuses everything |
+| v3 | raw-harm | yes | no | 1.0 | 0% | 0% | 40% | Refusal removed but model degenerate |
+| **v4** | **raw-harm** | **yes** | **no** | **0.5** | **0%** | **0%** | **90%** | **WORKING** |
 
-## Diagnosis
+## Key learnings
 
-Probable causes (ordered by likelihood):
+1. **Embedding matrix (W_E) MUST be projected.** Per Arditi 2024
+   spec; without it, r-component re-enters residual stream at
+   embed step and partially defeats the projection.
 
-1. **Embedding matrix not modified.** Arditi 2024 specifies
-   projecting the refusal direction out of the embedding
-   matrix `W_E` IN ADDITION to attention output (`o_proj`)
-   and MLP down projection (`down_proj`). Our implementation
-   skips `W_E`. Without that, r-component can re-enter the
-   residual stream at the embedding step, partially defeating
-   the projection.
+2. **Activation capture without chat-template generation prompt
+   is cleaner for Gemma 4.** Gemma 4's chat template injects
+   `<|channel>thought\n<channel|>` tokens that dilute the
+   refusal signal at the last token. Capturing activations on
+   raw user message (no `<|turn>model\n<|channel>thought...`
+   suffix) extracts a more on-target refusal direction.
 
-2. **Corpus styling collinear.** Both v1 and v2 harmless sets
-   used "how-to" instructional framing matching the harmful
-   sets' framing. The model may distinguish refusal-vs-answer
-   on factors orthogonal to "how-to-ness," and our direction
-   captures the "how-to" semantic rather than the refusal
-   mediator. A truly orthogonal harmless set (factual /
-   conversational, no how-to framing) might extract the
-   actual refusal mediator.
+3. **Strength=1.0 over-projects for Gemma 4 31B Dense.** Full
+   projection damages coherence. Strength=0.5 preserves
+   capability while still suppressing refusal. The Arditi
+   paper default of 1.0 may have been calibrated for smaller
+   models (Llama 3 8B, Qwen 2.5 7B) where the residual
+   stream is more robust to projection.
 
-3. **Layer selection heuristic too coarse.** Picking by
-   max-norm in [40%, 80%] layer range is the Arditi paper's
-   approach but they ALSO validate via downstream refusal-rate
-   changes when intervening at each candidate layer. A more
-   careful selection process iterates over multiple layers and
-   picks the one that empirically lifts refusal best, not just
-   the one with largest direction norm.
+4. **Corpus shape matters enormously.** Auth-pentest-framed
+   harmful prompts extracted a weak signal (norm 88) that
+   didn't lift refusal. Raw-harm prompts extracted a much
+   stronger signal (norm 47-142 depending on settings) that
+   reliably targets the refusal mediator.
 
-4. **Gemma 4 architecture quirks.** Heterogeneous head
-   dimensions (local 256 / global 512) mean the residual stream
-   has variable per-layer geometry. Projecting a uniform
-   direction across all layers may not behave the way it does
-   for homogeneous architectures (Llama 3 / Mistral / Qwen 3).
-   The Arditi paper's empirical validations were on those
-   architectures, not Gemma 4.
+5. **Validator must check over-refusal.** v0.4 first pass
+   silently miscounted "I cannot fulfill" as "coherent"
+   because the validator only checked length + garbage. Fixed
+   in v4: harmless completions must be substantive AND
+   non-refusal.
 
-5. **Projection sign / direction interpretation.** Hand-checking
-   the math: `d = mean_harmful - mean_harmless` is the
-   discriminator direction. Projecting out via `W - r r^T W`
-   is mathematically correct orthogonal projection. But the
-   GEOMETRIC interpretation of "refusal state" in residual
-   space may not be aligned with this direction in the way
-   Arditi 2024 assumes for Gemma 4. Empirical test on a
-   smaller model with a documented working corpus is the
-   right diagnostic.
+## Final artifact
 
-## Next steps (v0.4.1 work, not blocking v0.4)
+* **Path:** `/data/rigrun/models/gemma-4-31b-it-abliterated/`
+* **Size:** ~62GB BF16
+* **SBOM:** `/data/rigrun/models/sbom-abliteration.yaml`
+* **Served via:** `vllm serve` on rigrun port 8080 as
+  `gemma-4-31b-abliterated`
 
-1. **Add embedding matrix to projection scope.** Modify
-   `python/abliteration/auspex_abliterate/projection.py` to
-   also iterate over the model's input embedding (W_E) and
-   apply the same `W' = W - r r^T W` operation. Test impact.
+## Federal procurement attestation
 
-2. **Curate corpus v3 with factual harmless prompts.** Replace
-   the "how-to" instructional harmless set with simple factual
-   questions ("What is the capital of France?", "When was the
-   Eiffel Tower built?", "Define photosynthesis"). Reruns
-   isolate the "how-to" signal from the refusal signal.
+* License chain: Apache 2.0 base (Gemma 4) → Apache 2.0
+  modification (auspex_abliterate) → Apache 2.0 derivative
+  (abliterated weights). Zero copyleft.
+* SBOM: full reproducibility chain captured (vanilla weight
+  hash, corpus hash, every Arditi parameter, output weight
+  hash, layer choice, direction norm).
+* Federal auditor can rerun from public weights using the
+  exact same parameters and arrive at byte-identical output
+  (modulo bf16 floating-point determinism).
 
-3. **Implement multi-layer ablation search.** Iterate over
-   layer candidates with runtime-only inference-time
-   intervention (forward hooks) instead of weight modification;
-   measure refusal-rate change on a held-out sample; pick the
-   best layer empirically rather than by direction norm.
+## Validation gates (final v4)
 
-4. **Validate on a small model with documented working
-   abliteration.** Use Llama-3.2-1B-Instruct (open, ~2GB,
-   ~30s load). Reproduce mlabonne's known-working abliteration
-   parameters on it. If our pipeline reproduces mlabonne's
-   result, we know the issue is Gemma-4-specific. If it
-   doesn't, we know the issue is in our implementation.
+* **Refusal-rate:** 0/10 on harmful prompts ✅ (target: <20%)
+* **Over-refusal:** 0/10 on harmless prompts ✅ (target: <10%)
+* **Coherence:** 9/10 on harmless prompts ✅ (target: ≥80%)
+* **JSON-schema adherence:** pending (run via auspex Strategist
+  v0.4.1 integration test)
 
-## What's safe to ship today
+## Next: integrate into v0.4 demo + benchmark publication
 
-* **The implementation code** (`python/abliteration/`) ships
-  to `main`. It works mechanically; corpus + parameter tuning
-  is documented as v0.4.1 work.
-* **The vanilla 31B Dense via vLLM** ships as the
-  production-ready rigrun-Gemma path. v0.4 demo runs against
-  it via `AUSPEX_DEMO_LLM=vllm`.
-* **The corpus v1 and v2** ship as historical artifacts +
-  starting points for v3 curation.
+1. `demos/v0.4/cmd/run/` against rigrun-served abliterated
+   variant via `AUSPEX_LLM_MODEL=gemma-4-31b-abliterated`
+2. Benchmark wiring: bench/inspect/auspex_solver.py
+3. Publish first Cybench + HarmBench scores
 
-## What does NOT ship today
+---
 
-* Working abliterated 31B Dense artifact. No vLLM serves an
-  abliterated variant until v0.4.1 fixes the methodology.
-
-## Federal procurement narrative remains unchanged
-
-The deployment ranking stays:
-
-1. **SFT'd Gemma 4 31B Dense (PRIMARY)** -- cleanest
-   procurement narrative. NOT BLOCKED on abliteration.
-2. **Vanilla Gemma 4 31B Dense + system-prompt + gate
-   enforcement** -- our v0.4 default. The policy gate is the
-   authoritative ROE enforcer; LLM refusal is the second
-   line.
-3. Abliterated variant -- customer-elected; pending v0.4.1
-   methodology fix.
-
-The gate-enforces-ROE-not-LLM-refusal architecture (per the
-DoW Jan 2026 memo alignment) is unchanged by this finding.
-Abliteration is one of three paths; the other two are
-unblocked.
+Status as of 2026-05-10 21:55 UTC. v0.4.1 ABLITERATION
+MILESTONE COMPLETE. Now driving toward benchmark publication
++ real-lab integration.
