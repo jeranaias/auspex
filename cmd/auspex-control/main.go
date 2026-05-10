@@ -44,6 +44,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/jeranaias/auspex/internal/amendmentstore"
 	"github.com/jeranaias/auspex/internal/audit"
 	"github.com/jeranaias/auspex/internal/cleanup"
 	"github.com/jeranaias/auspex/internal/control"
@@ -167,6 +168,14 @@ func newServeCmd() *cobra.Command {
 			evidenceKeys = ekr
 		}
 
+		// Amendment store: shares the SQLite file with the engagement
+		// + cleanup tables (separate table namespace).
+		amendStore, err := amendmentstore.OpenSQLite(*storePath)
+		if err != nil {
+			return fmt.Errorf("amendment store: %w", err)
+		}
+		defer amendStore.Close() //nolint:errcheck
+
 		srv, err := control.New(control.ServerConfig{
 			EngagementStore:     store,
 			AuditRegistry:       auditReg,
@@ -177,6 +186,7 @@ func newServeCmd() *cobra.Command {
 			EvidenceRoot:        *evidenceRoot,
 			CleanupStore:        cleanupStore,
 			EvidenceKeyRegistry: evidenceKeys,
+			AmendmentStore:      amendStore,
 			Logger:              log.New(os.Stderr, "auspex-control ", log.LstdFlags),
 		})
 		if err != nil {
