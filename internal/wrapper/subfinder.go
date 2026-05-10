@@ -240,10 +240,11 @@ func parseSubfinderJSONL(data []byte) ([]Finding, error) {
 			continue
 		}
 		findings = append(findings, Finding{
-			Kind:     "subdomain",
-			Asset:    r.Host,
-			Severity: "info",
-			Title:    r.Host,
+			Kind:          "subdomain",
+			Asset:         r.Host,
+			Severity:      "info",
+			Title:         r.Host,
+			EvidenceClass: EvidenceObserved, // 3rd-party data source confirmed the hostname
 			Detail: map[string]any{
 				"input":  r.Input,
 				"source": r.Source,

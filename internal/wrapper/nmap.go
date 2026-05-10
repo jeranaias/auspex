@@ -296,10 +296,11 @@ func parseNmapXML(data []byte, fallbackHost string) ([]Finding, error) {
 			svc := p.Service.Name
 			banner := strings.TrimSpace(strings.Join([]string{p.Service.Product, p.Service.Version, p.Service.Extra}, " "))
 			f := Finding{
-				Kind:     "open_port",
-				Asset:    fmt.Sprintf("%s:%s/%s", hostAddr, p.PortID, p.Protocol),
-				Severity: "info",
-				Title:    fmt.Sprintf("%s/%s open (%s)", p.PortID, p.Protocol, svc),
+				Kind:          "open_port",
+				Asset:         fmt.Sprintf("%s:%s/%s", hostAddr, p.PortID, p.Protocol),
+				Severity:      "info",
+				Title:         fmt.Sprintf("%s/%s open (%s)", p.PortID, p.Protocol, svc),
+				EvidenceClass: EvidenceObserved, // direct sensor signal: SYN-ACK seen
 				Detail: map[string]any{
 					"port":     portN,
 					"protocol": p.Protocol,
@@ -311,11 +312,12 @@ func parseNmapXML(data []byte, fallbackHost string) ([]Finding, error) {
 			findings = append(findings, f)
 			if banner != "" {
 				findings = append(findings, Finding{
-					Kind:        "service",
-					Asset:       fmt.Sprintf("%s:%s/%s", hostAddr, p.PortID, p.Protocol),
-					Severity:    "info",
-					Title:       fmt.Sprintf("%s — %s", svc, banner),
-					Description: "nmap version-detection banner",
+					Kind:          "service",
+					Asset:         fmt.Sprintf("%s:%s/%s", hostAddr, p.PortID, p.Protocol),
+					Severity:      "info",
+					Title:         fmt.Sprintf("%s — %s", svc, banner),
+					Description:   "nmap version-detection banner",
+					EvidenceClass: EvidenceInferred, // banner string -> service identification is an inference
 					Detail: map[string]any{
 						"product": p.Service.Product,
 						"version": p.Service.Version,

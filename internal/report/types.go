@@ -94,6 +94,16 @@ type FindingSummary struct {
 	SourceTool   string         `yaml:"source_tool" json:"source_tool"`
 	InvocationID string         `yaml:"invocation_id" json:"invocation_id"`
 	Detail       map[string]any `yaml:"detail,omitempty" json:"detail,omitempty"`
+
+	// EvidenceClass propagates from wrapper.Finding.EvidenceClass.
+	// Empty default means observed (the conservative default).
+	// Federal AOs reading the deliverable use this to distinguish
+	// "the scanner saw a banner" (observed/inferred) from "we
+	// proved it with a payload" (validated/reproduced). The
+	// audit chain attests this per-finding via the bundle hash;
+	// tampering with EvidenceClass post-attestation breaks chain
+	// integrity.
+	EvidenceClass string `yaml:"evidence_class,omitempty" json:"evidence_class,omitempty"`
 }
 
 // AuditChainSummary describes the integrity-verified audit chain.
