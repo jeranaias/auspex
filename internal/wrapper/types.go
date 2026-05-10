@@ -112,6 +112,65 @@ type ProducedArtifact struct {
 	RequiredFor []string
 }
 
+// EvidenceClass classifies HOW a finding was established. Federal
+// AOs need to distinguish "the scanner saw a banner suggesting X"
+// from "we proved X with a working exploit"; conflating them in a
+// deliverable is a fast way to have findings rejected. Wrappers
+// declare their class in the source; Mercury's narrative
+// differentiates accordingly; the audit chain attests it
+// per-finding.
+//
+// The taxonomy:
+//
+//   - EvidenceObserved   -- direct sensor signal (open port from
+//                           a scan, HTTP 200 from a probe, banner
+//                           from version detection). The most
+//                           common class.
+//   - EvidenceInferred   -- the wrapper drew a conclusion from
+//                           the observation (e.g., banner X
+//                           implies CVE-Y is present). The
+//                           inference itself is software, not a
+//                           proof.
+//   - EvidenceHypothesis -- agent-proposed pivot or attack path
+//                           that has NOT been tested. Surfaces
+//                           explicitly so an AO sees that the
+//                           operator considered it but declined
+//                           to verify.
+//   - EvidenceValidated  -- the wrapper performed a check that
+//                           confirms the inference (e.g., probed
+//                           the suspected vulnerable endpoint
+//                           with a benign payload that returned
+//                           the discriminating response).
+//   - EvidenceReproduced -- end-to-end exploit chain with a
+//                           captured replay manifest (PR 6.10).
+//                           The strongest class; also the
+//                           highest-burn.
+//
+// When a wrapper does not specify, the report layer treats the
+// finding as EvidenceObserved (the conservative default — no
+// claim of inference).
+type EvidenceClass string
+
+const (
+	EvidenceObserved   EvidenceClass = "observed"
+	EvidenceInferred   EvidenceClass = "inferred"
+	EvidenceHypothesis EvidenceClass = "hypothesis"
+	EvidenceValidated  EvidenceClass = "validated"
+	EvidenceReproduced EvidenceClass = "reproduced"
+)
+
+// IsRecognizedEvidenceClass reports whether c is a known class.
+// Empty string is treated as "use observed default" by callers,
+// not as recognized — so use this to validate explicit input.
+func IsRecognizedEvidenceClass(c EvidenceClass) bool {
+	switch c {
+	case EvidenceObserved, EvidenceInferred, EvidenceHypothesis,
+		EvidenceValidated, EvidenceReproduced:
+		return true
+	}
+	return false
+}
+
 // Finding is one structured discovery from a wrapper.
 type Finding struct {
 	Kind        string         `yaml:"kind"`               // e.g., "open_port", "service", "vulnerability"
@@ -120,6 +179,15 @@ type Finding struct {
 	Title       string         `yaml:"title,omitempty"`
 	Description string         `yaml:"description,omitempty"`
 	Detail      map[string]any `yaml:"detail,omitempty"`
+
+	// EvidenceClass tags HOW this finding was established. Empty
+	// is treated as observed (the conservative default). Wrappers
+	// performing active validation (httpx probing for status
+	// codes, nuclei templates running payloads) should declare
+	// "validated"; wrappers passively reading banners or DNS
+	// records declare "observed"; agent-proposed-but-unverified
+	// findings are "hypothesis".
+	EvidenceClass EvidenceClass `yaml:"evidence_class,omitempty" json:"evidence_class,omitempty"`
 }
 
 // Wrapper is the interface every tool wrapper implements.

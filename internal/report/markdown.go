@@ -88,16 +88,41 @@ func RenderMarkdown(r *Report) ([]byte, error) {
 	// Findings
 	if len(r.Findings) > 0 {
 		mdHeader2(&b, "Findings")
+		// Total + per-class breakdown -- federal AOs read this first
+		// to size the engagement: validated/reproduced findings are
+		// the ones requiring remediation; observed/inferred are
+		// signal worth investigating but not yet proven.
 		fmt.Fprintf(&b, "Total: %d\n\n", len(r.Findings))
-		fmt.Fprintln(&b, "| Severity | Kind | Asset | Title | Source |")
-		fmt.Fprintln(&b, "|----------|------|-------|-------|--------|")
+		classCounts := map[string]int{}
+		for _, f := range r.Findings {
+			cls := f.EvidenceClass
+			if cls == "" {
+				cls = "observed"
+			}
+			classCounts[cls]++
+		}
+		if len(classCounts) > 0 {
+			fmt.Fprintln(&b, "**By evidence class:**")
+			for _, k := range []string{"reproduced", "validated", "inferred", "observed", "hypothesis"} {
+				if n := classCounts[k]; n > 0 {
+					fmt.Fprintf(&b, "- %s: %d\n", k, n)
+				}
+			}
+			b.WriteString("\n")
+		}
+		fmt.Fprintln(&b, "| Severity | Class | Kind | Asset | Title | Source |")
+		fmt.Fprintln(&b, "|----------|-------|------|-------|-------|--------|")
 		for _, f := range r.Findings {
 			sev := f.Severity
 			if sev == "" {
 				sev = "—"
 			}
-			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n",
-				sev, safeMD(f.Kind), safeMD(f.Asset),
+			cls := f.EvidenceClass
+			if cls == "" {
+				cls = "observed"
+			}
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s |\n",
+				sev, cls, safeMD(f.Kind), safeMD(f.Asset),
 				safeMD(f.Title), safeMD(f.SourceTool))
 		}
 		b.WriteString("\n")

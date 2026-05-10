@@ -343,15 +343,20 @@ func loadEvidence(evidenceRoot, engagementID, evidenceKeyRef string, keys eviden
 			continue
 		}
 		for _, f := range findings {
+			cls := string(f.EvidenceClass)
+			if cls == "" {
+				cls = string(wrapper.EvidenceObserved) // conservative default
+			}
 			r.Findings = append(r.Findings, FindingSummary{
-				Kind:         f.Kind,
-				Asset:        f.Asset,
-				Severity:     f.Severity,
-				Title:        f.Title,
-				Description:  f.Description,
-				SourceTool:   m.Tool,
-				InvocationID: m.InvocationID,
-				Detail:       f.Detail,
+				Kind:          f.Kind,
+				Asset:         f.Asset,
+				Severity:      f.Severity,
+				Title:         f.Title,
+				Description:   f.Description,
+				SourceTool:    m.Tool,
+				InvocationID:  m.InvocationID,
+				Detail:        f.Detail,
+				EvidenceClass: cls,
 			})
 		}
 	}

@@ -263,9 +263,10 @@ func parseHttpxJSONL(data []byte) ([]Finding, error) {
 
 		// Status code finding is the spine — every httpx row produces one.
 		findings = append(findings, Finding{
-			Kind:     "http_response",
-			Asset:    assetURL,
-			Severity: severityForStatus(rec.StatusCode),
+			Kind:          "http_response",
+			Asset:         assetURL,
+			Severity:      severityForStatus(rec.StatusCode),
+			EvidenceClass: EvidenceObserved, // direct HTTP response observed
 			Title: fmt.Sprintf("%s %d %s",
 				orDash(rec.Method), rec.StatusCode, orDash(rec.Title)),
 			Detail: map[string]any{
@@ -282,12 +283,13 @@ func parseHttpxJSONL(data []byte) ([]Finding, error) {
 
 		if len(rec.Tech) > 0 {
 			findings = append(findings, Finding{
-				Kind:        "tech_detection",
-				Asset:       assetURL,
-				Severity:    "info",
-				Title:       fmt.Sprintf("tech: %s", strings.Join(rec.Tech, ", ")),
-				Description: "httpx wappalyzer-style fingerprint",
-				Detail:      map[string]any{"tech": rec.Tech},
+				Kind:          "tech_detection",
+				Asset:         assetURL,
+				Severity:      "info",
+				Title:         fmt.Sprintf("tech: %s", strings.Join(rec.Tech, ", ")),
+				Description:   "httpx wappalyzer-style fingerprint",
+				EvidenceClass: EvidenceInferred, // wappalyzer rules infer stack from response signals
+				Detail:        map[string]any{"tech": rec.Tech},
 			})
 		}
 	}

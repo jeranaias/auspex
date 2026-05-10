@@ -316,11 +316,12 @@ func parseNucleiJSONL(data []byte, fallbackHost string) ([]Finding, error) {
 			host = fallbackHost
 		}
 		findings = append(findings, Finding{
-			Kind:        "nuclei_match",
-			Asset:       host,
-			Severity:    severityFromNuclei(r.Info.Severity),
-			Title:       r.Info.Name,
-			Description: r.Info.Description,
+			Kind:          "nuclei_match",
+			Asset:         host,
+			Severity:      severityFromNuclei(r.Info.Severity),
+			Title:         r.Info.Name,
+			Description:   r.Info.Description,
+			EvidenceClass: EvidenceValidated, // nuclei template fired its discriminating payload
 			Detail: map[string]any{
 				"template_id":  r.TemplateID,
 				"type":         r.Type,
