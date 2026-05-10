@@ -46,9 +46,11 @@ type Strategist struct {
 	MaxSteps int
 }
 
-// defaultStrategistTools is the Week 4 tool set. Operators add
+// defaultStrategistTools is the v0.2 tool set. Operators add
 // wrappers via NucleiWrapper / etc. and update this list when new
-// wrappers come online.
+// wrappers come online. Order roughly tracks risk tier ascending so
+// the model's default exploration shape is recon -> active recon ->
+// vuln scan -> exploit/staging.
 var defaultStrategistTools = []string{
 	"synthetic_recon",
 	"tcp_portscan",
@@ -58,6 +60,8 @@ var defaultStrategistTools = []string{
 	"subfinder",
 	"gowitness",
 	"nuclei",
+	"ffuf",
+	"sliver",
 }
 
 // Name returns the agent identifier.
