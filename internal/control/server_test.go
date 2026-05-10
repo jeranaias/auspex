@@ -132,6 +132,9 @@ func setupHarnessWith(t *testing.T, overrides ServerConfig) *testHarness {
 	if overrides.AmendmentStore != nil {
 		cfg.AmendmentStore = overrides.AmendmentStore
 	}
+	if overrides.LLMClient != nil {
+		cfg.LLMClient = overrides.LLMClient
+	}
 	srv, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)

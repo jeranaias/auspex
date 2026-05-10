@@ -1,0 +1,149 @@
+{{define "content"}}
+<div class="mb-6">
+  <a href="/ui/engagements/{{.Engagement.ID}}" class="text-sm text-slate-500 hover:text-slate-900">&larr; {{.Engagement.ID}}</a>
+  <h1 class="text-2xl font-semibold tracking-tight mt-2">Agent run</h1>
+  <p class="text-sm text-slate-500 mt-1">
+    Issue a goal and watch Strategist propose, Auspex execute, and the gate decide every step in real time.
+    Mercury writes the final narrative when the run completes.
+  </p>
+</div>
+
+<div class="grid md:grid-cols-3 gap-6">
+  <aside class="md:col-span-1">
+    <h2 class="text-lg font-semibold mb-3">Issue goal</h2>
+    <form id="run-form" class="space-y-3 bg-white rounded-lg shadow border border-slate-200 p-4">
+      <label class="block">
+        <span class="block text-xs uppercase tracking-wide text-slate-500 mb-1">Goal</span>
+        <textarea id="goal" rows="4" required
+          class="block w-full rounded border-slate-300 text-sm font-mono"
+          placeholder="e.g. Discover public-facing services on customer infrastructure"></textarea>
+      </label>
+      <label class="block">
+        <span class="block text-xs uppercase tracking-wide text-slate-500 mb-1">Max re-plans</span>
+        <input id="max-replans" type="number" value="3" min="0" max="10"
+          class="block w-full rounded border-slate-300 text-sm">
+      </label>
+      <button type="submit" id="run-btn"
+        class="w-full bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded text-sm font-medium">
+        Start run
+      </button>
+    </form>
+  </aside>
+
+  <section class="md:col-span-2">
+    <h2 class="text-lg font-semibold mb-3">Event stream</h2>
+    <div id="status" class="text-sm text-slate-500 mb-2">Idle.</div>
+    <div id="events" class="bg-slate-900 text-slate-100 rounded-lg p-3 font-mono text-xs leading-relaxed h-[28rem] overflow-y-auto"></div>
+  </section>
+</div>
+
+<script>
+(function() {
+  const engagementID = {{printf "%q" .Engagement.ID}};
+  const form = document.getElementById('run-form');
+  const goalInput = document.getElementById('goal');
+  const maxReplansInput = document.getElementById('max-replans');
+  const runBtn = document.getElementById('run-btn');
+  const statusEl = document.getElementById('status');
+  const eventsEl = document.getElementById('events');
+  let activeStream = null;
+
+  function appendEvent(kind, payload) {
+    const ts = new Date().toISOString().replace('T', ' ').slice(0, 19);
+    const colors = {
+      plan_proposed: 'text-cyan-300',
+      step_allowed: 'text-green-300',
+      executed: 'text-green-400',
+      step_refused: 'text-orange-300',
+      step_escalated: 'text-amber-300',
+      outcome: 'text-violet-300',
+      summary: 'text-violet-300',
+      error: 'text-rose-400',
+    };
+    const cls = colors[kind] || 'text-slate-200';
+    const line = document.createElement('div');
+    line.className = cls;
+    let body = '[' + ts + '] ' + kind;
+    if (payload) {
+      if (payload.tool) body += ' tool=' + payload.tool;
+      if (payload.target) body += ' target=' + payload.target;
+      if (payload.step_id) body += ' step=' + payload.step_id;
+      if (payload.reason) body += ' reason=' + payload.reason;
+      if (payload.plan_id) body += ' plan=' + payload.plan_id;
+      if (payload.detail) body += ' ' + payload.detail;
+    }
+    line.textContent = body;
+    eventsEl.appendChild(line);
+    eventsEl.scrollTop = eventsEl.scrollHeight;
+  }
+
+  form.addEventListener('submit', async function(ev) {
+    ev.preventDefault();
+    if (activeStream) {
+      activeStream.abort();
+      activeStream = null;
+    }
+    runBtn.disabled = true;
+    statusEl.textContent = 'Running...';
+    eventsEl.textContent = '';
+
+    try {
+      // POST the run request, then read SSE off the response body.
+      const ctrl = new AbortController();
+      activeStream = ctrl;
+      const resp = await fetch('/v1/engagements/' + engagementID + '/run', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'text/event-stream',
+        },
+        body: JSON.stringify({
+          goal: goalInput.value,
+          max_replans: parseInt(maxReplansInput.value, 10) || 3,
+        }),
+        signal: ctrl.signal,
+      });
+      if (!resp.ok) {
+        statusEl.textContent = 'Error: HTTP ' + resp.status;
+        runBtn.disabled = false;
+        return;
+      }
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (true) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, {stream: true});
+        // SSE messages are separated by blank lines.
+        const messages = buffer.split('\n\n');
+        buffer = messages.pop();
+        for (const msg of messages) {
+          let kind = 'message';
+          let dataLines = [];
+          for (const line of msg.split('\n')) {
+            if (line.startsWith('event: ')) kind = line.slice(7).trim();
+            else if (line.startsWith('data: ')) dataLines.push(line.slice(6));
+          }
+          let payload = null;
+          if (dataLines.length > 0) {
+            try { payload = JSON.parse(dataLines.join('\n')); } catch (e) { /* ignore */ }
+          }
+          appendEvent(kind, payload);
+        }
+      }
+      statusEl.textContent = 'Run complete.';
+    } catch (err) {
+      if (err.name !== 'AbortError') {
+        appendEvent('error', {detail: String(err)});
+      }
+      statusEl.textContent = 'Run ended.';
+    } finally {
+      runBtn.disabled = false;
+      activeStream = null;
+    }
+  });
+})();
+</script>
+{{end}}

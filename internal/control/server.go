@@ -17,6 +17,7 @@ import (
 	"github.com/jeranaias/auspex/internal/engagement"
 	"github.com/jeranaias/auspex/internal/evidence"
 	"github.com/jeranaias/auspex/internal/gate"
+	"github.com/jeranaias/auspex/internal/llm"
 	"github.com/jeranaias/auspex/internal/wrapper"
 )
 
@@ -70,6 +71,11 @@ type Server struct {
 	// engagement. Optional; when nil, the amendment UI returns 503.
 	amendments amendmentstore.Store
 
+	// llmClient powers the agent /run endpoint. Optional; when
+	// nil, /run returns 503 so the operator knows the agent layer
+	// isn't wired into this control plane instance.
+	llmClient llm.Client
+
 	logger *log.Logger
 }
 
@@ -117,6 +123,11 @@ type ServerConfig struct {
 	// returns 503.
 	AmendmentStore amendmentstore.Store
 
+	// LLMClient (optional) is the rigrun-or-stub client that
+	// powers the agent /run endpoint. When nil, /run is disabled
+	// (503). Stubs let CI exercise the agent path without rigrun.
+	LLMClient llm.Client
+
 	// Logger; defaults to stderr.
 	Logger *log.Logger
 }
@@ -148,6 +159,7 @@ func New(cfg ServerConfig) (*Server, error) {
 		cleanupStore:    cfg.CleanupStore,
 		evidenceKeys:    cfg.EvidenceKeyRegistry,
 		amendments:      cfg.AmendmentStore,
+		llmClient:       cfg.LLMClient,
 		logger:          cfg.Logger,
 	}, nil
 }
@@ -169,6 +181,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/engagements/{id}/transition", s.authMiddleware(http.HandlerFunc(s.handleTransitionEngagement)))
 	mux.Handle("POST /v1/engagements/{id}/evaluate", s.authMiddleware(http.HandlerFunc(s.handleEvaluate)))
 	mux.Handle("POST /v1/engagements/{id}/invoke", s.authMiddleware(http.HandlerFunc(s.handleInvoke)))
+	mux.Handle("POST /v1/engagements/{id}/run", s.authMiddleware(http.HandlerFunc(s.handleRunEngagement)))
 
 	// Web UI
 	mux.HandleFunc("GET /ui/login", s.handleUILoginGet)
@@ -181,6 +194,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /ui/engagements/{id}/invoke", s.uiAuthMiddleware(http.HandlerFunc(s.handleUIInvokePost)))
 	mux.Handle("GET /ui/engagements/{id}/amendments", s.uiAuthMiddleware(http.HandlerFunc(s.handleUIAmendments)))
 	mux.Handle("POST /ui/engagements/{id}/amendments", s.uiAuthMiddleware(http.HandlerFunc(s.handleUIAmendmentsPost)))
+	mux.Handle("GET /ui/engagements/{id}/run", s.uiAuthMiddleware(http.HandlerFunc(s.handleUIRunPage)))
 
 	// Logging + recovery wraps everything
 	return s.loggingMiddleware(s.recoveryMiddleware(mux))
