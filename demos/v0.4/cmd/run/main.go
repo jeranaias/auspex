@@ -162,7 +162,16 @@ func run() error {
 		}
 		llmDescription = fmt.Sprintf("anthropic://%s (LIVE; expect ~$0.01-0.10 cost)", c.Model)
 	case "vllm":
-		return errors.New("AUSPEX_DEMO_LLM=vllm not wired yet (planned for PR 8.x when rigrun frees up)")
+		c, err := llm.VLLMClientFromEnv()
+		if err != nil {
+			return fmt.Errorf("vllm init: %w (set AUSPEX_LLM_ENDPOINT, e.g. http://100.109.172.64:8080)", err)
+		}
+		strat = &agent.Strategist{
+			Client:         c,
+			AvailableTools: []string{"synthetic_recon", "tcp_portscan", "httpx"},
+			MaxSteps:       6,
+		}
+		llmDescription = fmt.Sprintf("vllm://%s served by %s (LIVE; rigrun-Gemma-4 path)", c.Model, c.BaseURL)
 	default:
 		return fmt.Errorf("unknown AUSPEX_DEMO_LLM=%q (use: stub | anthropic | vllm)", mode)
 	}

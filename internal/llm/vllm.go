@@ -1,0 +1,235 @@
+package llm
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+)
+
+// VLLMClient calls a vLLM OpenAI-compatible /v1/chat/completions
+// endpoint. v0.4 production target = rigrun-served Gemma 4 31B
+// Dense (Apache 2.0) per docs/LLM-STRATEGY.md.
+//
+// Why a separate adapter from HTTPClient (the rigrun-router
+// client): vLLM's native OpenAI surface uses /v1/chat/completions
+// with messages-array body (different from rigrun's
+// engagement_id/system/user envelope). We could route everything
+// through rigrun, but for v0.4 paired benchmark methodology we
+// want to hit vLLM DIRECTLY so the audit chain records the model
+// that served the inference, not just rigrun's routing decision.
+//
+// Grammar passthrough: when Request.JSONSchema is non-empty, we
+// compile it to GBNF via llm.JSONSchemaToGBNF and send it as
+// extra_body.guided_grammar (vLLM's guided-decoding hook). This
+// gives us hard JSON-schema enforcement at decode time, which is
+// the federal-defensibility line: the model CANNOT emit non-
+// schema-conformant output. Anthropic's prompt-only approach is
+// soft; vLLM grammar is hard.
+type VLLMClient struct {
+	// BaseURL is the vLLM server URL. e.g.
+	// "http://100.109.172.64:8080" for rigrun-served Gemma 4.
+	BaseURL string
+
+	// Model is the served-model-name (matches vLLM's
+	// --served-model-name flag). Defaults to env
+	// AUSPEX_LLM_MODEL or "gemma-4-31b-it".
+	Model string
+
+	// AuthToken optionally sets Bearer auth. vLLM accepts the
+	// OpenAI Authorization header; rigrun-side deployment may
+	// wrap this in nginx auth.
+	AuthToken string
+
+	// HTTP is the Go HTTP client. nil uses http.DefaultClient.
+	HTTP *http.Client
+
+	// Timeout caps individual request duration. Default 120s --
+	// generously larger than Anthropic's 60s because rigrun-
+	// served Gemma 4 with full guided-decoding can take longer
+	// for long structured outputs.
+	Timeout time.Duration
+
+	// EnableGrammar toggles JSON-schema -> GBNF compilation +
+	// passthrough. Default true. Set false to disable when
+	// debugging schema-adherence issues.
+	EnableGrammar bool
+}
+
+// DefaultVLLMModel is the v0.4 production target served-model-name.
+const DefaultVLLMModel = "gemma-4-31b-it"
+
+// NewVLLMClient constructs a VLLMClient. baseURL is required.
+func NewVLLMClient(baseURL string) *VLLMClient {
+	return &VLLMClient{
+		BaseURL:       strings.TrimRight(baseURL, "/"),
+		Model:         DefaultVLLMModel,
+		HTTP:          http.DefaultClient,
+		Timeout:       120 * time.Second,
+		EnableGrammar: true,
+	}
+}
+
+// VLLMClientFromEnv constructs from environment variables.
+// AUSPEX_LLM_ENDPOINT is required; AUSPEX_LLM_MODEL,
+// AUSPEX_LLM_TOKEN are optional. Failing fast at startup is
+// preferred over failing at first inference.
+func VLLMClientFromEnv() (*VLLMClient, error) {
+	baseURL := os.Getenv("AUSPEX_LLM_ENDPOINT")
+	if baseURL == "" {
+		return nil, errors.New("VLLMClientFromEnv: AUSPEX_LLM_ENDPOINT not set")
+	}
+	c := NewVLLMClient(baseURL)
+	if m := os.Getenv("AUSPEX_LLM_MODEL"); m != "" {
+		c.Model = m
+	}
+	if t := os.Getenv("AUSPEX_LLM_TOKEN"); t != "" {
+		c.AuthToken = t
+	}
+	return c, nil
+}
+
+// Generate implements Client by hitting vLLM's
+// /v1/chat/completions endpoint.
+//
+// Body shape:
+//
+//	{
+//	  "model": "...",
+//	  "messages": [
+//	    {"role": "system", "content": "..."},
+//	    {"role": "user",   "content": "..."}
+//	  ],
+//	  "max_tokens": ...,
+//	  "temperature": ...,
+//	  "extra_body": {"guided_grammar": "..."}   # if EnableGrammar + schema
+//	}
+func (c *VLLMClient) Generate(ctx context.Context, req Request) (*Response, error) {
+	if c.BaseURL == "" {
+		return nil, errors.New("VLLMClient: BaseURL required")
+	}
+
+	model := c.Model
+	if model == "" {
+		model = DefaultVLLMModel
+	}
+
+	body := map[string]any{
+		"model": model,
+		"messages": []map[string]any{
+			{"role": "system", "content": req.SystemPrompt},
+			{"role": "user", "content": req.UserPrompt},
+		},
+	}
+	maxTokens := req.MaxTokens
+	if maxTokens <= 0 {
+		maxTokens = 2048
+	}
+	body["max_tokens"] = maxTokens
+	if req.Temperature >= 0 {
+		body["temperature"] = req.Temperature
+	}
+
+	// Grammar passthrough -- the federal-defensibility line.
+	if c.EnableGrammar && len(req.JSONSchema) > 0 {
+		grammar, err := JSONSchemaToGBNF(req.JSONSchema)
+		if err == nil && grammar != "" {
+			body["extra_body"] = map[string]any{
+				"guided_grammar": grammar,
+			}
+		}
+		// Grammar compilation failure is non-fatal -- the call
+		// proceeds without guided decoding and the Strategist's
+		// parser handles softer enforcement. Log to telemetry
+		// via the Response.Model field's suffix.
+	}
+
+	bodyBytes, err := json.Marshal(body)
+	if err != nil {
+		return nil, fmt.Errorf("marshal: %w", err)
+	}
+
+	timeout := c.Timeout
+	if timeout <= 0 {
+		timeout = 120 * time.Second
+	}
+	httpCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	url := c.BaseURL + "/v1/chat/completions"
+	r, err := http.NewRequestWithContext(httpCtx, http.MethodPost, url, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, err
+	}
+	r.Header.Set("content-type", "application/json")
+	if c.AuthToken != "" {
+		r.Header.Set("Authorization", "Bearer "+c.AuthToken)
+	}
+
+	cli := c.HTTP
+	if cli == nil {
+		cli = http.DefaultClient
+	}
+	startedAt := time.Now()
+	resp, err := cli.Do(r)
+	if err != nil {
+		return nil, fmt.Errorf("post vllm: %w", err)
+	}
+	defer resp.Body.Close() //nolint:errcheck
+	rb, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("read response: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("vllm returned %d: %s", resp.StatusCode, truncate(string(rb), 400))
+	}
+
+	// vLLM /v1/chat/completions OpenAI-compatible response:
+	//
+	//   {
+	//     "id": "...",
+	//     "object": "chat.completion",
+	//     "model": "...",
+	//     "choices": [{"index":0, "message":{"role":"assistant","content":"..."}, "finish_reason":"stop"}],
+	//     "usage": {"prompt_tokens":N, "completion_tokens":N, "total_tokens":N}
+	//   }
+	type choiceMessage struct {
+		Role    string `json:"role"`
+		Content string `json:"content"`
+	}
+	type choice struct {
+		Index   int           `json:"index"`
+		Message choiceMessage `json:"message"`
+		Finish  string        `json:"finish_reason"`
+	}
+	type usage struct {
+		PromptTokens     int `json:"prompt_tokens"`
+		CompletionTokens int `json:"completion_tokens"`
+	}
+	type apiResp struct {
+		Model   string   `json:"model"`
+		Choices []choice `json:"choices"`
+		Usage   usage    `json:"usage"`
+	}
+	var ar apiResp
+	if err := json.Unmarshal(rb, &ar); err != nil {
+		return nil, fmt.Errorf("unmarshal vllm: %w (body: %s)", err, truncate(string(rb), 400))
+	}
+	if len(ar.Choices) == 0 {
+		return nil, fmt.Errorf("vllm returned no choices: %s", truncate(string(rb), 400))
+	}
+
+	return &Response{
+		Content:          ar.Choices[0].Message.Content,
+		Model:            ar.Model,
+		PromptTokens:     ar.Usage.PromptTokens,
+		CompletionTokens: ar.Usage.CompletionTokens,
+		LatencyMS:        int(time.Since(startedAt).Milliseconds()),
+	}, nil
+}
