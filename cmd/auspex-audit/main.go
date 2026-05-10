@@ -48,6 +48,7 @@ func newRootCmd() *cobra.Command {
 		newTailCmd(),
 		newGenKeyCmd(),
 		newMigrateCmd(),
+		newAnchorCmd(),
 	)
 	return root
 }
