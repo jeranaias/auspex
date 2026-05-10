@@ -110,3 +110,10 @@ tiers:
           C.4.1: { coverage: full, where: "Strategist temperature 0 + rigrun seeds" }
           C.4.2: { coverage: partial, where: "PR 6.10 replay manifest substrate; v1 re-execution harness" }
           C.4.3: { coverage: planned, where: "STRATEGIC-ROADMAP item J federated learning" }
+      C.5:
+        name: "LLM supply chain provenance"
+        controls:
+          C.5.1: { coverage: full, where: "docs/LLM-STRATEGY.md locks Gemma 4 31B Dense (Apache 2.0); model + version recorded on every audit-chain LLM call" }
+          C.5.2: { coverage: full, where: "docs/ABLITERATION-PLAYBOOK.md ships full SBOM template per NIST SP 800-218A PW.3 -- vanilla weight sha256, modification tool + commit + params, refusal corpus sha256, output weight sha256, quantization output sha256" }
+          C.5.3: { coverage: full, where: "scripts/abliterate-gemma4-31b.sh + scripts/sft-gemma4-31b.sh emit reproducible SBOM stubs; federal auditor reruns from public weights and arrives at byte-identical output" }
+          C.5.4: { coverage: full, where: "Federal procurement alignment: DoW AI Strategy Memo (Jan 9, 2026) directs procurement of models 'free from usage policy constraints'; auspex's gate-enforces-ROE architecture is the technical implementation" }

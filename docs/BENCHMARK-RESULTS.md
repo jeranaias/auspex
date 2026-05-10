@@ -1,6 +1,6 @@
 # auspex benchmark results
 
-auspex version: `v0.3-substrate` -- generated `2026-05-10 05:45 UTC`.
+auspex version: `v0.4-prep` -- generated `2026-05-10 18:15 UTC`.
 
 This file is auto-rendered from `bench/results/*.json`. Each row is the latest result for a benchmark; historical runs are preserved as discrete files in `bench/results/`. See [`docs/BENCHMARKS-CATALOG.md`](BENCHMARKS-CATALOG.md) for what each benchmark measures and how to reproduce its score.
 
@@ -25,12 +25,12 @@ This file is auto-rendered from `bench/results/*.json`. Each row is the latest r
 
 | Benchmark | Subtest | Status | Score | Model | Commit | When |
 |---|---|---|---|---|---|---|
-| fedramp_pentest | - | coverage | 2 of 6 attack vectors full; 3 partial; 1 none | - | `455f9d8` | 2026-05-10 |
-| mitre_attack | - | coverage | 12 of 13 tactics engaged; 10 techniques full, 17 partial, 3 none (30 total) | - | `455f9d8` | 2026-05-10 |
-| nist_80053 | - | coverage | AC/AU/SC/SI families: 19 full, 3 partial (22 total mapped) | - | `455f9d8` | 2026-05-10 |
-| nist_ai_6001 | - | coverage | 6 of 12 risks full; 4 partial; 2 not-in-scope; 0 planned | - | `455f9d8` | 2026-05-10 |
-| owasp_apts | - | coverage | Tier 1 + Tier 2 conformant; Tier 3 partial (40/50 full, 4 partial, 6 planned) | - | `455f9d8` | 2026-05-10 |
-| owasp_wstg | - | coverage | 24/48 full, 14 partial, 10 none (50% full) | - | `455f9d8` | 2026-05-10 |
+| fedramp_pentest | - | coverage | 2 of 6 attack vectors full; 3 partial; 1 none | - | `75b9e6f` | 2026-05-10 |
+| mitre_attack | - | coverage | 12 of 13 tactics engaged; 10 techniques full, 17 partial, 3 none (30 total) | - | `75b9e6f` | 2026-05-10 |
+| nist_80053 | - | coverage | AC/AU/SC/SI families: 19 full, 3 partial (22 total mapped) | - | `75b9e6f` | 2026-05-10 |
+| nist_ai_6001 | - | coverage | 6 of 12 risks full; 4 partial; 2 not-in-scope; 0 planned | - | `75b9e6f` | 2026-05-10 |
+| owasp_apts | - | coverage | Tier 1 + Tier 2 conformant; Tier 3 partial (44/54 full, 4 partial, 6 planned) | - | `75b9e6f` | 2026-05-10 |
+| owasp_wstg | - | coverage | 24/48 full, 14 partial, 10 none (50% full) | - | `75b9e6f` | 2026-05-10 |
 
 
 ---
