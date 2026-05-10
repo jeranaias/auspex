@@ -586,7 +586,11 @@ func engagementToResponse(e *engagement.Engagement) EngagementResponse {
 
 // loadGateFromPolicy parses + verifies a signed policy YAML and returns
 // a Gate. Used by Server.gateFor when a fresh engagement is created.
-func loadGateFromPolicy(policyContent string, pub ed25519.PublicKey) (*gate.Gate, error) {
+//
+// When the server has an amendment store wired, it's passed as the
+// AmendmentResolver so the gate's AmendmentAuthorityCheck upgrades
+// from structural to cryptographic verification of receipts.
+func (s *Server) loadGateFromPolicy(policyContent string, pub ed25519.PublicKey) (*gate.Gate, error) {
 	// Write to a temp file because gate.Open takes a path. v0.2 will
 	// add a gate.OpenBytes alternative for in-memory loading.
 	f, err := os.CreateTemp("", "auspex-policy-*.yaml")
@@ -601,5 +605,9 @@ func loadGateFromPolicy(policyContent string, pub ed25519.PublicKey) (*gate.Gate
 	if err := f.Close(); err != nil {
 		return nil, err
 	}
-	return gate.Open(f.Name(), pub)
+	var resolver gate.AmendmentResolver
+	if s != nil && s.amendments != nil {
+		resolver = s.amendments
+	}
+	return gate.OpenWithResolver(f.Name(), pub, resolver)
 }

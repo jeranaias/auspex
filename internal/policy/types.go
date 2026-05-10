@@ -77,6 +77,14 @@ type AuthorizingOfficial struct {
 	Title             string `yaml:"title"`
 	Email             string `yaml:"email"`
 	SignatureVerified bool   `yaml:"signature_verified"`
+
+	// PublicKey is the AO's Ed25519 public key in PKIX PEM
+	// format. When populated, the gate's AmendmentAuthorityCheck
+	// upgrades from structural (matches SignedBy identity) to
+	// cryptographic (re-verifies each amendment's signature
+	// against this key). Empty PublicKey leaves the v0.x
+	// structural-only behavior in place.
+	PublicKey string `yaml:"public_key,omitempty"`
 }
 
 // Scope declares in-scope and out-of-scope assets for the engagement.

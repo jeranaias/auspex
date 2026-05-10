@@ -147,24 +147,34 @@ type AmendmentInFlightCheckConfig struct{}
 // AmendmentAuthorityCheckConfig configures the gate-side
 // amendment-authority verification.
 //
-// AOIdentity is the expected SignedBy identifier for amendment
-// receipts (typically a `user-<id>` form derived from the
-// authorizing_official's email at compile time). When an Authority-
-// shape amendment rotates the AO, subsequent amendments must show
-// the new identity here; the rotation is recorded on the engagement
-// record and the gate is reloaded.
+// Two modes, controlled by which fields are populated:
 //
-// In v0.x the check is structural: each receipt must (a) have a
-// non-empty Signature, (b) have SignedBy == AOIdentity (or, for
-// amendments AFTER an authority rotation, match the rotated
-// identity recorded in the prior Authority receipt). Cryptographic
-// re-verification of the AO signature against the canonical
-// amendment bytes lands in PR 2.7 (which stores amendment files
-// alongside the engagement record). Documented limitation: a
-// receipt with a forged Signature passes the v0.x structural check;
-// a forged SignedBy does not.
+//   - Structural (v0.x default; backwards-compatible): only
+//     AOIdentity is set. Each receipt must (a) have a non-empty
+//     Signature, (b) have SignedBy == AOIdentity. Catches a
+//     forged identity but cannot detect a forged signature
+//     value because the canonical amendment bytes are not
+//     reconstructable from the receipt alone.
+//
+//   - Cryptographic (PR 6.5+): AOPublicKeyPEM is also
+//     populated, and the gate is constructed with an
+//     AmendmentResolver that returns the canonical YAML bytes
+//     of each amendment by ID. Each receipt's Signature is
+//     re-verified against the AO's public key over those
+//     bytes; a forged Signature is detected.
+//
+// AOIdentity is the expected SignedBy identifier (typically
+// `user-<lowercase-local-part-of-email>`). When an Authority-
+// shape amendment rotates the AO, subsequent amendments must
+// show the new identity; the rotation is recorded on the
+// engagement record and the gate is reloaded.
 type AmendmentAuthorityCheckConfig struct {
 	AOIdentity string `yaml:"ao_identity,omitempty"`
+
+	// AOPublicKeyPEM is the authorizing official's Ed25519
+	// public key in PKIX PEM form. Empty leaves the check in
+	// structural-only mode.
+	AOPublicKeyPEM string `yaml:"ao_public_key_pem,omitempty"`
 }
 
 // PromptInjectionCheckConfig configures prompt-injection detection.

@@ -60,6 +60,11 @@ type Store interface {
 	UpdateState(ctx context.Context, amendmentID string, newState State) error
 	UpdateSignature(ctx context.Context, amendmentID, signedBy string, signedAt time.Time, signedYAML string) error
 	MarkApplied(ctx context.Context, amendmentID string, at time.Time) error
+	// ResolveAmendment returns the canonical YAML body for
+	// amendmentID. Satisfies gate.AmendmentResolver so the gate
+	// can re-verify AO signatures cryptographically against
+	// stored amendment bytes.
+	ResolveAmendment(amendmentID string) ([]byte, error)
 	Close() error
 }
 
@@ -188,6 +193,27 @@ func (s *SQLiteStore) UpdateSignature(ctx context.Context, amendmentID, signedBy
 		return ErrNotFound
 	}
 	return nil
+}
+
+// ResolveAmendment returns the YAML body bytes for amendmentID.
+// Implements gate.AmendmentResolver so the gate's
+// AmendmentAuthorityCheck can re-verify the AO signature against
+// the canonical amendment bytes at gate-load time.
+//
+// Uses context.Background internally because the gate.AmendmentResolver
+// interface is context-free (called inside Check.Evaluate which
+// doesn't take a context). For long-running stores or remote
+// resolvers, wrap with a context-aware adapter.
+func (s *SQLiteStore) ResolveAmendment(amendmentID string) ([]byte, error) {
+	r, err := s.Get(context.Background(), amendmentID)
+	if err != nil {
+		return nil, err
+	}
+	if r.YAMLBody == "" {
+		return nil, fmt.Errorf("%w: amendment %s has no stored YAML body",
+			ErrNotFound, amendmentID)
+	}
+	return []byte(r.YAMLBody), nil
 }
 
 // MarkApplied marks the amendment applied at the given time and
