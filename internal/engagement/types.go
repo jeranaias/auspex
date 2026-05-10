@@ -81,6 +81,16 @@ type Engagement struct {
 	// state. AmendmentInFlightCheck (PR 2.5) refuses tool invocations
 	// while this is set.
 	PendingAmendmentID string
+
+	// Tenant is the tenant identifier for multi-tenant
+	// deployments. Empty in single-tenant / legacy deployments.
+	// The control plane filters List / Get / Transition / Invoke
+	// against the caller's tenant from the auth token. Empty
+	// tenant in the engagement record matches empty tenant on
+	// the caller; cross-tenant access is rejected with 404 (not
+	// 403, to avoid leaking the existence of other tenants'
+	// engagements).
+	Tenant string
 }
 
 // Transition represents a state-machine transition request.
