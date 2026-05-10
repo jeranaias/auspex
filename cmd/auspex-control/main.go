@@ -34,6 +34,7 @@ package main
 import (
 	"crypto/ed25519"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
@@ -50,6 +51,7 @@ import (
 	"github.com/jeranaias/auspex/internal/control"
 	"github.com/jeranaias/auspex/internal/engagement"
 	"github.com/jeranaias/auspex/internal/evidence"
+	"github.com/jeranaias/auspex/internal/llm"
 	"github.com/jeranaias/auspex/internal/policy"
 	"github.com/jeranaias/auspex/internal/wrapper"
 )
@@ -111,6 +113,13 @@ func newServeCmd() *cobra.Command {
 			"keys (one <id>.hex per engagement, generated at engagement "+
 			"creation). PR 2.1 wires AES-GCM at-rest encryption against "+
 			"these keys; for now they are reserved.")
+	rigrunURL := cmd.Flags().String("rigrun-url", "",
+		"rigrun router URL (enables /v1/engagements/{id}/run agent endpoint)")
+	rigrunToken := cmd.Flags().String("rigrun-token", "",
+		"rigrun bearer token (also via $RIGRUN_TOKEN env)")
+	rigrunStub := cmd.Flags().String("rigrun-stub-file", "",
+		"DEV: path to JSON file of scripted Strategist+Mercury responses "+
+			"(round-robin); enables agent endpoint without a live rigrun")
 
 	_ = cmd.MarkFlagRequired("operator-pubkey")
 	_ = cmd.MarkFlagRequired("auth-tokens")
@@ -181,6 +190,28 @@ func newServeCmd() *cobra.Command {
 		}
 		defer amendStore.Close() //nolint:errcheck
 
+		// LLM client: rigrun HTTP, scripted stub, or absent
+		// (disables /run).
+		var llmClient llm.Client
+		switch {
+		case *rigrunStub != "":
+			data, err := os.ReadFile(*rigrunStub) //nolint:gosec
+			if err != nil {
+				return fmt.Errorf("read rigrun stub: %w", err)
+			}
+			var responses []llm.Response
+			if err := json.Unmarshal(data, &responses); err != nil {
+				return fmt.Errorf("parse rigrun stub: %w", err)
+			}
+			llmClient = &llm.StubClient{Responses: responses}
+		case *rigrunURL != "":
+			tok := *rigrunToken
+			if tok == "" {
+				tok = os.Getenv("RIGRUN_TOKEN")
+			}
+			llmClient = llm.NewHTTPClient(*rigrunURL, tok)
+		}
+
 		srv, err := control.New(control.ServerConfig{
 			EngagementStore:     store,
 			AuditRegistry:       auditReg,
@@ -192,6 +223,7 @@ func newServeCmd() *cobra.Command {
 			CleanupStore:        cleanupStore,
 			EvidenceKeyRegistry: evidenceKeys,
 			AmendmentStore:      amendStore,
+			LLMClient:           llmClient,
 			Logger:              log.New(os.Stderr, "auspex-control ", log.LstdFlags),
 		})
 		if err != nil {
