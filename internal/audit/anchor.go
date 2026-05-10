@@ -1,14 +1,21 @@
 package audit
 
 import (
+	"bytes"
+	"crypto"
 	"crypto/ed25519"
 	"crypto/rand"
+	_ "crypto/sha256" // register SHA-256 for crypto.Hash lookups
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"time"
+
+	"github.com/digitorus/timestamp"
 )
 
 // TSA is the timestamp-authority interface auspex audit anchoring
@@ -207,21 +214,37 @@ func LoadFileTSAPublicKey(path string) (ed25519.PublicKey, error) {
 	return ed25519.PublicKey(block.Bytes), nil
 }
 
-// HTTPTSA is the placeholder for a real RFC 3161 client.
+// HTTPTSA is a real RFC 3161 timestamp authority client. Sends a
+// TimeStampReq over HTTP to URL, parses the TimeStampResp into a
+// digest+token pair, and returns the DER-encoded token. The token
+// is what the audit chain stores in tsa_anchor entries; verification
+// happens out-of-band by submitting the token + the original digest
+// to the same TSA's verify path or by parsing the embedded
+// TSTInfo.
 //
-// v0.x scope: not implemented. Calling Sign returns
-// ErrHTTPTSANotImplemented so the operator can wire the abstraction
-// without false confidence. The real client lands in v1 ATO prep
-// (or a dependency on github.com/digitorus/timestamp once Phase 5
-// ATO requirements crystallise).
+// Concrete TSAs known to work: FreeTSA.org (free, no auth), DigiCert
+// timestamping URLs, Sectigo (Comodo), and most internal CA-side
+// TSAs run on top of EJBCA.
+//
+// Production federal deployments will run an in-enclave TSA (RFC
+// 3161 server backed by HSM-held signing key); that's an
+// out-of-scope deployment concern. The wrapper takes any URL.
 type HTTPTSA struct {
+	// URL is the TSA endpoint (typically POST). Required.
 	URL string
-}
 
-// ErrHTTPTSANotImplemented is returned by HTTPTSA.Sign in v0.x.
-var ErrHTTPTSANotImplemented = errors.New(
-	"audit anchor: HTTP RFC 3161 TSA not implemented in v0.x — use FileTSA " +
-		"for development; the real client lands in v1")
+	// Auth is an optional bearer token for TSAs that gate access.
+	// Most public TSAs are unauthenticated.
+	Auth string
+
+	// HashAlg is the digest algorithm to declare in the request.
+	// Defaults to SHA-256 (matches the auspex audit chain HMAC).
+	HashAlg crypto.Hash
+
+	// HTTP is the Go HTTP client. nil uses http.DefaultClient with
+	// a 30-second timeout.
+	HTTP *http.Client
+}
 
 // Issuer returns the configured URL prefixed with "rfc3161:".
 func (t *HTTPTSA) Issuer() string {
@@ -231,9 +254,89 @@ func (t *HTTPTSA) Issuer() string {
 	return "rfc3161:" + t.URL
 }
 
-// Sign returns ErrHTTPTSANotImplemented in v0.x.
+// Sign issues an RFC 3161 TimeStampReq for digest and returns the
+// DER-encoded TimeStampToken from the response. The returned bytes
+// can be passed to timestamp.ParseResponse for verification.
+//
+// Errors fall into three classes:
+//
+//   * Network/HTTP: connection refused, non-2xx status, etc.
+//   * Marshal/unmarshal: malformed response from a misconfigured TSA.
+//   * TSA-side rejection: the timestamp.Response has Status.Status
+//     != Granted; surface the FailInfo so an investigator can
+//     diagnose (e.g., bad-data-format, time-not-available).
 func (t *HTTPTSA) Sign(digest []byte) ([]byte, error) {
-	return nil, ErrHTTPTSANotImplemented
+	if t == nil || t.URL == "" {
+		return nil, errors.New("HTTPTSA: URL required")
+	}
+	hashAlg := t.HashAlg
+	if hashAlg == 0 {
+		hashAlg = crypto.SHA256
+	}
+
+	req := &timestamp.Request{
+		HashAlgorithm: hashAlg,
+		HashedMessage: digest,
+		Certificates:  true,
+	}
+	body, err := req.Marshal()
+	if err != nil {
+		return nil, fmt.Errorf("marshal TimeStampReq: %w", err)
+	}
+
+	httpReq, err := http.NewRequest(http.MethodPost, t.URL, bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("build http request: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", "application/timestamp-query")
+	httpReq.Header.Set("Accept", "application/timestamp-reply")
+	if t.Auth != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+t.Auth)
+	}
+
+	cli := t.HTTP
+	if cli == nil {
+		cli = &http.Client{Timeout: 30 * time.Second}
+	}
+	resp, err := cli.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("post TSR: %w", err)
+	}
+	defer resp.Body.Close() //nolint:errcheck
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return nil, fmt.Errorf("TSA returned %d: %s", resp.StatusCode,
+			truncateAnchor(string(body), 200))
+	}
+
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("read TSR: %w", err)
+	}
+
+	parsed, err := timestamp.ParseResponse(respBody)
+	if err != nil {
+		return nil, fmt.Errorf("parse TimeStampResp: %w", err)
+	}
+	// timestamp.ParseResponse returns the parsed Timestamp on
+	// success; it returns an error when the TSA rejected. The
+	// presence of a non-empty RawToken is the success signal.
+	if len(parsed.RawToken) == 0 {
+		return nil, errors.New("TSA returned empty token")
+	}
+	return parsed.RawToken, nil
+}
+
+// truncateAnchor mirrors the package's truncate helper for use in
+// HTTPTSA error formatting (the Encrypt/Decrypt path uses its own
+// truncate; keeping these separate avoids a cycle when one method
+// is removed).
+func truncateAnchor(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "..."
 }
 
 // AnchorEntry kind for tsa_anchor entries. Distinct from existing
