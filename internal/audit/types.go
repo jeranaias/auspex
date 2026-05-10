@@ -27,10 +27,10 @@ type Stage string
 
 // Recognized stage values.
 const (
-	StageAdmission   Stage = "ADMISSION"
-	StageInspection  Stage = "INSPECTION"
-	StageCommitment  Stage = "COMMITMENT"
-	StageRecord      Stage = "RECORD"
+	StageAdmission  Stage = "ADMISSION"
+	StageInspection Stage = "INSPECTION"
+	StageCommitment Stage = "COMMITMENT"
+	StageRecord     Stage = "RECORD"
 )
 
 // Outcome enumerates check outcomes recorded in entries.
@@ -51,12 +51,12 @@ type Kind string
 
 // Standard kinds.
 const (
-	KindCheckResult        Kind = "check_result"
-	KindToolInvocation     Kind = "tool_invocation"
-	KindFindingRegistered  Kind = "finding_registered"
-	KindStateTransition    Kind = "state_transition"
-	KindAmendmentProposed  Kind = "amendment_proposed"
-	KindAmendmentApplied   Kind = "amendment_applied"
+	KindCheckResult       Kind = "check_result"
+	KindToolInvocation    Kind = "tool_invocation"
+	KindFindingRegistered Kind = "finding_registered"
+	KindStateTransition   Kind = "state_transition"
+	KindAmendmentProposed Kind = "amendment_proposed"
+	KindAmendmentApplied  Kind = "amendment_applied"
 )
 
 // Entry is one row in an audit chain.
@@ -66,8 +66,8 @@ const (
 type Entry struct {
 	SchemaVersion int       `json:"schema_version"`
 	Sequence      uint64    `json:"sequence"`
-	PrevHMAC      string    `json:"prev_hmac"`           // hex; empty for genesis
-	ThisHMAC      string    `json:"this_hmac"`           // hex
+	PrevHMAC      string    `json:"prev_hmac"` // hex; empty for genesis
+	ThisHMAC      string    `json:"this_hmac"` // hex
 	Timestamp     time.Time `json:"timestamp"`
 	EngagementID  string    `json:"engagement_id"`
 

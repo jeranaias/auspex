@@ -61,21 +61,21 @@ func (NmapWrapper) SideEffectsDeclared() []string {
 // scripts (--script) and OS-fingerprinting (-O) cross into burn classes
 // the gate must approve separately.
 var allowedNmapArgs = map[string]bool{
-	"-sT":          true, // TCP connect-scan
-	"-sV":          true, // Version detection
-	"-Pn":          true, // Skip host discovery
-	"-n":           true, // No DNS
-	"-v":           true, // Verbose (logging only)
-	"-vv":          true, // Very verbose
-	"-T2":          true, // Polite timing
-	"-T3":          true, // Normal timing
-	"-T4":          true, // Aggressive timing
-	"--top-ports":  true,
-	"--max-rate":   true,
-	"--min-rate":   true,
-	"-p":           true, // Port spec
-	"--reason":     true,
-	"--open":       true,
+	"-sT":         true, // TCP connect-scan
+	"-sV":         true, // Version detection
+	"-Pn":         true, // Skip host discovery
+	"-n":          true, // No DNS
+	"-v":          true, // Verbose (logging only)
+	"-vv":         true, // Very verbose
+	"-T2":         true, // Polite timing
+	"-T3":         true, // Normal timing
+	"-T4":         true, // Aggressive timing
+	"--top-ports": true,
+	"--max-rate":  true,
+	"--min-rate":  true,
+	"-p":          true, // Port spec
+	"--reason":    true,
+	"--open":      true,
 }
 
 // Validate inspects Invocation params.

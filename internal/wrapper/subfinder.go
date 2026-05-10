@@ -60,20 +60,20 @@ func (SubfinderWrapper) SideEffectsDeclared() []string { return nil }
 //   - "-sources": specifying sources is allowed (legitimate filter)
 //     but a typo can degrade silently — accepted with a warning
 var allowedSubfinderArgs = map[string]bool{
-	"-d":          true, // domain
-	"-domain":     true,
-	"-dL":         true, // domain list file
-	"-list":       true,
-	"-recursive":  true,
-	"-r":          true,
-	"-sources":    true,
+	"-d":               true, // domain
+	"-domain":          true,
+	"-dL":              true, // domain list file
+	"-list":            true,
+	"-recursive":       true,
+	"-r":               true,
+	"-sources":         true,
 	"-exclude-sources": true,
-	"-all":        true,
-	"-timeout":    true,
-	"-max-time":   true,
-	"-silent":     true,
-	"-v":          true,
-	"-nW":         true, // no wildcard
+	"-all":             true,
+	"-timeout":         true,
+	"-max-time":        true,
+	"-silent":          true,
+	"-v":               true,
+	"-nW":              true, // no wildcard
 }
 
 // defaultSubfinderArgs is the conservative profile when params.args

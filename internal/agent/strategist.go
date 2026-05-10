@@ -110,9 +110,9 @@ func (s *Strategist) Propose(ctx context.Context, in ProposeInput) (*Plan, error
 // the model can pick a different approach.
 func (s *Strategist) Critique(ctx context.Context, in CritiqueInput) (*Plan, error) {
 	return s.Propose(ctx, ProposeInput{
-		EngagementID:   in.EngagementID,
-		Goal:           in.Goal,
-		PriorPlan:      in.PriorPlan,
+		EngagementID: in.EngagementID,
+		Goal:         in.Goal,
+		PriorPlan:    in.PriorPlan,
 		PriorCritiques: append(in.PriorCritiques, Critique{
 			StepID: in.RefusedStep.StepID,
 			Tool:   in.RefusedStep.Tool,

@@ -317,14 +317,14 @@ func validateWindows(w *Windows) ValidationErrors {
 }
 
 var validClassifications = map[string]bool{
-	"UNCLASS":                   true,
-	"UNCLASS//FOUO":             true,
-	"CONTROLLED_UNCLASSIFIED":   true,
-	"CUI":                       true,
-	"SECRET":                    true,
-	"SECRET//NOFORN":            true,
-	"TS":                        true,
-	"TS//SCI":                   true,
+	"UNCLASS":                 true,
+	"UNCLASS//FOUO":           true,
+	"CONTROLLED_UNCLASSIFIED": true,
+	"CUI":                     true,
+	"SECRET":                  true,
+	"SECRET//NOFORN":          true,
+	"TS":                      true,
+	"TS//SCI":                 true,
 }
 
 var validInferenceTiers = map[string]bool{

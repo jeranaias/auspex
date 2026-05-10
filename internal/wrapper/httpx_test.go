@@ -55,8 +55,8 @@ func TestHttpx_Validate_AllowlistEnforced(t *testing.T) {
 	}{
 		{"-status-code -title", false},
 		{"-tech-detect -follow-redirects", false},
-		{"-fuzz", true},                  // not in allowlist
-		{"-bb-stored-xss-probe", true},   // synthetic bad flag
+		{"-fuzz", true},                // not in allowlist
+		{"-bb-stored-xss-probe", true}, // synthetic bad flag
 	} {
 		err := (HttpxWrapper{}).Validate(Invocation{
 			Target: "https://acme.example",

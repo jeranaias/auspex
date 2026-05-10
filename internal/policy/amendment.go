@@ -77,10 +77,10 @@ func (s AmendmentShape) IsRecognized() bool {
 // file in the base policy at ProposedAt. Verification happens at gate
 // load time (PR 2.4 AmendmentAuthorityCheck).
 type Amendment struct {
-	SchemaVersion int    `yaml:"schema_version"`
-	AmendmentID   string `yaml:"amendment_id"`
-	EngagementID  string `yaml:"engagement_id"`
-	BaseHash      string `yaml:"base_hash"` // sha256:<hex> of canonical base policy
+	SchemaVersion int            `yaml:"schema_version"`
+	AmendmentID   string         `yaml:"amendment_id"`
+	EngagementID  string         `yaml:"engagement_id"`
+	BaseHash      string         `yaml:"base_hash"` // sha256:<hex> of canonical base policy
 	Shape         AmendmentShape `yaml:"shape"`
 
 	// ProposedBy is the operator identifier proposing the amendment.
@@ -102,8 +102,8 @@ type Amendment struct {
 
 	// Signature is the authorizing_official's Ed25519 signature over
 	// the canonical amendment form (with Signature and SignedBy zeroed).
-	Signature string `yaml:"signature,omitempty"`
-	SignedBy  string `yaml:"signed_by,omitempty"`
+	Signature string    `yaml:"signature,omitempty"`
+	SignedBy  string    `yaml:"signed_by,omitempty"`
 	SignedAt  time.Time `yaml:"signed_at,omitempty"`
 }
 
@@ -157,10 +157,10 @@ var (
 )
 
 // ValidateAmendment runs structural checks on a:
-//   * Shape is recognized
-//   * exactly one matching diff is populated
-//   * required fields (id, engagement_id, base_hash, reason, proposed_by)
-//   * shape-specific rules (Expansion may not remove anything)
+//   - Shape is recognized
+//   - exactly one matching diff is populated
+//   - required fields (id, engagement_id, base_hash, reason, proposed_by)
+//   - shape-specific rules (Expansion may not remove anything)
 //
 // Does NOT verify the signature — that's a separate path (verify with
 // the engagement's on-file authorizing_official key).

@@ -15,7 +15,7 @@ import (
 
 // Errors returned by store operations.
 var (
-	ErrNotFound      = errors.New("cleanup record not found")
+	ErrNotFound        = errors.New("cleanup record not found")
 	ErrAlreadyResolved = errors.New("cleanup record already resolved")
 )
 
@@ -260,13 +260,13 @@ type rowScanner interface {
 
 func scanRecord(row rowScanner) (*Record, error) {
 	var (
-		r              Record
-		kind           string
-		statusStr      string
-		requiredFor    string
-		createdAt      sql.NullTime
-		lastAttemptAt  sql.NullTime
-		resolvedAt     sql.NullTime
+		r             Record
+		kind          string
+		statusStr     string
+		requiredFor   string
+		createdAt     sql.NullTime
+		lastAttemptAt sql.NullTime
+		resolvedAt    sql.NullTime
 	)
 	err := row.Scan(
 		&r.ID, &r.EngagementID, &kind, &r.ScopeHandle, &r.ProducedByInvocation,

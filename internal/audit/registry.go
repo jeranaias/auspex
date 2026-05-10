@@ -82,9 +82,9 @@ type DiskRegistry struct {
 	// (HMAC-SHA-256's natural key size).
 	KeyBytes int
 
-	mu      sync.Mutex
-	cache   map[string]*Writer
-	closed  bool
+	mu     sync.Mutex
+	cache  map[string]*Writer
+	closed bool
 }
 
 // NewDiskRegistry constructs a DiskRegistry rooted at chainRoot with keys

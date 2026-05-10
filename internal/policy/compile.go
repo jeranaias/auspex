@@ -111,7 +111,7 @@ func buildPipeline(doc *Engagement, opts CompileOptions) []SignetCheck {
 				Config: compileScopeDrift(),
 			},
 			SignetCheck{
-				Check: "ContinuingConsentCheck",
+				Check:  "ContinuingConsentCheck",
 				Config: compileContinuingConsent(opts),
 			},
 			SignetCheck{

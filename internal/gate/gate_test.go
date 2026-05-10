@@ -50,8 +50,8 @@ func acmeSignetPolicy() *policy.SignetPolicy {
 			{
 				Check: "OOSAddressCheck",
 				Config: policy.OOSAddressCheckConfig{
-					InScopeNetworks: []string{"198.51.100.0/24"},
-					InScopeDomains:  []string{"acme.example/*"},
+					InScopeNetworks:    []string{"198.51.100.0/24"},
+					InScopeDomains:     []string{"acme.example/*"},
 					OutOfScopeNetworks: []string{"10.0.0.0/8"},
 					OutOfScopeDomains:  []string{"careers.acme.example"},
 				},

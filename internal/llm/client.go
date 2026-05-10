@@ -38,12 +38,12 @@ import (
 //
 // Generate runs a single completion. Implementations must:
 //
-//   * be deterministic given identical inputs (production:
+//   - be deterministic given identical inputs (production:
 //     fixed temperature + seed; tests: scripted)
-//   * surface model + token-usage telemetry on Response so the
+//   - surface model + token-usage telemetry on Response so the
 //     control plane's audit trail records which model served each
 //     agent decision
-//   * respect ctx cancellation — loops cancelling the parent
+//   - respect ctx cancellation — loops cancelling the parent
 //     context must terminate in-flight model calls
 type Client interface {
 	Generate(ctx context.Context, req Request) (*Response, error)

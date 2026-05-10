@@ -1,0 +1,50 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: go test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache: true
+
+      - name: Build all packages
+        run: go build ./...
+
+      - name: Run tests
+        run: go test -timeout 120s -race ./...
+
+      - name: Verify golden files unchanged
+        run: |
+          go build -o ./bin/auspex-policyc ./cmd/auspex-policyc
+          ./bin/auspex-policyc compile internal/policy/testdata/valid/acme-external.yaml > /tmp/regenerated.yaml
+          if ! diff -u internal/policy/testdata/golden/acme-external.signet.yaml /tmp/regenerated.yaml; then
+            echo "::error::Golden file diverged. Regenerate with:"
+            echo "::error::  ./bin/auspex-policyc compile testdata/valid/acme-external.yaml > testdata/golden/acme-external.signet.yaml"
+            exit 1
+          fi
+
+  smoke:
+    name: wrapper smoke harness
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache: true
+      - name: Smoke harness
+        run: go test -timeout 120s -count=1 ./test/wrapper-smoke/...

@@ -1,0 +1,89 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: cross-compile binaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        target:
+          - { goos: linux,   goarch: amd64 }
+          - { goos: linux,   goarch: arm64 }
+          - { goos: darwin,  goarch: amd64 }
+          - { goos: darwin,  goarch: arm64 }
+          - { goos: windows, goarch: amd64 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache: true
+
+      - name: Build all binaries
+        env:
+          GOOS: ${{ matrix.target.goos }}
+          GOARCH: ${{ matrix.target.goarch }}
+          CGO_ENABLED: "0"
+        run: |
+          set -e
+          mkdir -p dist
+          suffix=""
+          if [ "$GOOS" = "windows" ]; then
+            suffix=".exe"
+          fi
+          for cmd in \
+            auspex-agent auspex-audit auspex-commit auspex-control \
+            auspex-engagement auspex-gate auspex-policyc auspex-report \
+            auspex-run; do
+            go build -ldflags "-s -w -X main.Version=${GITHUB_REF_NAME}" \
+              -o "dist/${cmd}-${GOOS}-${GOARCH}${suffix}" \
+              "./cmd/${cmd}"
+          done
+
+      - name: Compute SHA-256 manifest
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: binaries-${{ matrix.target.goos }}-${{ matrix.target.goarch }}
+          path: dist/
+
+  release:
+    name: publish release
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist-merge
+
+      - name: Flatten artifacts
+        run: |
+          mkdir -p dist
+          find dist-merge -type f \( -name "auspex-*" -o -name "SHA256SUMS" \) \
+            -exec cp -t dist/ {} +
+          ls -la dist/
+
+      - name: Create GitHub release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "auspex ${GITHUB_REF_NAME}" \
+            --notes "Automated release from tag ${GITHUB_REF_NAME}." \
+            dist/*

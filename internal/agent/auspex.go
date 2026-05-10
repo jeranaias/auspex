@@ -20,12 +20,12 @@ import (
 // Runner adds the engagement-context wiring and HITL escalation
 // callbacks the bare Loop doesn't have:
 //
-//   * Per-step audit trail through audit.Registry
-//   * HITL callback fires on gate.DecisionEscalate; if the callback
+//   - Per-step audit trail through audit.Registry
+//   - HITL callback fires on gate.DecisionEscalate; if the callback
 //     returns a satisfying commitment receipt the step retries; if
 //     it returns nil the step is treated as refused and the loop
 //     re-plans
-//   * Event channel for streaming progress to the control-plane
+//   - Event channel for streaming progress to the control-plane
 //     SSE consumer
 //
 // The Runner does NOT swap in for the Loop's role of proposing —

@@ -96,8 +96,8 @@ func (c *OwnerResolutionCheck) Evaluate(req Request) Result {
 		Reason:   "UNRESOLVED_OWNER",
 		Check:    "OwnerResolutionCheck",
 		Detail: map[string]any{
-			"message":           "target host does not fall under any configured authority suffix",
-			"host":              host,
+			"message":            "target host does not fall under any configured authority suffix",
+			"host":               host,
 			"authority_suffixes": c.cfg.AuthoritySuffixes,
 		},
 	}

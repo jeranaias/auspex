@@ -112,11 +112,10 @@ type ProducedArtifact struct {
 	RequiredFor []string
 }
 
-
 // Finding is one structured discovery from a wrapper.
 type Finding struct {
-	Kind        string         `yaml:"kind"`              // e.g., "open_port", "service", "vulnerability"
-	Asset       string         `yaml:"asset"`             // address, URL, etc.
+	Kind        string         `yaml:"kind"`               // e.g., "open_port", "service", "vulnerability"
+	Asset       string         `yaml:"asset"`              // address, URL, etc.
 	Severity    string         `yaml:"severity,omitempty"` // info | low | medium | high | critical
 	Title       string         `yaml:"title,omitempty"`
 	Description string         `yaml:"description,omitempty"`

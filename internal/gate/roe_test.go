@@ -94,15 +94,15 @@ func TestROE_CaseInsensitiveRedLine(t *testing.T) {
 
 func TestActionToRedLine(t *testing.T) {
 	cases := map[string]string{
-		"social_eng":     "no_social_eng",
-		"phishing":       "no_social_eng",
-		"physical":       "no_physical",
-		"persistence":    "no_persistence",
-		"exfil":          "no_exfil",
-		"cred_reuse":     "no_cred_reuse",
-		"destruction":    "no_destruction",
-		"scan":           "",
-		"make_coffee":    "",
+		"social_eng":  "no_social_eng",
+		"phishing":    "no_social_eng",
+		"physical":    "no_physical",
+		"persistence": "no_persistence",
+		"exfil":       "no_exfil",
+		"cred_reuse":  "no_cred_reuse",
+		"destruction": "no_destruction",
+		"scan":        "",
+		"make_coffee": "",
 	}
 	for in, want := range cases {
 		if got := actionToRedLine(in); got != want {

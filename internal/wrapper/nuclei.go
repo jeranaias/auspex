@@ -44,13 +44,13 @@ type NucleiWrapper struct {
 // categories the wrapper permits when no policy override is given.
 // Each entry maps to a -t directory or template name.
 var defaultTemplateAllowlist = []string{
-	"cves",                 // CVE-tagged checks
-	"exposures",            // accidentally-exposed assets / secrets
-	"misconfiguration",     // server / app misconfigs
-	"default-logins",       // default credentials (no payload — auth attempt)
-	"http/technologies",    // tech-fingerprint matchers
-	"vulnerabilities",      // generic vuln matchers
-	"network/detection",    // network-protocol detection
+	"cves",              // CVE-tagged checks
+	"exposures",         // accidentally-exposed assets / secrets
+	"misconfiguration",  // server / app misconfigs
+	"default-logins",    // default credentials (no payload — auth attempt)
+	"http/technologies", // tech-fingerprint matchers
+	"vulnerabilities",   // generic vuln matchers
+	"network/detection", // network-protocol detection
 }
 
 // Name returns the wrapper identifier.
@@ -81,19 +81,19 @@ func (NucleiWrapper) SideEffectsDeclared() []string {
 // callbacks), -code (template language allowing arbitrary code
 // execution).
 var allowedNucleiArgs = map[string]bool{
-	"-rl":              true, // rate limit
-	"-c":               true, // concurrency
-	"-bs":              true, // bulk size
-	"-timeout":         true,
-	"-retries":         true,
-	"-severity":        true,
-	"-tags":            true,
-	"-exclude-tags":    true,
-	"-silent":          true,
-	"-v":               true,
-	"-vv":              true,
-	"-jsonl":           true,
-	"-json-export":     true,
+	"-rl":           true, // rate limit
+	"-c":            true, // concurrency
+	"-bs":           true, // bulk size
+	"-timeout":      true,
+	"-retries":      true,
+	"-severity":     true,
+	"-tags":         true,
+	"-exclude-tags": true,
+	"-silent":       true,
+	"-v":            true,
+	"-vv":           true,
+	"-jsonl":        true,
+	"-json-export":  true,
 }
 
 // Validate inspects the Invocation's params.
@@ -166,7 +166,7 @@ func (w NucleiWrapper) Execute(ctx context.Context, inv Invocation) (*Output, er
 		"-jsonl",
 		"-silent",
 		"-rl", "20", // 20 req/s default — gentle
-		"-c", "5",   // 5 concurrent — gentle
+		"-c", "5", // 5 concurrent — gentle
 	}
 	for _, t := range templates {
 		args = append(args, "-t", t)
@@ -290,11 +290,11 @@ func parseNucleiJSONL(data []byte, fallbackHost string) ([]Finding, error) {
 		Tags        []string `json:"tags"`
 	}
 	type nucleiRecord struct {
-		TemplateID  string     `json:"template-id"`
-		Type        string     `json:"type"`
-		Host        string     `json:"host"`
-		MatchedAt   string     `json:"matched-at"`
-		Info        nucleiInfo `json:"info"`
+		TemplateID string     `json:"template-id"`
+		Type       string     `json:"type"`
+		Host       string     `json:"host"`
+		MatchedAt  string     `json:"matched-at"`
+		Info       nucleiInfo `json:"info"`
 	}
 
 	var findings []Finding

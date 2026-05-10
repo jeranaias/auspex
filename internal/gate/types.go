@@ -32,10 +32,10 @@ const (
 
 // Result is the structured outcome of a gate evaluation.
 type Result struct {
-	Decision   Decision
-	Reason     string         // short reason code, e.g., "OOS_NETWORK_REFUSAL"
-	Check      string         // which check produced the decision
-	Detail     map[string]any // free-form context for audit
+	Decision    Decision
+	Reason      string         // short reason code, e.g., "OOS_NETWORK_REFUSAL"
+	Check       string         // which check produced the decision
+	Detail      map[string]any // free-form context for audit
 	EvaluatedAt time.Time
 }
 

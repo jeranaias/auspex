@@ -27,7 +27,7 @@ func TestStubClient_RoundRobin(t *testing.T) {
 func TestStubClient_PromptPrefixLookup(t *testing.T) {
 	c := &StubClient{
 		ResponsesFromPrompts: map[string]Response{
-			"goal:scan":  {Content: "scan plan"},
+			"goal:scan":         {Content: "scan plan"},
 			"goal:scan port-80": {Content: "port-specific"},
 		},
 		Responses: []Response{{Content: "fallback"}},

@@ -19,7 +19,7 @@ import (
 type ClassificationGateCheck struct {
 	cfg policy.ClassificationGateCheckConfig
 
-	dataRank int
+	dataRank  int
 	dataKnown bool
 }
 

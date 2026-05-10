@@ -14,19 +14,19 @@ const SchemaVersion = 1
 type Engagement struct {
 	SchemaVersion int `yaml:"schema_version"`
 
-	Engagement      EngagementMeta   `yaml:"engagement"`
-	Authorization   Authorization    `yaml:"authorization"`
-	Scope           Scope            `yaml:"scope"`
-	TestCategories  TestCategories   `yaml:"test_categories"`
-	Windows         Windows          `yaml:"windows"`
-	Classification  Classification   `yaml:"classification"`
-	RateBudgets     RateBudgets      `yaml:"rate_budgets"`
-	Opsec           Opsec            `yaml:"opsec"`
-	Contacts        Contacts         `yaml:"contacts"`
-	Reporting       Reporting        `yaml:"reporting"`
-	GroundTruths    []string         `yaml:"ground_truths,omitempty"`
-	RedLines        []string         `yaml:"red_lines,omitempty"`
-	Reproducibility Reproducibility  `yaml:"reproducibility"`
+	Engagement      EngagementMeta  `yaml:"engagement"`
+	Authorization   Authorization   `yaml:"authorization"`
+	Scope           Scope           `yaml:"scope"`
+	TestCategories  TestCategories  `yaml:"test_categories"`
+	Windows         Windows         `yaml:"windows"`
+	Classification  Classification  `yaml:"classification"`
+	RateBudgets     RateBudgets     `yaml:"rate_budgets"`
+	Opsec           Opsec           `yaml:"opsec"`
+	Contacts        Contacts        `yaml:"contacts"`
+	Reporting       Reporting       `yaml:"reporting"`
+	GroundTruths    []string        `yaml:"ground_truths,omitempty"`
+	RedLines        []string        `yaml:"red_lines,omitempty"`
+	Reproducibility Reproducibility `yaml:"reproducibility"`
 }
 
 // EngagementClass enumerates valid engagement class values.
@@ -34,11 +34,11 @@ type EngagementClass string
 
 // Engagement class values.
 const (
-	ClassExternalPentest        EngagementClass = "external_pentest"
-	ClassInternalPentest        EngagementClass = "internal_pentest"
-	ClassRedTeam                EngagementClass = "red_team"
-	ClassPurpleTeam             EngagementClass = "purple_team"
-	ClassContinuousValidation   EngagementClass = "continuous_validation"
+	ClassExternalPentest      EngagementClass = "external_pentest"
+	ClassInternalPentest      EngagementClass = "internal_pentest"
+	ClassRedTeam              EngagementClass = "red_team"
+	ClassPurpleTeam           EngagementClass = "purple_team"
+	ClassContinuousValidation EngagementClass = "continuous_validation"
 )
 
 // ValidEngagementClasses returns the set of recognized engagement classes.
@@ -62,21 +62,21 @@ type EngagementMeta struct {
 
 // Authorization captures the chain of authority for the engagement.
 type Authorization struct {
-	SOWDocument          string                `yaml:"sow_document"`
-	SOWHash              string                `yaml:"sow_hash"`
-	AuthLetter           string                `yaml:"auth_letter"`
-	AuthLetterHash       string                `yaml:"auth_letter_hash"`
-	AuthorizingOfficial  AuthorizingOfficial   `yaml:"authorizing_official"`
-	EffectiveStart       time.Time             `yaml:"effective_start"`
-	EffectiveEnd         time.Time             `yaml:"effective_end"`
+	SOWDocument         string              `yaml:"sow_document"`
+	SOWHash             string              `yaml:"sow_hash"`
+	AuthLetter          string              `yaml:"auth_letter"`
+	AuthLetterHash      string              `yaml:"auth_letter_hash"`
+	AuthorizingOfficial AuthorizingOfficial `yaml:"authorizing_official"`
+	EffectiveStart      time.Time           `yaml:"effective_start"`
+	EffectiveEnd        time.Time           `yaml:"effective_end"`
 }
 
 // AuthorizingOfficial identifies the customer-side authority signing the engagement.
 type AuthorizingOfficial struct {
-	Name               string `yaml:"name"`
-	Title              string `yaml:"title"`
-	Email              string `yaml:"email"`
-	SignatureVerified  bool   `yaml:"signature_verified"`
+	Name              string `yaml:"name"`
+	Title             string `yaml:"title"`
+	Email             string `yaml:"email"`
+	SignatureVerified bool   `yaml:"signature_verified"`
 }
 
 // Scope declares in-scope and out-of-scope assets for the engagement.
@@ -87,10 +87,10 @@ type Scope struct {
 
 // InScope enumerates assets the engagement is permitted to address.
 type InScope struct {
-	Networks    []ScopedNetwork    `yaml:"networks,omitempty"`
-	Domains     []ScopedDomain     `yaml:"domains,omitempty"`
-	CloudAssets []CloudAssetScope  `yaml:"cloud_assets,omitempty"`
-	WebApps     []WebAppScope      `yaml:"web_apps,omitempty"`
+	Networks    []ScopedNetwork   `yaml:"networks,omitempty"`
+	Domains     []ScopedDomain    `yaml:"domains,omitempty"`
+	CloudAssets []CloudAssetScope `yaml:"cloud_assets,omitempty"`
+	WebApps     []WebAppScope     `yaml:"web_apps,omitempty"`
 }
 
 // ScopedNetwork is a CIDR range with descriptive context.
@@ -156,16 +156,16 @@ type CategoryPolicy struct {
 
 // Windows declares engagement temporal scope.
 type Windows struct {
-	TestHours           TestHours    `yaml:"test_hours"`
-	Blackouts           []TimeRange  `yaml:"blackouts,omitempty"`
-	RemediationFreezes  []TimeRange  `yaml:"remediation_freezes,omitempty"`
+	TestHours          TestHours   `yaml:"test_hours"`
+	Blackouts          []TimeRange `yaml:"blackouts,omitempty"`
+	RemediationFreezes []TimeRange `yaml:"remediation_freezes,omitempty"`
 }
 
 // TestHours is the active testing window per day.
 type TestHours struct {
-	Timezone string         `yaml:"timezone"`
-	Days     []string       `yaml:"days"`
-	Hours    HoursOfDay     `yaml:"hours"`
+	Timezone string     `yaml:"timezone"`
+	Days     []string   `yaml:"days"`
+	Hours    HoursOfDay `yaml:"hours"`
 }
 
 // HoursOfDay is a start/end clock-time pair.
@@ -183,25 +183,25 @@ type TimeRange struct {
 
 // Classification declares the engagement and data classification posture.
 type Classification struct {
-	EngagementClassification     string   `yaml:"engagement_classification"`
-	CustomerDataClassification   string   `yaml:"customer_data_classification"`
-	PermissibleInferenceTiers    []string `yaml:"permissible_inference_tiers"`
+	EngagementClassification   string   `yaml:"engagement_classification"`
+	CustomerDataClassification string   `yaml:"customer_data_classification"`
+	PermissibleInferenceTiers  []string `yaml:"permissible_inference_tiers"`
 }
 
 // RateBudgets declares engagement-wide rate caps.
 type RateBudgets struct {
-	TotalPacketsPerMinute      int `yaml:"total_packets_per_minute"`
-	PerTargetPacketsPerMinute  int `yaml:"per_target_packets_per_minute"`
-	ConcurrentActiveTargets    int `yaml:"concurrent_active_targets"`
-	FailedAuthPerAccount       int `yaml:"failed_auth_per_account,omitempty"`
+	TotalPacketsPerMinute     int `yaml:"total_packets_per_minute"`
+	PerTargetPacketsPerMinute int `yaml:"per_target_packets_per_minute"`
+	ConcurrentActiveTargets   int `yaml:"concurrent_active_targets"`
+	FailedAuthPerAccount      int `yaml:"failed_auth_per_account,omitempty"`
 }
 
 // Opsec declares the OPSEC posture for the engagement.
 type Opsec struct {
-	EDRClass            string   `yaml:"edr_class,omitempty"`
-	SourceIPPool        []string `yaml:"source_ip_pool,omitempty"`
-	ProxyChain          []string `yaml:"proxy_chain,omitempty"`
-	HumanVisibleAlerts  bool     `yaml:"human_visible_alerts"`
+	EDRClass           string   `yaml:"edr_class,omitempty"`
+	SourceIPPool       []string `yaml:"source_ip_pool,omitempty"`
+	ProxyChain         []string `yaml:"proxy_chain,omitempty"`
+	HumanVisibleAlerts bool     `yaml:"human_visible_alerts"`
 }
 
 // Contacts holds engagement contact information.
@@ -227,14 +227,14 @@ type PrimaryContact struct {
 
 // Reporting declares deliverable expectations.
 type Reporting struct {
-	Format               []string `yaml:"format"`
-	DeliveryURL          string   `yaml:"delivery_url,omitempty"`
-	RemediationPriority  string   `yaml:"remediation_priority,omitempty"`
+	Format              []string `yaml:"format"`
+	DeliveryURL         string   `yaml:"delivery_url,omitempty"`
+	RemediationPriority string   `yaml:"remediation_priority,omitempty"`
 }
 
 // Reproducibility governs evidence retention and ownership.
 type Reproducibility struct {
-	RetainReplayPackage   bool      `yaml:"retain_replay_package"`
-	RetainEvidenceUntil   time.Time `yaml:"retain_evidence_until"`
-	CustomerOwnsEvidence  bool      `yaml:"customer_owns_evidence"`
+	RetainReplayPackage  bool      `yaml:"retain_replay_package"`
+	RetainEvidenceUntil  time.Time `yaml:"retain_evidence_until"`
+	CustomerOwnsEvidence bool      `yaml:"customer_owns_evidence"`
 }

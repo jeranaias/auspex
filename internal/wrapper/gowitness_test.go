@@ -50,10 +50,10 @@ func TestGowitness_Validate_RequiresTarget(t *testing.T) {
 
 func TestGowitness_NormalizeURL(t *testing.T) {
 	cases := map[string]string{
-		"https://example.com":           "https://example.com",
-		"http://example.com":            "http://example.com",
-		"example.com":                   "https://example.com",
-		"  api.example.com   ":          "https://api.example.com",
+		"https://example.com":  "https://example.com",
+		"http://example.com":   "http://example.com",
+		"example.com":          "https://example.com",
+		"  api.example.com   ": "https://api.example.com",
 	}
 	for in, want := range cases {
 		if got := normalizeURLForGowitness(in); got != want {

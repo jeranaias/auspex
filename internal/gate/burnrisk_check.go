@@ -56,10 +56,10 @@ func (c *BurnRiskCheck) Evaluate(req Request) Result {
 			Reason:   "BURN_OK",
 			Check:    c.Name(),
 			Detail: map[string]any{
-				"burn_class":         burn.String(),
+				"burn_class":           burn.String(),
 				"engagement_threshold": threshold.String(),
 				"effective_threshold":  effective.String(),
-				"edr_class":          strings.ToLower(c.cfg.EDRClass),
+				"edr_class":            strings.ToLower(c.cfg.EDRClass),
 			},
 		}
 	case delta == 1:
@@ -68,11 +68,11 @@ func (c *BurnRiskCheck) Evaluate(req Request) Result {
 			Reason:   "BURN_RISK_ELEVATED",
 			Check:    c.Name(),
 			Detail: map[string]any{
-				"message": "wrapper burn class one level above effective threshold; HITL approval required",
-				"burn_class":         burn.String(),
+				"message":              "wrapper burn class one level above effective threshold; HITL approval required",
+				"burn_class":           burn.String(),
 				"engagement_threshold": threshold.String(),
 				"effective_threshold":  effective.String(),
-				"edr_class":          strings.ToLower(c.cfg.EDRClass),
+				"edr_class":            strings.ToLower(c.cfg.EDRClass),
 			},
 		}
 	default:
@@ -83,10 +83,10 @@ func (c *BurnRiskCheck) Evaluate(req Request) Result {
 			Detail: map[string]any{
 				"message": "wrapper burn class exceeds effective threshold by " +
 					rankDeltaLabel(delta),
-				"burn_class":         burn.String(),
+				"burn_class":           burn.String(),
 				"engagement_threshold": threshold.String(),
 				"effective_threshold":  effective.String(),
-				"edr_class":          strings.ToLower(c.cfg.EDRClass),
+				"edr_class":            strings.ToLower(c.cfg.EDRClass),
 			},
 		}
 	}

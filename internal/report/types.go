@@ -18,12 +18,12 @@ type Report struct {
 	GeneratedAt   time.Time `yaml:"generated_at" json:"generated_at"`
 	GeneratedBy   string    `yaml:"generated_by,omitempty" json:"generated_by,omitempty"`
 
-	Engagement       EngagementSummary `yaml:"engagement" json:"engagement"`
-	StateTimeline    []StateTransition `yaml:"state_timeline" json:"state_timeline"`
-	GateActivity     GateActivitySummary `yaml:"gate_activity" json:"gate_activity"`
-	Invocations      []InvocationSummary `yaml:"invocations" json:"invocations"`
-	Findings         []FindingSummary    `yaml:"findings" json:"findings"`
-	AuditChain       AuditChainSummary   `yaml:"audit_chain" json:"audit_chain"`
+	Engagement    EngagementSummary   `yaml:"engagement" json:"engagement"`
+	StateTimeline []StateTransition   `yaml:"state_timeline" json:"state_timeline"`
+	GateActivity  GateActivitySummary `yaml:"gate_activity" json:"gate_activity"`
+	Invocations   []InvocationSummary `yaml:"invocations" json:"invocations"`
+	Findings      []FindingSummary    `yaml:"findings" json:"findings"`
+	AuditChain    AuditChainSummary   `yaml:"audit_chain" json:"audit_chain"`
 
 	// Narrative is the Mercury-generated prose bundle. Optional;
 	// reports built without an agent run leave it nil and the
@@ -34,13 +34,13 @@ type Report struct {
 
 // EngagementSummary is the read-only projection of engagement-level metadata.
 type EngagementSummary struct {
-	ID              string    `yaml:"id" json:"id"`
-	State           string    `yaml:"state" json:"state"`
-	PolicyHash      string    `yaml:"policy_hash" json:"policy_hash"`
-	PolicySignedBy  string    `yaml:"policy_signed_by" json:"policy_signed_by"`
-	PolicyVersion   int       `yaml:"policy_version" json:"policy_version"`
-	CreatedAt       time.Time `yaml:"created_at" json:"created_at"`
-	StateChangedAt  time.Time `yaml:"state_changed_at" json:"state_changed_at"`
+	ID             string    `yaml:"id" json:"id"`
+	State          string    `yaml:"state" json:"state"`
+	PolicyHash     string    `yaml:"policy_hash" json:"policy_hash"`
+	PolicySignedBy string    `yaml:"policy_signed_by" json:"policy_signed_by"`
+	PolicyVersion  int       `yaml:"policy_version" json:"policy_version"`
+	CreatedAt      time.Time `yaml:"created_at" json:"created_at"`
+	StateChangedAt time.Time `yaml:"state_changed_at" json:"state_changed_at"`
 }
 
 // StateTransition is one row in the engagement's lifecycle timeline.
@@ -55,10 +55,10 @@ type StateTransition struct {
 
 // GateActivitySummary aggregates gate decisions over the engagement.
 type GateActivitySummary struct {
-	TotalDecisions   int `yaml:"total_decisions" json:"total_decisions"`
-	AllowCount       int `yaml:"allow_count" json:"allow_count"`
-	RefuseCount      int `yaml:"refuse_count" json:"refuse_count"`
-	EscalateCount    int `yaml:"escalate_count" json:"escalate_count"`
+	TotalDecisions int `yaml:"total_decisions" json:"total_decisions"`
+	AllowCount     int `yaml:"allow_count" json:"allow_count"`
+	RefuseCount    int `yaml:"refuse_count" json:"refuse_count"`
+	EscalateCount  int `yaml:"escalate_count" json:"escalate_count"`
 
 	// RefusalsByCheck shows which checks fired most often.
 	RefusalsByCheck map[string]int `yaml:"refusals_by_check,omitempty" json:"refusals_by_check,omitempty"`
@@ -69,16 +69,16 @@ type GateActivitySummary struct {
 
 // InvocationSummary is a per-tool-invocation entry.
 type InvocationSummary struct {
-	InvocationID  string    `yaml:"invocation_id" json:"invocation_id"`
-	Tool          string    `yaml:"tool" json:"tool"`
-	Target        string    `yaml:"target" json:"target"`
-	ExitCode      int       `yaml:"exit_code" json:"exit_code"`
-	FindingCount  int       `yaml:"finding_count" json:"finding_count"`
-	BundleHash    string    `yaml:"bundle_hash" json:"bundle_hash"`
-	EvidenceDir   string    `yaml:"evidence_dir,omitempty" json:"evidence_dir,omitempty"`
-	StartedAt     time.Time `yaml:"started_at" json:"started_at"`
-	CompletedAt   time.Time `yaml:"completed_at" json:"completed_at"`
-	DurationMS    int64     `yaml:"duration_ms" json:"duration_ms"`
+	InvocationID string    `yaml:"invocation_id" json:"invocation_id"`
+	Tool         string    `yaml:"tool" json:"tool"`
+	Target       string    `yaml:"target" json:"target"`
+	ExitCode     int       `yaml:"exit_code" json:"exit_code"`
+	FindingCount int       `yaml:"finding_count" json:"finding_count"`
+	BundleHash   string    `yaml:"bundle_hash" json:"bundle_hash"`
+	EvidenceDir  string    `yaml:"evidence_dir,omitempty" json:"evidence_dir,omitempty"`
+	StartedAt    time.Time `yaml:"started_at" json:"started_at"`
+	CompletedAt  time.Time `yaml:"completed_at" json:"completed_at"`
+	DurationMS   int64     `yaml:"duration_ms" json:"duration_ms"`
 }
 
 // FindingSummary is a deduplicated finding across all invocations.
@@ -98,10 +98,10 @@ type FindingSummary struct {
 
 // AuditChainSummary describes the integrity-verified audit chain.
 type AuditChainSummary struct {
-	Path           string    `yaml:"path,omitempty" json:"path,omitempty"`
-	EntryCount     uint64    `yaml:"entry_count" json:"entry_count"`
-	EarliestEntry  time.Time `yaml:"earliest_entry,omitempty" json:"earliest_entry,omitempty"`
-	LatestEntry    time.Time `yaml:"latest_entry,omitempty" json:"latest_entry,omitempty"`
-	Verified       bool      `yaml:"verified" json:"verified"`
-	VerifyDetail   string    `yaml:"verify_detail,omitempty" json:"verify_detail,omitempty"`
+	Path          string    `yaml:"path,omitempty" json:"path,omitempty"`
+	EntryCount    uint64    `yaml:"entry_count" json:"entry_count"`
+	EarliestEntry time.Time `yaml:"earliest_entry,omitempty" json:"earliest_entry,omitempty"`
+	LatestEntry   time.Time `yaml:"latest_entry,omitempty" json:"latest_entry,omitempty"`
+	Verified      bool      `yaml:"verified" json:"verified"`
+	VerifyDetail  string    `yaml:"verify_detail,omitempty" json:"verify_detail,omitempty"`
 }

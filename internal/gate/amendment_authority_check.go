@@ -11,8 +11,8 @@ import (
 // v0.x scope (this PR — gate.AmendmentAuthorityCheck): structural.
 // Each receipt must have:
 //
-//   * a non-empty Signature
-//   * SignedBy == AOIdentity from policy compile time
+//   - a non-empty Signature
+//   - SignedBy == AOIdentity from policy compile time
 //
 // Cryptographic re-verification of the AO signature against the
 // canonical amendment bytes requires the amendment file content,

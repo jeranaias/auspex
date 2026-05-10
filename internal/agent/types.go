@@ -71,11 +71,11 @@ type ProposeInput struct {
 
 // CritiqueInput is the agent's view when re-planning after a refuse.
 type CritiqueInput struct {
-	EngagementID  string
-	Goal          string
-	PriorPlan     *Plan
-	RefusedStep   Step
-	GateResult    gate.Result
+	EngagementID   string
+	Goal           string
+	PriorPlan      *Plan
+	RefusedStep    Step
+	GateResult     gate.Result
 	PriorCritiques []Critique
 }
 
@@ -170,12 +170,12 @@ type Outcome struct {
 // invocation that ran. Used by Mercury (PR 4.5) to assemble the
 // findings narrative.
 type ExecutedStep struct {
-	Step          Step
-	GateDecision  gate.Decision
-	GateCheck     string
-	InvocationID  string
-	BundleHash    string
-	FindingCount  int
-	StartedAt     time.Time
-	CompletedAt   time.Time
+	Step         Step
+	GateDecision gate.Decision
+	GateCheck    string
+	InvocationID string
+	BundleHash   string
+	FindingCount int
+	StartedAt    time.Time
+	CompletedAt  time.Time
 }

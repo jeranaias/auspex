@@ -16,10 +16,10 @@ import (
 
 // Errors returned by issue / verify operations.
 var (
-	ErrUnsigned         = errors.New("receipt is not signed")
-	ErrSignatureInvalid = errors.New("receipt signature does not verify")
-	ErrExpired          = errors.New("receipt has expired")
-	ErrRequestMismatch  = errors.New("receipt does not bind to this request")
+	ErrUnsigned           = errors.New("receipt is not signed")
+	ErrSignatureInvalid   = errors.New("receipt signature does not verify")
+	ErrExpired            = errors.New("receipt has expired")
+	ErrRequestMismatch    = errors.New("receipt does not bind to this request")
 	ErrEngagementMismatch = errors.New("receipt is for a different engagement")
 )
 
