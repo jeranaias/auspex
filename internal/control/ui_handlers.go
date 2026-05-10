@@ -12,12 +12,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jeranaias/auspex/internal/amendmentstore"
 	"github.com/jeranaias/auspex/internal/audit"
 	"github.com/jeranaias/auspex/internal/cleanup"
 	"github.com/jeranaias/auspex/internal/commitment"
 	"github.com/jeranaias/auspex/internal/control/ui"
 	"github.com/jeranaias/auspex/internal/engagement"
 	"github.com/jeranaias/auspex/internal/gate"
+	"github.com/jeranaias/auspex/internal/policy"
 	"github.com/jeranaias/auspex/internal/report"
 	"github.com/jeranaias/auspex/internal/wrapper"
 )
@@ -44,6 +46,9 @@ type templateData struct {
 	AuditChainStatus     string
 	AuditChainEntries    uint64
 	InvokeResult         *uiInvokeResult
+	Amendments           []amendmentstore.Record
+	AmendmentShapes      []string
+	AmendmentReceipts    []policy.AmendmentReceipt
 }
 
 // uiInvokeResult is the post-invoke flash payload rendered on the detail page.

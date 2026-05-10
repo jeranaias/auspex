@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jeranaias/auspex/internal/amendmentstore"
 	"github.com/jeranaias/auspex/internal/audit"
 	"github.com/jeranaias/auspex/internal/cleanup"
 	"github.com/jeranaias/auspex/internal/engagement"
@@ -65,6 +66,10 @@ type Server struct {
 	// disabled. Required for federal deployments.
 	evidenceKeys evidence.KeyRegistry
 
+	// amendments persists proposed/signed/applied amendments per
+	// engagement. Optional; when nil, the amendment UI returns 503.
+	amendments amendmentstore.Store
+
 	logger *log.Logger
 }
 
@@ -107,6 +112,11 @@ type ServerConfig struct {
 	// tests and demos work unchanged.
 	EvidenceKeyRegistry evidence.KeyRegistry
 
+	// AmendmentStore (optional) persists proposed/signed/applied
+	// amendments per engagement. When nil, /ui/engagements/{id}/amendments
+	// returns 503.
+	AmendmentStore amendmentstore.Store
+
 	// Logger; defaults to stderr.
 	Logger *log.Logger
 }
@@ -137,6 +147,7 @@ func New(cfg ServerConfig) (*Server, error) {
 		evidenceRoot:    cfg.EvidenceRoot,
 		cleanupStore:    cfg.CleanupStore,
 		evidenceKeys:    cfg.EvidenceKeyRegistry,
+		amendments:      cfg.AmendmentStore,
 		logger:          cfg.Logger,
 	}, nil
 }
@@ -168,6 +179,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /ui/engagements/{id}", s.uiAuthMiddleware(http.HandlerFunc(s.handleUIEngagementDetail)))
 	mux.Handle("POST /ui/engagements/{id}/transition", s.uiAuthMiddleware(http.HandlerFunc(s.handleUITransitionPost)))
 	mux.Handle("POST /ui/engagements/{id}/invoke", s.uiAuthMiddleware(http.HandlerFunc(s.handleUIInvokePost)))
+	mux.Handle("GET /ui/engagements/{id}/amendments", s.uiAuthMiddleware(http.HandlerFunc(s.handleUIAmendments)))
+	mux.Handle("POST /ui/engagements/{id}/amendments", s.uiAuthMiddleware(http.HandlerFunc(s.handleUIAmendmentsPost)))
 
 	// Logging + recovery wraps everything
 	return s.loggingMiddleware(s.recoveryMiddleware(mux))

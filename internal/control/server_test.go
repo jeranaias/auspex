@@ -129,6 +129,9 @@ func setupHarnessWith(t *testing.T, overrides ServerConfig) *testHarness {
 	if overrides.EvidenceKeyRegistry != nil {
 		cfg.EvidenceKeyRegistry = overrides.EvidenceKeyRegistry
 	}
+	if overrides.AmendmentStore != nil {
+		cfg.AmendmentStore = overrides.AmendmentStore
+	}
 	srv, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
