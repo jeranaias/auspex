@@ -24,6 +24,12 @@ type Report struct {
 	Invocations      []InvocationSummary `yaml:"invocations" json:"invocations"`
 	Findings         []FindingSummary    `yaml:"findings" json:"findings"`
 	AuditChain       AuditChainSummary   `yaml:"audit_chain" json:"audit_chain"`
+
+	// Narrative is the Mercury-generated prose bundle. Optional;
+	// reports built without an agent run leave it nil and the
+	// renderers skip the narrative sections. Populated by the
+	// auspex-agent run flow before RenderMarkdown / RenderHTML.
+	Narrative *Narrative `yaml:"narrative,omitempty" json:"narrative,omitempty"`
 }
 
 // EngagementSummary is the read-only projection of engagement-level metadata.
