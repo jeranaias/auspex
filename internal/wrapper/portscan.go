@@ -146,9 +146,9 @@ func (w PortScanWrapper) Execute(ctx context.Context, inv Invocation) (*Output, 
 				Severity: "info",
 				Title:    fmt.Sprintf("TCP/%d open (%s)", r.port, serviceName(r.port)),
 				Detail: map[string]any{
-					"port":     r.port,
-					"protocol": "tcp",
-					"service":  serviceName(r.port),
+					"port":       r.port,
+					"protocol":   "tcp",
+					"service":    serviceName(r.port),
 					"latency_ms": r.latencyMS,
 				},
 			})
@@ -283,9 +283,10 @@ func scanOne(ctx context.Context, host string, port int, timeout time.Duration) 
 // normalizeTargetHost strips URL scheme/path/port from a target.
 //
 // Examples:
-//   "10.0.0.1"               -> "10.0.0.1"
-//   "https://acme.example/x" -> "acme.example"
-//   "acme.example:443"       -> "acme.example"
+//
+//	"10.0.0.1"               -> "10.0.0.1"
+//	"https://acme.example/x" -> "acme.example"
+//	"acme.example:443"       -> "acme.example"
 func normalizeTargetHost(t string) string {
 	t = strings.TrimSpace(t)
 	if i := strings.Index(t, "://"); i >= 0 {

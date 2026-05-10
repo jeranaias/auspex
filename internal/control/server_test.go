@@ -39,15 +39,15 @@ func fixedKeypair(seed byte) (ed25519.PublicKey, ed25519.PrivateKey) {
 // already created. Returns the test server URL, a valid bearer token, and
 // the engagement ID.
 type testHarness struct {
-	URL          string
-	Token        string
-	EngagementID string
-	OperatorPriv ed25519.PrivateKey
-	OperatorPub  ed25519.PublicKey
-	ApproverPub  ed25519.PublicKey
-	ApproverPriv ed25519.PrivateKey
+	URL           string
+	Token         string
+	EngagementID  string
+	OperatorPriv  ed25519.PrivateKey
+	OperatorPub   ed25519.PublicKey
+	ApproverPub   ed25519.PublicKey
+	ApproverPriv  ed25519.PrivateKey
 	PolicyContent string
-	Cleanup      func()
+	Cleanup       func()
 }
 
 func setupHarness(t *testing.T) *testHarness {

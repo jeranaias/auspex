@@ -68,26 +68,26 @@ func (SliverWrapper) SideEffectsDeclared() []string {
 // allowedSliverArgs is the strict allowlist on generate-flag overrides.
 //
 // Excluded:
-//   * --debug         changes the implant character; debug builds
-//                     embed symbols that change attribution surfaces
-//   * --evasion       evasion modes alter the operator's audit
-//                     story for "what did the implant do at runtime"
-//   * --skip-symbols  similar attribution concern
-//   * --canary        canary domain config — wrapper-side concern
-//                     that needs separate gate authority
+//   - --debug         changes the implant character; debug builds
+//     embed symbols that change attribution surfaces
+//   - --evasion       evasion modes alter the operator's audit
+//     story for "what did the implant do at runtime"
+//   - --skip-symbols  similar attribution concern
+//   - --canary        canary domain config — wrapper-side concern
+//     that needs separate gate authority
 //
 // Allowed:
 var allowedSliverArgs = map[string]bool{
-	"--mtls":         true,
-	"--http":         true,
-	"--https":        true,
-	"--dns":          true,
-	"--os":           true,
-	"--arch":         true,
-	"--format":       true,
-	"--save":         true, // wrapper sets this; allowed if operator overrides
-	"--profile":      true,
-	"--name":         true,
+	"--mtls":    true,
+	"--http":    true,
+	"--https":   true,
+	"--dns":     true,
+	"--os":      true,
+	"--arch":    true,
+	"--format":  true,
+	"--save":    true, // wrapper sets this; allowed if operator overrides
+	"--profile": true,
+	"--name":    true,
 }
 
 // Validate inspects the Invocation's params.
@@ -216,13 +216,13 @@ func (w SliverWrapper) Execute(ctx context.Context, inv Invocation) (*Output, er
 			Title:       "Sliver implant generated: " + implantName,
 			Description: "C2 implant binary generated; deployment is a separate operator action.",
 			Detail: map[string]any{
-				"implant_name":  implantName,
-				"implant_path":  implantPath,
-				"implant_hash":  implantHash,
-				"implant_size":  implantSize,
+				"implant_name":    implantName,
+				"implant_path":    implantPath,
+				"implant_hash":    implantHash,
+				"implant_size":    implantSize,
 				"listener_target": inv.Target,
-				"os":            osStr,
-				"arch":          archStr,
+				"os":              osStr,
+				"arch":            archStr,
 			},
 		})
 

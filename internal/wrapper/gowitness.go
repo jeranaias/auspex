@@ -259,9 +259,9 @@ func scanScreenshots(dir, target string) ([]Finding, []string, error) {
 			Severity: "info",
 			Title:    "Screenshot captured: " + name,
 			Detail: map[string]any{
-				"evidence_path":    full,
-				"perceptual_hash":  "sha256:" + hex.EncodeToString(sum[:]),
-				"size_bytes":       len(hashBytes),
+				"evidence_path":   full,
+				"perceptual_hash": "sha256:" + hex.EncodeToString(sum[:]),
+				"size_bytes":      len(hashBytes),
 			},
 		})
 	}

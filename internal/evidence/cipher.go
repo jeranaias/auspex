@@ -23,8 +23,8 @@ const nonceLength = 12
 
 // Errors returned by the cipher.
 var (
-	ErrKeyLength      = errors.New("evidence cipher: key must be 32 bytes (AES-256)")
-	ErrNonceMissing   = errors.New("evidence cipher: blob shorter than nonce")
+	ErrKeyLength       = errors.New("evidence cipher: key must be 32 bytes (AES-256)")
+	ErrNonceMissing    = errors.New("evidence cipher: blob shorter than nonce")
 	ErrCiphertextEmpty = errors.New("evidence cipher: ciphertext empty after nonce")
 )
 

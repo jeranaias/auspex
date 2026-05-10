@@ -30,13 +30,13 @@ import (
 // Narrative shape (the four sections every federal-grade report
 // must carry):
 //
-//   * ExecutiveSummary  -- 3-5 sentences for the AO's reader
-//   * Methodology        -- how the engagement proceeded; tools,
-//                           targets, timeline
-//   * FindingsCommentary -- per-finding context (operator-ready
-//                           interpretation distinct from the raw
-//                           tool output)
-//   * Recommendations    -- prioritized remediation guidance
+//   - ExecutiveSummary  -- 3-5 sentences for the AO's reader
+//   - Methodology        -- how the engagement proceeded; tools,
+//     targets, timeline
+//   - FindingsCommentary -- per-finding context (operator-ready
+//     interpretation distinct from the raw
+//     tool output)
+//   - Recommendations    -- prioritized remediation guidance
 //
 // Mercury is NOT in the gate's authority chain. It cannot fire a
 // tool invocation or change scope. It only writes prose against

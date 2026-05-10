@@ -18,13 +18,13 @@ import "time"
 // same Narrative. Model field records which model served the run
 // for audit cross-reference.
 type Narrative struct {
-	GeneratedBy        string                 `yaml:"generated_by" json:"generated_by"`
-	Model              string                 `yaml:"model,omitempty" json:"model,omitempty"`
-	GeneratedAt        time.Time              `yaml:"generated_at" json:"generated_at"`
-	ExecutiveSummary   string                 `yaml:"executive_summary" json:"executive_summary"`
-	Methodology        string                 `yaml:"methodology" json:"methodology"`
-	FindingsCommentary []FindingCommentary    `yaml:"findings_commentary,omitempty" json:"findings_commentary,omitempty"`
-	Recommendations    []Recommendation       `yaml:"recommendations,omitempty" json:"recommendations,omitempty"`
+	GeneratedBy        string              `yaml:"generated_by" json:"generated_by"`
+	Model              string              `yaml:"model,omitempty" json:"model,omitempty"`
+	GeneratedAt        time.Time           `yaml:"generated_at" json:"generated_at"`
+	ExecutiveSummary   string              `yaml:"executive_summary" json:"executive_summary"`
+	Methodology        string              `yaml:"methodology" json:"methodology"`
+	FindingsCommentary []FindingCommentary `yaml:"findings_commentary,omitempty" json:"findings_commentary,omitempty"`
+	Recommendations    []Recommendation    `yaml:"recommendations,omitempty" json:"recommendations,omitempty"`
 }
 
 // FindingCommentary is one operator-readable interpretation of a

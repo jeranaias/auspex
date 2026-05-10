@@ -43,11 +43,11 @@ func (s *Server) handleUIAmendments(w http.ResponseWriter, r *http.Request) {
 
 	resp := engagementToResponse(eng)
 	td := templateData{
-		Title:           "Amendments — " + id,
-		Operator:        callerFromContext(r.Context()),
-		Engagement:      &resp,
-		Amendments:      records,
-		AmendmentShapes: amendmentShapes(),
+		Title:             "Amendments — " + id,
+		Operator:          callerFromContext(r.Context()),
+		Engagement:        &resp,
+		Amendments:        records,
+		AmendmentShapes:   amendmentShapes(),
 		AmendmentReceipts: receiptsFromGate(s, id),
 	}
 	s.renderTemplate(w, "amendments.html", td)

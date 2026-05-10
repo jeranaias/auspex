@@ -72,18 +72,18 @@ func NewLoop(cfg LoopConfig) (*Loop, error) {
 //
 // The loop:
 //
-//	1. Agent.Propose(goal) → Plan
-//	2. For each Step in the plan:
-//	   a. gate.Evaluate(toRequest(step))
-//	   b. allow → execute via wrapper, record ExecutedStep
-//	   c. refuse → record Critique, abort iteration, re-propose
-//	   d. escalate → record as Critique with the escalation reason,
-//	      treat as refuse (re-plan); the actual operator HITL prompt
-//	      is the responsibility of the agent CLI / control-plane.
-//	3. If a refuse triggered re-propose: Agent.Critique(refused step)
-//	   → new Plan; loop with the new plan, accumulating critiques.
-//	4. After MaxReplans attempts OR an empty plan: emit Outcome with
-//	   EscalatedToOperator=true.
+//  1. Agent.Propose(goal) → Plan
+//  2. For each Step in the plan:
+//     a. gate.Evaluate(toRequest(step))
+//     b. allow → execute via wrapper, record ExecutedStep
+//     c. refuse → record Critique, abort iteration, re-propose
+//     d. escalate → record as Critique with the escalation reason,
+//     treat as refuse (re-plan); the actual operator HITL prompt
+//     is the responsibility of the agent CLI / control-plane.
+//  3. If a refuse triggered re-propose: Agent.Critique(refused step)
+//     → new Plan; loop with the new plan, accumulating critiques.
+//  4. After MaxReplans attempts OR an empty plan: emit Outcome with
+//     EscalatedToOperator=true.
 func (l *Loop) Run(ctx context.Context, goal string) (*Outcome, error) {
 	if goal == "" {
 		return nil, errors.New("loop: goal required")
@@ -228,13 +228,13 @@ func (l *Loop) executeStep(ctx context.Context, step Step, gateRes gate.Result) 
 		return ExecutedStep{}, err
 	}
 	return ExecutedStep{
-		Step:          step,
-		GateDecision:  gateRes.Decision,
-		GateCheck:     gateRes.Check,
-		InvocationID:  step.StepID,
-		FindingCount:  len(out.Findings),
-		StartedAt:     out.StartedAt,
-		CompletedAt:   out.CompletedAt,
+		Step:         step,
+		GateDecision: gateRes.Decision,
+		GateCheck:    gateRes.Check,
+		InvocationID: step.StepID,
+		FindingCount: len(out.Findings),
+		StartedAt:    out.StartedAt,
+		CompletedAt:  out.CompletedAt,
 	}, nil
 }
 

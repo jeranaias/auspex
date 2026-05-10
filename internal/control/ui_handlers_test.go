@@ -182,7 +182,10 @@ func TestUI_EngagementDetailWithAuth(t *testing.T) {
 		h.URL+"/ui/engagements/"+h.EngagementID, nil)
 	req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: cookie})
 
-	resp, _ := http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer resp.Body.Close() //nolint:errcheck
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status: got %d", resp.StatusCode)
@@ -191,10 +194,10 @@ func TestUI_EngagementDetailWithAuth(t *testing.T) {
 
 	required := []string{
 		h.EngagementID,
-		"draft",                   // current state
-		"Engagement",              // section heading
-		"Transitions",             // available transitions section
-		"Gate Activity",           // stat panel
+		"draft",         // current state
+		"Engagement",    // section heading
+		"Transitions",   // available transitions section
+		"Gate Activity", // stat panel
 	}
 	for _, s := range required {
 		if !strings.Contains(body, s) {
@@ -211,7 +214,10 @@ func TestUI_EngagementNotFoundReturns404(t *testing.T) {
 		h.URL+"/ui/engagements/nonexistent", nil)
 	req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: cookie})
 
-	resp, _ := http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer resp.Body.Close() //nolint:errcheck
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("expected 404, got %d", resp.StatusCode)
@@ -269,7 +275,10 @@ func TestUI_DetailRendersAuditTimeline(t *testing.T) {
 	req, _ := http.NewRequestWithContext(context.Background(), "GET",
 		h.URL+"/ui/engagements/"+h.EngagementID, nil)
 	req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: cookie})
-	resp, _ := http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer resp.Body.Close() //nolint:errcheck
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status: got %d", resp.StatusCode)
@@ -297,7 +306,10 @@ func TestUI_DetailRendersInvokeFormOnlyWhenActive(t *testing.T) {
 	req, _ := http.NewRequestWithContext(context.Background(), "GET",
 		h.URL+"/ui/engagements/"+h.EngagementID, nil)
 	req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: cookie})
-	resp, _ := http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer resp.Body.Close() //nolint:errcheck
 	bodyDraft := readAll(t, resp)
 	if strings.Contains(bodyDraft, "Invoke Tool") {
@@ -313,7 +325,10 @@ func TestUI_DetailRendersInvokeFormOnlyWhenActive(t *testing.T) {
 	req2, _ := http.NewRequestWithContext(context.Background(), "GET",
 		h.URL+"/ui/engagements/"+h.EngagementID, nil)
 	req2.AddCookie(&http.Cookie{Name: SessionCookieName, Value: cookie})
-	resp2, _ := http.DefaultClient.Do(req2)
+	resp2, err := http.DefaultClient.Do(req2)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer resp2.Body.Close() //nolint:errcheck
 	bodyActive := readAll(t, resp2)
 	for _, want := range []string{
@@ -406,7 +421,10 @@ func TestUI_InvokePost_RefuseRedirects(t *testing.T) {
 			return http.ErrUseLastResponse
 		},
 	}
-	resp, _ := client.Do(req)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer resp.Body.Close() //nolint:errcheck
 
 	if resp.StatusCode != http.StatusSeeOther {
@@ -443,7 +461,10 @@ func TestUI_InvokePost_NonActiveRefused(t *testing.T) {
 			return http.ErrUseLastResponse
 		},
 	}
-	resp, _ := client.Do(req)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer resp.Body.Close() //nolint:errcheck
 
 	if resp.StatusCode != http.StatusSeeOther {

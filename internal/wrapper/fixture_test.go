@@ -12,12 +12,16 @@ import (
 // intended for production use — synthetic and not in DefaultRegistry.
 type FixtureProducerWrapper struct{}
 
-func (FixtureProducerWrapper) Name() string                  { return "fixture_producer" }
-func (FixtureProducerWrapper) Description() string           { return "test wrapper that produces declared artifacts" }
-func (FixtureProducerWrapper) RiskTier() string              { return "T6" }
-func (FixtureProducerWrapper) Category() string              { return "post_exploitation" }
-func (FixtureProducerWrapper) BurnClass() string             { return "medium" }
-func (FixtureProducerWrapper) SideEffectsDeclared() []string { return []string{"target_traffic", "implant_dropped"} }
+func (FixtureProducerWrapper) Name() string { return "fixture_producer" }
+func (FixtureProducerWrapper) Description() string {
+	return "test wrapper that produces declared artifacts"
+}
+func (FixtureProducerWrapper) RiskTier() string  { return "T6" }
+func (FixtureProducerWrapper) Category() string  { return "post_exploitation" }
+func (FixtureProducerWrapper) BurnClass() string { return "medium" }
+func (FixtureProducerWrapper) SideEffectsDeclared() []string {
+	return []string{"target_traffic", "implant_dropped"}
+}
 
 func (FixtureProducerWrapper) Validate(inv Invocation) error {
 	if inv.Target == "" {

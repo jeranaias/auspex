@@ -358,11 +358,15 @@ func newTransitionCmd(name string, to engagement.State, requireReason bool) *cob
 	return cmd
 }
 
-func newAuthorizeCmd() *cobra.Command { return newTransitionCmd("authorize", engagement.StateAuthorized, false) }
-func newActivateCmd() *cobra.Command  { return newTransitionCmd("activate", engagement.StateActive, false) }
-func newPauseCmd() *cobra.Command     { return newTransitionCmd("pause", engagement.StatePaused, true) }
-func newResumeCmd() *cobra.Command    { return newTransitionCmd("resume", engagement.StateActive, false) }
-func newCloseCmd() *cobra.Command     { return newTransitionCmd("close", engagement.StateClosed, true) }
+func newAuthorizeCmd() *cobra.Command {
+	return newTransitionCmd("authorize", engagement.StateAuthorized, false)
+}
+func newActivateCmd() *cobra.Command {
+	return newTransitionCmd("activate", engagement.StateActive, false)
+}
+func newPauseCmd() *cobra.Command  { return newTransitionCmd("pause", engagement.StatePaused, true) }
+func newResumeCmd() *cobra.Command { return newTransitionCmd("resume", engagement.StateActive, false) }
+func newCloseCmd() *cobra.Command  { return newTransitionCmd("close", engagement.StateClosed, true) }
 
 // printJSON writes v as indented JSON.
 func printJSON(w io.Writer, v any) error {

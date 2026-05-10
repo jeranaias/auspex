@@ -37,10 +37,10 @@ type Store interface {
 // ErrCleanupPending if any cleanup record is pending under the
 // engagement_close trigger. Set via SetCleanupStore.
 type SQLiteStore struct {
-	db                *sql.DB
-	auditRegistry     audit.Registry
-	cleanupStore      cleanup.Store
-	cleanupVerifiers  *cleanup.VerifierRegistry
+	db               *sql.DB
+	auditRegistry    audit.Registry
+	cleanupStore     cleanup.Store
+	cleanupVerifiers *cleanup.VerifierRegistry
 
 	mu sync.Mutex
 }

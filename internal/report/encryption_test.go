@@ -15,7 +15,8 @@ import (
 // (a) DiskKeyRegistry mints an evidence key for an engagement,
 // (b) wrapper writes findings under that key (encrypted at rest),
 // (c) report.Build, given the same registry, decrypts and surfaces
-//     the findings.
+//
+//	the findings.
 //
 // Failure mode that motivated this test: an encrypted bundle without
 // a registry should still produce a manifest summary, but findings

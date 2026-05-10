@@ -105,16 +105,16 @@ func TestToolCall_DefaultDualThresholdT5(t *testing.T) {
 
 func TestTierRank(t *testing.T) {
 	cases := map[RiskTier]int{
-		"":      0,
-		TierT0:  0,
-		TierT1:  1,
-		TierT2:  2,
-		TierT3:  3,
-		TierT4:  4,
-		TierT5:  5,
-		TierT6:  6,
-		TierT7:  7,
-		"T99":   -1,
+		"":     0,
+		TierT0: 0,
+		TierT1: 1,
+		TierT2: 2,
+		TierT3: 3,
+		TierT4: 4,
+		TierT5: 5,
+		TierT6: 6,
+		TierT7: 7,
+		"T99":  -1,
 	}
 	for in, want := range cases {
 		if got := tierRank(in); got != want {

@@ -25,11 +25,11 @@ type SliverSessionLister interface {
 // session schema includes far more, but the verifier doesn't need
 // it.
 type SliverSession struct {
-	ID            string    `json:"id"`
-	Name          string    `json:"name"`
-	Hostname      string    `json:"hostname"`
-	IsDead        bool      `json:"is_dead"`
-	LastCheckin   time.Time `json:"last_checkin"`
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Hostname    string    `json:"hostname"`
+	IsDead      bool      `json:"is_dead"`
+	LastCheckin time.Time `json:"last_checkin"`
 }
 
 // IsActive reports whether the session counts as alive for the

@@ -79,7 +79,7 @@ type EvaluateRequest struct {
 
 // EvaluateResponse carries the gate's decision.
 type EvaluateResponse struct {
-	Decision    string         `json:"decision"`     // allow | refuse | escalate
+	Decision    string         `json:"decision"` // allow | refuse | escalate
 	Reason      string         `json:"reason"`
 	Check       string         `json:"check"`
 	Detail      map[string]any `json:"detail,omitempty"`

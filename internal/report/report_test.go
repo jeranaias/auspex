@@ -291,7 +291,7 @@ func TestRenderHTML_SelfContained(t *testing.T) {
 	required := []string{
 		"<!DOCTYPE html>",
 		"<title>Engagement Report",
-		"<style>",         // CSS embedded
+		"<style>", // CSS embedded
 		"</style>",
 		"<h1>Engagement Report</h1>",
 		"<h2>Engagement</h2>",

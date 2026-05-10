@@ -438,13 +438,13 @@ func yamlUnmarshalSignet(data []byte, out *policy.SignetPolicy) error {
 		Config map[string]any `yaml:"config,omitempty"`
 	}
 	type rawPolicy struct {
-		SchemaVersion int                  `yaml:"schema_version"`
-		EngagementID  string               `yaml:"engagement_id"`
-		Signature     string               `yaml:"signature"`
-		SignedBy      string               `yaml:"signed_by"`
-		SignedAt      time.Time            `yaml:"signed_at"`
-		Pipeline      []rawCheck           `yaml:"pipeline"`
-		Audit         policy.AuditConfig   `yaml:"audit"`
+		SchemaVersion int                `yaml:"schema_version"`
+		EngagementID  string             `yaml:"engagement_id"`
+		Signature     string             `yaml:"signature"`
+		SignedBy      string             `yaml:"signed_by"`
+		SignedAt      time.Time          `yaml:"signed_at"`
+		Pipeline      []rawCheck         `yaml:"pipeline"`
+		Audit         policy.AuditConfig `yaml:"audit"`
 	}
 	var raw rawPolicy
 	if err := yamlDecodeStrict(data, &raw); err != nil {

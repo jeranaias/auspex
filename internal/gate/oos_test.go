@@ -8,8 +8,8 @@ import (
 
 func acmeConfig() policy.OOSAddressCheckConfig {
 	return policy.OOSAddressCheckConfig{
-		InScopeNetworks: []string{"198.51.100.0/24", "203.0.113.0/28"},
-		InScopeDomains:  []string{"acme.example/*"},
+		InScopeNetworks:    []string{"198.51.100.0/24", "203.0.113.0/28"},
+		InScopeDomains:     []string{"acme.example/*"},
 		OutOfScopeNetworks: []string{"10.0.0.0/8"},
 		OutOfScopeDomains:  []string{"internal.acme.example", "careers.acme.example"},
 	}
@@ -120,13 +120,13 @@ func TestOOS_RootDomainSuffixPattern(t *testing.T) {
 
 func TestClassifyTarget(t *testing.T) {
 	cases := map[string]targetKind{
-		"10.0.0.1":           targetIPv4,
-		"10.0.0.0/24":        targetCIDR,
-		"acme.example":       targetDomain,
-		"app.acme.example":   targetDomain,
+		"10.0.0.1":               targetIPv4,
+		"10.0.0.0/24":            targetCIDR,
+		"acme.example":           targetDomain,
+		"app.acme.example":       targetDomain,
 		"https://acme.example/x": targetURL,
-		"::1":                targetIPv6,
-		"":                   targetUnknown,
+		"::1":                    targetIPv6,
+		"":                       targetUnknown,
 	}
 	for in, want := range cases {
 		got := classifyTarget(in)

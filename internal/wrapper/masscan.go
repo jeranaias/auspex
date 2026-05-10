@@ -75,15 +75,15 @@ func (MasscanWrapper) SideEffectsDeclared() []string {
 // approve separately or have wider blast radius than the wrapper's
 // declared envelope.
 var allowedMasscanArgs = map[string]bool{
-	"-p":         true,
-	"--ports":    true,
-	"--rate":     true,
-	"--max-rate": true,
+	"-p":          true,
+	"--ports":     true,
+	"--rate":      true,
+	"--max-rate":  true,
 	"--top-ports": true,
-	"--wait":     true,
-	"--retries":  true,
-	"-v":         true,
-	"-vv":        true,
+	"--wait":      true,
+	"--retries":   true,
+	"-v":          true,
+	"-vv":         true,
 }
 
 // defaultMasscanArgs is the conservative profile when params.args is

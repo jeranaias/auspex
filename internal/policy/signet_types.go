@@ -62,11 +62,11 @@ type ClassificationGateCheckConfig struct {
 
 // EngagementWindowCheckConfig declares temporal scope.
 type EngagementWindowCheckConfig struct {
-	EffectiveStart      time.Time            `yaml:"effective_start"`
-	EffectiveEnd        time.Time            `yaml:"effective_end"`
-	TestHours           CompiledTestHours    `yaml:"test_hours"`
-	Blackouts           []CompiledTimeRange  `yaml:"blackouts,omitempty"`
-	RemediationFreezes  []CompiledTimeRange  `yaml:"remediation_freezes,omitempty"`
+	EffectiveStart     time.Time           `yaml:"effective_start"`
+	EffectiveEnd       time.Time           `yaml:"effective_end"`
+	TestHours          CompiledTestHours   `yaml:"test_hours"`
+	Blackouts          []CompiledTimeRange `yaml:"blackouts,omitempty"`
+	RemediationFreezes []CompiledTimeRange `yaml:"remediation_freezes,omitempty"`
 }
 
 // CompiledTestHours mirrors the source TestHours with normalized field shapes.
@@ -91,23 +91,23 @@ type ROEViolationCheckConfig struct {
 
 // ToolCallInspectorCheckConfig configures tool-call risk-tier gating.
 type ToolCallInspectorCheckConfig struct {
-	MaxRiskTierByCategory  map[string]string `yaml:"max_risk_tier_by_category"`
-	HITLApprovers          []string          `yaml:"hitl_approvers,omitempty"`
-	DualControlRequiredAbove string          `yaml:"dual_control_required_above,omitempty"`
+	MaxRiskTierByCategory    map[string]string `yaml:"max_risk_tier_by_category"`
+	HITLApprovers            []string          `yaml:"hitl_approvers,omitempty"`
+	DualControlRequiredAbove string            `yaml:"dual_control_required_above,omitempty"`
 }
 
 // RateLimitCheckConfig configures engagement-wide rate budgets.
 type RateLimitCheckConfig struct {
-	TotalPPS              int `yaml:"total_pps"`
-	PerTargetPPS          int `yaml:"per_target_pps"`
-	ConcurrentTargets     int `yaml:"concurrent_targets"`
-	FailedAuthPerAccount  int `yaml:"failed_auth_per_account,omitempty"`
+	TotalPPS             int `yaml:"total_pps"`
+	PerTargetPPS         int `yaml:"per_target_pps"`
+	ConcurrentTargets    int `yaml:"concurrent_targets"`
+	FailedAuthPerAccount int `yaml:"failed_auth_per_account,omitempty"`
 }
 
 // BurnRiskCheckConfig configures detectability evaluation.
 type BurnRiskCheckConfig struct {
-	EDRClass       string `yaml:"edr_class"`
-	BurnThreshold  string `yaml:"burn_threshold"`
+	EDRClass      string `yaml:"edr_class"`
+	BurnThreshold string `yaml:"burn_threshold"`
 }
 
 // ScopeDriftCheckConfig configures drift detection patterns.

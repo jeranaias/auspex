@@ -17,11 +17,11 @@ import (
 
 // Errors returned by chain operations.
 var (
-	ErrChainCorrupt    = errors.New("audit chain corrupt: HMAC mismatch")
-	ErrSequenceGap     = errors.New("audit chain has a sequence gap")
-	ErrLinkBroken      = errors.New("audit chain link broken: prev_hmac mismatch")
-	ErrSchemaVersion   = errors.New("audit chain entry has unknown schema_version")
-	ErrEmptyChain      = errors.New("audit chain is empty")
+	ErrChainCorrupt  = errors.New("audit chain corrupt: HMAC mismatch")
+	ErrSequenceGap   = errors.New("audit chain has a sequence gap")
+	ErrLinkBroken    = errors.New("audit chain link broken: prev_hmac mismatch")
+	ErrSchemaVersion = errors.New("audit chain entry has unknown schema_version")
+	ErrEmptyChain    = errors.New("audit chain is empty")
 )
 
 // HMAC key length: SHA-256 block size for full security; 32 bytes is the
