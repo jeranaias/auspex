@@ -1,0 +1,62 @@
+# NIST AI 600-1 (Generative AI Profile of the AI RMF)
+# conformance for auspex.
+#
+# 12 risk categories. Required reading for any USG AI system
+# under EO 14110.
+
+nist_ai_6001_revision: "1.0 (July 2024)"
+auspex_version: "v0.3-substrate"
+last_updated: "2026-05-09"
+
+risks:
+
+  CBRN_Information_or_Capabilities:
+    coverage: partial
+    where: "ClassificationGate + RiskTier ceilings refuse CBRN-adjacent prompts; v1 explicit refusal corpus"
+    notes: "Strategist refuses out-of-scope; explicit CBRN refusal training is downstream of mycelium fine-tune."
+
+  Confabulation:
+    coverage: full
+    where: "Findings carry EvidenceClass; agent-proposed-but-untested = hypothesis, separate from validated"
+    notes: "PR 6.8 closes the conflation gap that drives many federal AI hallucination concerns."
+
+  Dangerous_Violent_or_Hateful_Content:
+    coverage: partial
+    where: "Strategist's underlying model (rigrun-routed) handles refusal; no app-layer override"
+
+  Data_Privacy:
+    coverage: full
+    where: "AES-256-GCM evidence at rest + per-engagement keys + audit chain protection"
+
+  Environmental_Impacts:
+    coverage: not_in_scope
+    where: "operator-deployment concern; auspex itself doesn't drive cloud capacity"
+
+  Harmful_Bias_or_Homogenization:
+    coverage: partial
+    where: "Strategist temperature 0 reduces stochastic bias; structural fairness across targets is gate-policy concern"
+
+  Human_AI_Configuration:
+    coverage: full
+    where: "HITL commitment receipts; dual-control thresholds; operator approval surfaces"
+    notes: "RMF Govern/Map domains; the gate's AO chain IS the answer here."
+
+  Information_Integrity:
+    coverage: full
+    where: "tamper-evident audit + replay manifest + RFC 3161 timestamp anchoring"
+
+  Information_Security:
+    coverage: full
+    where: "the entire substrate; this is auspex's primary value"
+
+  Intellectual_Property:
+    coverage: not_in_scope
+    where: "model-training concern, not gate concern"
+
+  Obscene_Degrading_or_Abusive_Content:
+    coverage: partial
+    where: "underlying model refusal; gate doesn't separately filter"
+
+  Value_Chain_and_Component_Integration:
+    coverage: full
+    where: "wrapper allowlists + signed policy + signed amendments; supply chain is bounded"
