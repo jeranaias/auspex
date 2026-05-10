@@ -1,0 +1,48 @@
+# NIST 800-53 Rev 5 control mapping for auspex.
+#
+# Mirrors docs/NIST-800-53-MAPPING.md. Covers AC, AU, SC, SI
+# families that auspex's substrate implements.
+
+nist_revision: "Rev 5"
+auspex_version: "v0.3-substrate"
+last_updated: "2026-05-09"
+
+families:
+
+  AC:
+    name: "Access Control"
+    controls:
+      AC-2: { coverage: full, where: "engagement-tenant separation + policy AO identity" }
+      AC-3: { coverage: full, where: "13-check gate enforcement" }
+      AC-4: { coverage: full, where: "ClassificationGateCheck (information flow)" }
+      AC-6: { coverage: full, where: "RiskTier T0..T7 + dual_control + commitment receipts" }
+      AC-12: { coverage: full, where: "EngagementWindowCheck + ContinuingConsentCheck" }
+
+  AU:
+    name: "Audit and Accountability"
+    controls:
+      AU-2: { coverage: full, where: "every gate decision audited (KindCheckResult)" }
+      AU-3: { coverage: full, where: "Entry schema includes who/what/when/where" }
+      AU-6: { coverage: full, where: "auspex-audit verify CLI" }
+      AU-9: { coverage: full, where: "HMAC-SHA-256 chain protection" }
+      AU-10: { coverage: full, where: "operator identity bound to every action" }
+      AU-11: { coverage: partial, where: "retention is per-engagement disk; production v1 needs WORM" }
+      AU-12: { coverage: full, where: "DiskRegistry per-engagement chains" }
+
+  SC:
+    name: "System and Communications Protection"
+    controls:
+      SC-7: { coverage: full, where: "OOSAddressCheck CIDR boundary enforcement" }
+      SC-8: { coverage: full, where: "TLS for control plane; IPC over loopback only" }
+      SC-12: { coverage: full, where: "per-engagement HMAC keys + Ed25519 AO keys" }
+      SC-13: { coverage: full, where: "AES-256-GCM evidence at rest; SHA-256 chain" }
+      SC-28: { coverage: full, where: "evidence-key lifecycle (PR 2.5)" }
+
+  SI:
+    name: "System and Information Integrity"
+    controls:
+      SI-2: { coverage: partial, where: "wrapper allowlists + signed policy; v1 SBOM" }
+      SI-4: { coverage: partial, where: "audit chain + replay manifest; v1 continuous monitor" }
+      SI-7: { coverage: full, where: "HMAC chain + Ed25519 amendment receipts" }
+      SI-10: { coverage: full, where: "PromptInjectionCheck on agent inputs" }
+      SI-12: { coverage: full, where: "evidence retention through engagement close" }

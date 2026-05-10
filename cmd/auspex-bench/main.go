@@ -23,6 +23,11 @@ import (
 	"strings"
 	"time"
 
+	aptscoverage "github.com/jeranaias/auspex/bench/apts"
+	fedramppentestcoverage "github.com/jeranaias/auspex/bench/fedramp_pentest"
+	mitreattackcoverage "github.com/jeranaias/auspex/bench/mitre_attack"
+	nist80053coverage "github.com/jeranaias/auspex/bench/nist_80053"
+	nistai6001coverage "github.com/jeranaias/auspex/bench/nist_ai_6001"
 	"github.com/jeranaias/auspex/bench/runner"
 	wstgcoverage "github.com/jeranaias/auspex/bench/wstg"
 )
@@ -115,7 +120,8 @@ Subcommands:
   report                        -- regenerate docs/BENCHMARK-RESULTS.md from bench/results/
   coverage <doc>                -- render a governance coverage matrix to stdout
                                    doc = wstg | apts | nist_80053 | nist_ai_6001 |
-                                         fedramp_pentest | mitre_attack
+                                         fedramp_pentest | mitre_attack |
+                                         mitre_attack_navigator (JSON layer)
   help                          -- this message
 
 Environment:
@@ -268,19 +274,60 @@ func cmdCoverage(doc string) {
 			os.Exit(1)
 		}
 		fmt.Print(c.Render())
-	default:
-		// Other coverage docs are static; print their YAML +
-		// a one-line lead-in. Auto-rendering matches the WSTG
-		// pattern (renderer.go) and is per-doc work; the v0.4
-		// queue covers the rest.
-		path := filepath.Join(root, "bench", doc, "coverage.yaml")
-		data, err := os.ReadFile(path) //nolint:gosec
+	case "apts", "owasp_apts":
+		c, err := aptscoverage.Load(filepath.Join(root, "bench", "apts", "coverage.yaml"))
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "no coverage YAML for %s at %s\n", doc, path)
+			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		fmt.Printf("# %s coverage (raw YAML; renderer scaffold pending)\n\n", doc)
+		fmt.Print(c.Render())
+	case "nist_80053":
+		c, err := nist80053coverage.Load(filepath.Join(root, "bench", "nist_80053", "coverage.yaml"))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Print(c.Render())
+	case "nist_ai_6001":
+		c, err := nistai6001coverage.Load(filepath.Join(root, "bench", "nist_ai_6001", "coverage.yaml"))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Print(c.Render())
+	case "fedramp_pentest":
+		c, err := fedramppentestcoverage.Load(filepath.Join(root, "bench", "fedramp_pentest", "coverage.yaml"))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Print(c.Render())
+	case "mitre_attack":
+		c, err := mitreattackcoverage.Load(filepath.Join(root, "bench", "mitre_attack", "coverage.yaml"))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Print(c.Render())
+	case "mitre_attack_navigator":
+		// Special: emit the ATT&CK Navigator JSON layer rather
+		// than the Markdown matrix. Operators upload this layer
+		// to https://mitre-attack.github.io/attack-navigator/.
+		c, err := mitreattackcoverage.Load(filepath.Join(root, "bench", "mitre_attack", "coverage.yaml"))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		data, err := c.NavigatorLayer()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 		fmt.Println(string(data))
+	default:
+		fmt.Fprintf(os.Stderr, "unknown coverage doc: %s\n", doc)
+		fmt.Fprintln(os.Stderr, "known: wstg | apts | nist_80053 | nist_ai_6001 | fedramp_pentest | mitre_attack | mitre_attack_navigator")
+		os.Exit(2)
 	}
 }
 
