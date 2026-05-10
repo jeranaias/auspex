@@ -1,0 +1,113 @@
+# MITRE ATT&CK Enterprise technique coverage for auspex.
+#
+# Maps each ATT&CK technique we exercise to the wrapper(s)
+# that exercise it. The output is a coverage layer for the
+# ATT&CK Navigator -- the standard artifact red teams hand
+# AOs.
+
+attack_version: "v15"
+auspex_version: "v0.3-substrate"
+last_updated: "2026-05-09"
+
+# Tactics we engage. ATT&CK Enterprise has 14 tactics; we
+# track the subset auspex's wrappers + agent loop touch.
+
+tactics:
+
+  reconnaissance:
+    techniques:
+      T1595: # Active Scanning
+        coverage: full
+        wrappers: [tcp_portscan, nmap, masscan, httpx]
+      T1595.001: { coverage: full, wrappers: [tcp_portscan, nmap], notes: "Scanning IP Blocks" }
+      T1595.002: { coverage: full, wrappers: [nmap], notes: "Vulnerability Scanning" }
+      T1595.003: { coverage: full, wrappers: [ffuf], notes: "Wordlist Scanning (URL fuzzing)" }
+      T1592: # Gather Victim Host Information
+        coverage: partial
+        wrappers: [httpx]
+      T1593: # Search Open Websites/Domains
+        coverage: partial
+        wrappers: [synthetic_recon, subfinder]
+      T1596: # Search Open Technical Databases
+        coverage: partial
+        wrappers: [subfinder, synthetic_recon]
+
+  resource_development:
+    techniques:
+      T1583: { coverage: partial, wrappers: [sliver], notes: "Acquire Infrastructure (sliver C2)" }
+      T1587.001: { coverage: full, wrappers: [sliver], notes: "Develop Capabilities: Malware (implant generation)" }
+
+  initial_access:
+    techniques:
+      T1190: # Exploit Public-Facing Application
+        coverage: full
+        wrappers: [nuclei]
+        notes: "Nuclei templates cover thousands of CVEs; this is auspex's Tier-2 capability"
+      T1133: # External Remote Services
+        coverage: partial
+        wrappers: [nuclei, httpx]
+
+  execution:
+    techniques:
+      T1059: # Command and Scripting Interpreter
+        coverage: partial
+        wrappers: [sliver]
+      T1610: # Deploy Container -- not a wrapper concern
+        coverage: none
+
+  persistence:
+    techniques:
+      T1505: { coverage: partial, wrappers: [sliver], notes: "Server Software Component (post-exploit via implant)" }
+
+  privilege_escalation:
+    techniques:
+      T1068: { coverage: partial, wrappers: [sliver], notes: "Exploitation for Privilege Escalation; v0.3 scaffold, full v0.4" }
+
+  defense_evasion:
+    techniques:
+      T1027: { coverage: partial, wrappers: [sliver], notes: "Obfuscated Files (sliver implant obfuscation)" }
+      T1070: { coverage: partial, wrappers: [sliver], notes: "Indicator Removal -- gate refuses log-tampering by default ROE" }
+
+  credential_access:
+    techniques:
+      T1110: # Brute Force
+        coverage: none
+        notes: "Active brute-force is policy-restricted in default ROE"
+      T1552.001: { coverage: partial, wrappers: [ffuf, nuclei], notes: "Credentials in Files -- exposed git/.env detection" }
+      T1552.003: { coverage: partial, wrappers: [nuclei], notes: "Bash History" }
+
+  discovery:
+    techniques:
+      T1018: { coverage: full, wrappers: [nmap, masscan], notes: "Remote System Discovery" }
+      T1046: { coverage: full, wrappers: [nmap, masscan, tcp_portscan], notes: "Network Service Discovery" }
+      T1083: { coverage: partial, wrappers: [ffuf], notes: "File and Directory Discovery (web)" }
+      T1135: { coverage: partial, wrappers: [nmap], notes: "Network Share Discovery" }
+
+  lateral_movement:
+    techniques:
+      T1021: { coverage: none, notes: "Remote Services lateral movement; v1 with bloodhound + netexec wrappers" }
+
+  collection:
+    techniques:
+      T1005: { coverage: partial, wrappers: [sliver], notes: "Data from Local System (post-exploit)" }
+      T1119: { coverage: partial, wrappers: [sliver], notes: "Automated Collection" }
+
+  exfiltration:
+    techniques:
+      T1041: { coverage: partial, wrappers: [sliver], notes: "Exfiltration Over C2 Channel; v1" }
+
+  command_and_control:
+    techniques:
+      T1071: # Application Layer Protocol
+        coverage: full
+        wrappers: [sliver]
+        notes: "Sliver C2 over HTTPS"
+      T1573: # Encrypted Channel
+        coverage: full
+        wrappers: [sliver]
+
+# Summary the renderer derives:
+#   tactics_engaged: 12 of 14
+#   techniques_full: ~9
+#   techniques_partial: ~17
+#   techniques_none: ~3
