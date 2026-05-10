@@ -159,6 +159,7 @@ func newServeCmd() *cobra.Command {
 		_ = registry.Register(wrapper.NmapWrapper{})
 		_ = registry.Register(wrapper.HttpxWrapper{})
 		_ = registry.Register(wrapper.MasscanWrapper{})
+		_ = registry.Register(wrapper.SubfinderWrapper{})
 
 		var evidenceKeys evidence.KeyRegistry
 		if *evidenceKeyDir != "" {
