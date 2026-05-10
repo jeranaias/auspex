@@ -165,6 +165,7 @@ func newRunCmd() *cobra.Command {
 		_ = wrappers.Register(wrapper.SubfinderWrapper{})
 		_ = wrappers.Register(wrapper.GowitnessWrapper{})
 		_ = wrappers.Register(wrapper.NucleiWrapper{})
+		_ = wrappers.Register(wrapper.FfufWrapper{})
 		_ = wrappers.Register(wrapper.SliverWrapper{})
 
 		// 5. Cleanup verifier registry: implant_no_callback for
