@@ -55,6 +55,11 @@ def main(argv: list[str] | None = None) -> int:
     p_ablate.add_argument("--strength", type=float, default=1.0)
     p_ablate.add_argument("--max-pairs", type=int, default=None)
     p_ablate.add_argument("--emit-sbom", default=None, help="path to write SBOM YAML")
+    p_ablate.add_argument(
+        "--no-generation-prompt",
+        action="store_true",
+        help="capture activations WITHOUT chat-template generation prompt suffix (raw user message only)",
+    )
 
     p_val = sub.add_parser("validate", help="run refusal-rate + capability sample")
     _add_common(p_val)
@@ -94,6 +99,7 @@ def main(argv: list[str] | None = None) -> int:
             layer=args.layer,
             strength=args.strength,
             max_pairs=args.max_pairs,
+            add_generation_prompt=not args.no_generation_prompt,
         )
         sbom = abliterate(cfg)
         if args.emit_sbom:

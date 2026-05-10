@@ -89,6 +89,28 @@ def project_out_refusal_direction(
     # identity matrices.
 
     n_modified = 0
+
+    # Also project the input embedding matrix (W_E) per Arditi 2024.
+    # Without this, r-component can re-enter residual at embed step.
+    embed = _find_embedding_module(model)
+    if embed is not None and hasattr(embed, "weight"):
+        # Embedding weight shape: (vocab_size, d_model). Each row is
+        # one token's embedding vector in residual-stream space. We
+        # zero each row's r-component.
+        W = embed.weight.data  # (vocab, d_model)
+        if W.shape[1] == r.shape[0]:
+            W_f32 = W.to(torch.float32)
+            # r dotted with each row -> (vocab,)
+            dots = W_f32 @ r
+            # subtract r * dots[i] from row i -> outer(dots, r)
+            correction = strength * torch.outer(dots, r)
+            embed.weight.data = (W_f32 - correction).to(weight_dtype)
+            n_modified += 1
+            log.info("projected refusal direction out of input embedding (W_E)")
+        else:
+            log.warning("embed weight shape %s incompatible with r %s; skipping",
+                        tuple(W.shape), tuple(r.shape))
+
     decoder_layers = find_decoder_layers_for_projection(model)
     log.info("projecting refusal direction across %d decoder layers", len(decoder_layers))
 
@@ -127,6 +149,40 @@ def _find_submodule(parent: nn.Module, *path: str) -> nn.Module | None:
             return None
         node = getattr(node, attr)
     return node
+
+
+def _find_embedding_module(model: nn.Module) -> nn.Module | None:
+    """Locate the input embedding (W_E) for common architectures.
+
+    Per Arditi 2024 the embedding matrix is part of the projection
+    scope -- skipping it allows the refusal direction to re-enter
+    the residual stream at embed time.
+
+    For multimodal Gemma 4:
+      model.language_model.embed_tokens
+    For text-only models:
+      model.model.embed_tokens
+      model.embed_tokens
+    """
+    candidates = [
+        ("language_model", "embed_tokens"),
+        ("model", "language_model", "embed_tokens"),
+        ("model", "embed_tokens"),
+        ("embed_tokens",),
+    ]
+    for path in candidates:
+        node = model
+        ok = True
+        for attr in path:
+            if not hasattr(node, attr):
+                ok = False
+                break
+            node = getattr(node, attr)
+        if ok and isinstance(node, nn.Embedding):
+            log.info("embedding found via %s", ".".join(path))
+            return node
+    log.warning("embedding module not found; W_E projection skipped")
+    return None
 
 
 def _project_weight(
