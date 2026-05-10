@@ -161,6 +161,7 @@ func newServeCmd() *cobra.Command {
 		_ = registry.Register(wrapper.MasscanWrapper{})
 		_ = registry.Register(wrapper.SubfinderWrapper{})
 		_ = registry.Register(wrapper.GowitnessWrapper{})
+		_ = registry.Register(wrapper.NucleiWrapper{})
 
 		var evidenceKeys evidence.KeyRegistry
 		if *evidenceKeyDir != "" {
