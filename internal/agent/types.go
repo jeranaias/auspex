@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/jeranaias/auspex/internal/gate"
+	"github.com/jeranaias/auspex/internal/wrapper"
 )
 
 // Agent is the interface a planner agent implements. The shape is
@@ -176,6 +177,11 @@ type ExecutedStep struct {
 	InvocationID string
 	BundleHash   string
 	FindingCount int
-	StartedAt    time.Time
-	CompletedAt  time.Time
+	// Findings are the raw wrapper output, retained on the
+	// ExecutedStep so the Runner's audit-emit helpers and any
+	// findings-driven re-plan path (PR 7.3) can read them
+	// without round-tripping through the audit chain.
+	Findings    []wrapper.Finding
+	StartedAt   time.Time
+	CompletedAt time.Time
 }

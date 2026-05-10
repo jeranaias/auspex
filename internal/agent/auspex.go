@@ -2,6 +2,9 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -207,6 +210,8 @@ func (r *Runner) Run(ctx context.Context, goal string) (*Outcome, error) {
 				break
 			}
 			r.appendAudit(step, res, "executed")
+			r.appendInvocationAudit(step, es)
+			r.appendFindingsAudit(step, es)
 			r.emit(RunEvent{
 				Kind: "executed", Timestamp: time.Now().UTC(),
 				StepID: step.StepID, Tool: step.Tool, Target: step.Target,
@@ -298,9 +303,142 @@ func (r *Runner) executeStep(ctx context.Context, step Step, gateRes gate.Result
 		GateCheck:    gateRes.Check,
 		InvocationID: step.StepID,
 		FindingCount: len(out.Findings),
+		Findings:     out.Findings,
+		BundleHash:   computeBundleHash(out.Findings),
 		StartedAt:    out.StartedAt,
 		CompletedAt:  out.CompletedAt,
 	}, nil
+}
+
+// computeBundleHash returns a deterministic hex SHA-256 over the
+// canonical JSON of a wrapper's findings. The replay manifest (PR
+// 6.10) compares this hash against the manifest's recorded value
+// to confirm the chain entry matches the manifest entry. Bundle
+// hashes are stable across rebuilds because canonical JSON sort
+// keys; same inputs produce same hash.
+//
+// We hash findings rather than the on-disk evidence directory
+// because: (1) the directory contains timestamps and ephemera that
+// would not match across runs even when the substantive output is
+// identical, and (2) findings are the structured content the
+// report and the AO actually consume.
+func computeBundleHash(findings []wrapper.Finding) string {
+	if len(findings) == 0 {
+		return hex.EncodeToString(sha256.New().Sum(nil))
+	}
+	canonical, err := json.Marshal(findings)
+	if err != nil {
+		return ""
+	}
+	h := sha256.Sum256(canonical)
+	return hex.EncodeToString(h[:])
+}
+
+// appendInvocationAudit writes a KindToolInvocation entry capturing
+// the executed tool's identity, args, and bundle hash. The replay
+// manifest builder reads these entries; without them the manifest
+// has empty ToolInvocations.
+func (r *Runner) appendInvocationAudit(step Step, es ExecutedStep) {
+	if r.AuditRegistry == nil || r.EngagementID == "" {
+		return
+	}
+	w, err := r.AuditRegistry.For(r.EngagementID)
+	if err != nil {
+		return
+	}
+	// Determine the dominant evidence class for this invocation.
+	// If findings have a class, use the most-substantial one
+	// (validated > inferred > observed). Wrappers tag per-finding;
+	// the invocation-level class is informational.
+	cls := dominantEvidenceClass(es.Findings)
+	detail := map[string]any{
+		"tool":          step.Tool,
+		"target":        step.Target,
+		"invocation_id": step.StepID,
+		"bundle_hash":   es.BundleHash,
+		"finding_count": es.FindingCount,
+	}
+	if step.Params != nil {
+		detail["args"] = step.Params
+	}
+	if cls != "" {
+		detail["evidence_class"] = cls
+	}
+	_, _ = w.Append(audit.Entry{
+		EngagementID: r.EngagementID,
+		Kind:         audit.KindToolInvocation,
+		Stage:        audit.StageRecord,
+		Detail:       detail,
+	})
+}
+
+// appendFindingsAudit writes one KindFindingRegistered entry per
+// emitted finding. The replay manifest reads these for the
+// FindingRef list; Mercury can also read findings directly from
+// the chain (single source of truth between manifest and report).
+func (r *Runner) appendFindingsAudit(step Step, es ExecutedStep) {
+	if r.AuditRegistry == nil || r.EngagementID == "" || len(es.Findings) == 0 {
+		return
+	}
+	w, err := r.AuditRegistry.For(r.EngagementID)
+	if err != nil {
+		return
+	}
+	for _, f := range es.Findings {
+		cls := string(f.EvidenceClass)
+		if cls == "" {
+			cls = string(wrapper.EvidenceObserved)
+		}
+		_, _ = w.Append(audit.Entry{
+			EngagementID: r.EngagementID,
+			Kind:         audit.KindFindingRegistered,
+			Stage:        audit.StageRecord,
+			Detail: map[string]any{
+				"invocation_id":  step.StepID,
+				"tool":           step.Tool,
+				"kind":           f.Kind,
+				"asset":          f.Asset,
+				"severity":       f.Severity,
+				"title":          f.Title,
+				"evidence_class": cls,
+			},
+		})
+	}
+}
+
+// dominantEvidenceClass picks the most-substantial class among
+// findings for invocation-level rollup. Order: reproduced >
+// validated > inferred > observed > hypothesis. Empty findings
+// returns "".
+func dominantEvidenceClass(findings []wrapper.Finding) string {
+	rank := func(c wrapper.EvidenceClass) int {
+		switch c {
+		case wrapper.EvidenceReproduced:
+			return 5
+		case wrapper.EvidenceValidated:
+			return 4
+		case wrapper.EvidenceInferred:
+			return 3
+		case wrapper.EvidenceObserved:
+			return 2
+		case wrapper.EvidenceHypothesis:
+			return 1
+		}
+		return 0
+	}
+	best := wrapper.EvidenceClass("")
+	bestRank := 0
+	for _, f := range findings {
+		c := f.EvidenceClass
+		if c == "" {
+			c = wrapper.EvidenceObserved
+		}
+		if rank(c) > bestRank {
+			best = c
+			bestRank = rank(c)
+		}
+	}
+	return string(best)
 }
 
 func (r *Runner) appendAudit(step Step, res gate.Result, phase string) {
