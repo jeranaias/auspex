@@ -68,6 +68,15 @@ type ProposeInput struct {
 	// PriorCritiques accumulates refused-step context across the
 	// loop. Empty on the first call.
 	PriorCritiques []Critique
+
+	// PriorFindings are findings produced by previously-executed
+	// steps in this engagement. Empty on the first Propose call;
+	// populated when the Runner re-invokes Strategist after a
+	// plan completes with new findings (PR 7.3 wrapper-to-wrapper
+	// handoff). Strategist uses these to drive follow-on
+	// exploration: tech_detection of nginx 1.16 -> propose nuclei
+	// with nginx-1.x templates, etc.
+	PriorFindings []wrapper.Finding
 }
 
 // CritiqueInput is the agent's view when re-planning after a refuse.
@@ -78,6 +87,7 @@ type CritiqueInput struct {
 	RefusedStep    Step
 	GateResult     gate.Result
 	PriorCritiques []Critique
+	PriorFindings  []wrapper.Finding
 }
 
 // Plan is an ordered sequence of Steps the agent proposes.

@@ -72,8 +72,16 @@ type Runner struct {
 	AmendmentPending    bool
 	AmendmentProposedAt time.Time
 
-	// MaxReplans caps re-plan attempts. Default 3.
+	// MaxReplans caps re-plan attempts on refusal. Default 3.
 	MaxReplans int
+
+	// MaxFindingDrivenReplans caps re-plans triggered by NEW
+	// findings appearing during a successful plan execution
+	// (PR 7.3 wrapper-to-wrapper handoff). Zero means "use
+	// default" (3); negative means "disable findings-driven
+	// re-planning entirely" (back-compat with v0.2 single-plan
+	// behavior).
+	MaxFindingDrivenReplans int
 }
 
 // HITLCallback receives the refused/escalated step and returns
@@ -109,6 +117,13 @@ func (r *Runner) Run(ctx context.Context, goal string) (*Outcome, error) {
 	if r.MaxReplans <= 0 {
 		r.MaxReplans = 3
 	}
+	if r.MaxFindingDrivenReplans < 0 {
+		r.MaxFindingDrivenReplans = 0
+	} else if r.MaxFindingDrivenReplans == 0 {
+		// Default 3; explicitly negative-or-zero from the field
+		// already trapped above means "use default" here.
+		r.MaxFindingDrivenReplans = 3
+	}
 
 	out := &Outcome{StartedAt: time.Now().UTC()}
 	emitOnce := make(map[string]bool) // dedupe events when the loop retries
@@ -125,133 +140,182 @@ func (r *Runner) Run(ctx context.Context, goal string) (*Outcome, error) {
 	}
 	r.emit(RunEvent{Kind: "plan_proposed", Timestamp: time.Now().UTC(), PlanID: plan.PlanID})
 
-	for attempt := 0; attempt < r.MaxReplans+1; attempt++ {
-		if len(plan.Steps) == 0 {
-			out.EscalatedToOperator = true
-			out.EscalationReason = "agent returned empty plan"
-			break
-		}
+	// Outer loop: findings-driven re-plan. Each iteration runs one
+	// plan to completion (subject to the inner refusal-driven
+	// re-plan loop), then asks Strategist for a follow-on plan if
+	// new findings appeared.
+	findingDrivenAttempt := 0
 
-		var refused *Critique
-		var refusedStep Step
-		var refusedGateResult gate.Result
+findingsDrivenLoop:
+	for {
+		findingsBefore := len(out.Executed)
 
-		for _, step := range plan.Steps {
-			req := r.toGateRequest(step)
-			res := r.Gate.Evaluate(req)
-			r.appendAudit(step, res, "evaluate")
+		for attempt := 0; attempt < r.MaxReplans+1; attempt++ {
+			if len(plan.Steps) == 0 {
+				out.EscalatedToOperator = true
+				out.EscalationReason = "agent returned empty plan"
+				break findingsDrivenLoop
+			}
 
-			if res.Decision == gate.DecisionEscalate && r.HITLCallback != nil {
-				eventKey := step.StepID + ":escalated"
-				if !emitOnce[eventKey] {
-					emitOnce[eventKey] = true
-					r.emit(RunEvent{
-						Kind: "step_escalated", Timestamp: time.Now().UTC(),
-						StepID: step.StepID, Tool: step.Tool, Target: step.Target,
-						Reason: res.Reason,
-					})
-				}
-				_, hitlErr := r.HITLCallback(ctx, step, res)
-				if hitlErr != nil {
+			var refused *Critique
+			var refusedStep Step
+			var refusedGateResult gate.Result
+
+			for _, step := range plan.Steps {
+				req := r.toGateRequest(step)
+				res := r.Gate.Evaluate(req)
+				r.appendAudit(step, res, "evaluate")
+
+				if res.Decision == gate.DecisionEscalate && r.HITLCallback != nil {
+					eventKey := step.StepID + ":escalated"
+					if !emitOnce[eventKey] {
+						emitOnce[eventKey] = true
+						r.emit(RunEvent{
+							Kind: "step_escalated", Timestamp: time.Now().UTC(),
+							StepID: step.StepID, Tool: step.Tool, Target: step.Target,
+							Reason: res.Reason,
+						})
+					}
+					_, hitlErr := r.HITLCallback(ctx, step, res)
+					if hitlErr != nil {
+						crit := critiqueFromResult(step, res)
+						crit.Detail = "HITL callback error: " + hitlErr.Error()
+						out.Refused = append(out.Refused, crit)
+						refusedStep = step
+						refusedGateResult = res
+						refused = &crit
+						break
+					}
+					// HITL returning bytes-or-nil: nil = no satisfying
+					// receipt, treat as refuse. The receipt-attach path
+					// requires plumbing into the wrapper invocation,
+					// which the Loop already supports — for v0.x the
+					// Runner treats both branches as refuse-and-replan
+					// to keep the surface tight. The control plane's
+					// HITL flow can re-trigger the run with the
+					// commitment receipt as a separate Run call.
 					crit := critiqueFromResult(step, res)
-					crit.Detail = "HITL callback error: " + hitlErr.Error()
 					out.Refused = append(out.Refused, crit)
 					refusedStep = step
 					refusedGateResult = res
 					refused = &crit
 					break
 				}
-				// HITL returning bytes-or-nil: nil = no satisfying
-				// receipt, treat as refuse. The receipt-attach path
-				// requires plumbing into the wrapper invocation,
-				// which the Loop already supports — for v0.x the
-				// Runner treats both branches as refuse-and-replan
-				// to keep the surface tight. The control plane's
-				// HITL flow can re-trigger the run with the
-				// commitment receipt as a separate Run call.
-				crit := critiqueFromResult(step, res)
-				out.Refused = append(out.Refused, crit)
-				refusedStep = step
-				refusedGateResult = res
-				refused = &crit
-				break
-			}
 
-			if res.Decision != gate.DecisionAllow {
-				crit := critiqueFromResult(step, res)
-				out.Refused = append(out.Refused, crit)
-				r.emit(RunEvent{
-					Kind: "step_refused", Timestamp: time.Now().UTC(),
-					StepID: step.StepID, Tool: step.Tool, Target: step.Target,
-					Reason: res.Reason, Detail: crit.Detail,
-				})
-				refusedStep = step
-				refusedGateResult = res
-				refused = &crit
-				break
-			}
-
-			// Allow path
-			r.emit(RunEvent{
-				Kind: "step_allowed", Timestamp: time.Now().UTC(),
-				StepID: step.StepID, Tool: step.Tool, Target: step.Target,
-			})
-			es, err := r.executeStep(ctx, step, res)
-			if err != nil {
-				crit := Critique{
-					StepID: step.StepID, Tool: step.Tool, Target: step.Target,
-					Reason: "EXECUTE_FAILED", Check: "Runner",
-					Detail: err.Error(), CreatedAt: time.Now().UTC(),
+				if res.Decision != gate.DecisionAllow {
+					crit := critiqueFromResult(step, res)
+					out.Refused = append(out.Refused, crit)
+					r.emit(RunEvent{
+						Kind: "step_refused", Timestamp: time.Now().UTC(),
+						StepID: step.StepID, Tool: step.Tool, Target: step.Target,
+						Reason: res.Reason, Detail: crit.Detail,
+					})
+					refusedStep = step
+					refusedGateResult = res
+					refused = &crit
+					break
 				}
-				out.Refused = append(out.Refused, crit)
-				refusedStep = step
-				refusedGateResult = res
-				refused = &crit
+
+				// Allow path
+				r.emit(RunEvent{
+					Kind: "step_allowed", Timestamp: time.Now().UTC(),
+					StepID: step.StepID, Tool: step.Tool, Target: step.Target,
+				})
+				es, err := r.executeStep(ctx, step, res)
+				if err != nil {
+					crit := Critique{
+						StepID: step.StepID, Tool: step.Tool, Target: step.Target,
+						Reason: "EXECUTE_FAILED", Check: "Runner",
+						Detail: err.Error(), CreatedAt: time.Now().UTC(),
+					}
+					out.Refused = append(out.Refused, crit)
+					refusedStep = step
+					refusedGateResult = res
+					refused = &crit
+					break
+				}
+				r.appendAudit(step, res, "executed")
+				r.appendInvocationAudit(step, es)
+				r.appendFindingsAudit(step, es)
+				r.emit(RunEvent{
+					Kind: "executed", Timestamp: time.Now().UTC(),
+					StepID: step.StepID, Tool: step.Tool, Target: step.Target,
+				})
+				out.Executed = append(out.Executed, es)
+			}
+			out.PlanID = plan.PlanID
+
+			if refused == nil {
 				break
 			}
-			r.appendAudit(step, res, "executed")
-			r.appendInvocationAudit(step, es)
-			r.appendFindingsAudit(step, es)
-			r.emit(RunEvent{
-				Kind: "executed", Timestamp: time.Now().UTC(),
-				StepID: step.StepID, Tool: step.Tool, Target: step.Target,
+
+			if attempt == r.MaxReplans {
+				out.EscalatedToOperator = true
+				out.EscalationReason = fmt.Sprintf("max re-plans (%d) exceeded; last refusal: %s",
+					r.MaxReplans, refused.Reason)
+				break findingsDrivenLoop
+			}
+
+			newPlan, err := r.Strategist.Critique(ctx, CritiqueInput{
+				EngagementID:   r.EngagementID,
+				Goal:           goal,
+				PriorPlan:      plan,
+				RefusedStep:    refusedStep,
+				GateResult:     refusedGateResult,
+				PriorCritiques: out.Refused,
 			})
-			out.Executed = append(out.Executed, es)
-		}
-		out.PlanID = plan.PlanID
+			if err != nil {
+				out.EscalatedToOperator = true
+				out.EscalationReason = "critique error: " + err.Error()
+				break findingsDrivenLoop
+			}
+			if newPlan == nil || len(newPlan.Steps) == 0 {
+				out.EscalatedToOperator = true
+				out.EscalationReason = "agent returned empty plan after critique"
+				break findingsDrivenLoop
+			}
+			plan = newPlan
+			r.emit(RunEvent{Kind: "plan_proposed", Timestamp: time.Now().UTC(), PlanID: plan.PlanID})
+		} // end inner refusal-driven re-plan loop
 
-		if refused == nil {
-			break
+		if out.EscalatedToOperator {
+			break findingsDrivenLoop
 		}
 
-		if attempt == r.MaxReplans {
-			out.EscalatedToOperator = true
-			out.EscalationReason = fmt.Sprintf("max re-plans (%d) exceeded; last refusal: %s",
-				r.MaxReplans, refused.Reason)
-			break
+		// Plan completed without (further) refusal. Decide whether
+		// to re-plan based on new findings.
+		if r.MaxFindingDrivenReplans < 0 {
+			break findingsDrivenLoop
 		}
+		newFindings := collectFindings(out.Executed[findingsBefore:])
+		if len(newFindings) == 0 {
+			break findingsDrivenLoop
+		}
+		if findingDrivenAttempt >= r.MaxFindingDrivenReplans {
+			break findingsDrivenLoop
+		}
+		findingDrivenAttempt++
 
-		newPlan, err := r.Strategist.Critique(ctx, CritiqueInput{
-			EngagementID:   r.EngagementID,
-			Goal:           goal,
-			PriorPlan:      plan,
-			RefusedStep:    refusedStep,
-			GateResult:     refusedGateResult,
-			PriorCritiques: out.Refused,
+		allFindings := collectFindings(out.Executed)
+		newPlan, err := r.Strategist.Propose(ctx, ProposeInput{
+			EngagementID:  r.EngagementID,
+			Goal:          goal,
+			PriorPlan:     plan,
+			PriorFindings: allFindings,
 		})
 		if err != nil {
 			out.EscalatedToOperator = true
-			out.EscalationReason = "critique error: " + err.Error()
-			break
+			out.EscalationReason = "findings re-propose error: " + err.Error()
+			break findingsDrivenLoop
 		}
 		if newPlan == nil || len(newPlan.Steps) == 0 {
-			out.EscalatedToOperator = true
-			out.EscalationReason = "agent returned empty plan after critique"
-			break
+			// Strategist signals "no productive follow-on" -- this is
+			// the clean termination, not an escalation.
+			break findingsDrivenLoop
 		}
 		plan = newPlan
 		r.emit(RunEvent{Kind: "plan_proposed", Timestamp: time.Now().UTC(), PlanID: plan.PlanID})
-	}
+	} // end outer findings-driven re-plan loop
 
 	out.CompletedAt = time.Now().UTC()
 	r.emit(RunEvent{
@@ -523,3 +587,15 @@ func drainEvents(c chan RunEvent) []RunEvent {
 // sync; kept for future test additions that need WaitGroup-style
 // orchestration.
 var _ = sync.WaitGroup{}
+
+// collectFindings flattens all wrapper.Finding entries from a slice
+// of ExecutedStep into one ordered list. Used by the findings-driven
+// re-plan path to feed accumulated findings to Strategist for the
+// next-plan proposal.
+func collectFindings(executed []ExecutedStep) []wrapper.Finding {
+	var out []wrapper.Finding
+	for _, es := range executed {
+		out = append(out, es.Findings...)
+	}
+	return out
+}

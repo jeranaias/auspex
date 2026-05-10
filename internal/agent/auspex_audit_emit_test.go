@@ -59,9 +59,9 @@ func TestRunner_EmitsToolInvocationAndFindingRegistered(t *testing.T) {
 	// Confirm at least one tool_invocation and one finding_registered
 	// entry landed.
 	var (
-		toolInvocations  int
+		toolInvocations    int
 		findingsRegistered int
-		bundleHashSeen   string
+		bundleHashSeen     string
 	)
 	for _, e := range entries {
 		switch e.Kind {
