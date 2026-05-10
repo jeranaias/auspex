@@ -244,9 +244,21 @@ func LoadPublicKey(path string) (ed25519.PublicKey, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
+	pub, err := LoadPublicKeyFromPEM(data)
+	if err != nil {
+		return nil, fmt.Errorf("load %s: %w", path, err)
+	}
+	return pub, nil
+}
+
+// LoadPublicKeyFromPEM parses a PKIX PEM-encoded Ed25519 public key
+// from bytes (e.g., the inline public_key field on an
+// authorizing_official record). Useful for callers that already
+// hold the PEM in memory.
+func LoadPublicKeyFromPEM(data []byte) (ed25519.PublicKey, error) {
 	block, _ := pem.Decode(data)
 	if block == nil {
-		return nil, fmt.Errorf("no PEM block in %s", path)
+		return nil, fmt.Errorf("no PEM block")
 	}
 	key, err := x509.ParsePKIXPublicKey(block.Bytes)
 	if err != nil {
@@ -254,7 +266,7 @@ func LoadPublicKey(path string) (ed25519.PublicKey, error) {
 	}
 	pub, ok := key.(ed25519.PublicKey)
 	if !ok {
-		return nil, fmt.Errorf("key in %s is not Ed25519 (got %T)", path, key)
+		return nil, fmt.Errorf("key is not Ed25519 (got %T)", key)
 	}
 	return pub, nil
 }

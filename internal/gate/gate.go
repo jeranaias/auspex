@@ -35,6 +35,20 @@ type Gate struct {
 // are accepted but skipped at evaluate time with a warning logged via
 // the Result.Detail; v0.2+ adds the rest of the standard set.
 func Open(policyPath string, pub ed25519.PublicKey) (*Gate, error) {
+	return OpenWithResolver(policyPath, pub, nil)
+}
+
+// OpenWithResolver is Open plus an AmendmentResolver. When the
+// resolver is non-nil and the engagement's authorizing-official
+// public key is configured (via authorizing_official.public_key
+// in the source engagement.yaml), the gate's
+// AmendmentAuthorityCheck upgrades from structural to full
+// cryptographic verification of every receipt's signature.
+//
+// Passing nil resolver leaves the check in structural-only mode
+// (back-compat with v0.x deployments that haven't yet wired the
+// amendment store into the gate construction path).
+func OpenWithResolver(policyPath string, pub ed25519.PublicKey, resolver AmendmentResolver) (*Gate, error) {
 	data, err := os.ReadFile(policyPath) //nolint:gosec
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", policyPath, err)
@@ -73,7 +87,7 @@ func Open(policyPath string, pub ed25519.PublicKey) (*Gate, error) {
 
 	// Build the check pipeline from the policy.
 	for _, sc := range sp.Pipeline {
-		check, err := buildCheck(sc, sp.AmendmentReceipts)
+		check, err := buildCheckWithResolver(sc, sp.AmendmentReceipts, resolver)
 		if err != nil {
 			return nil, err
 		}
@@ -115,7 +129,18 @@ func (g *Gate) CheckCount() int { return len(g.checks) }
 // Returns nil for checks not yet implemented in gate. Receipts is
 // the AmendmentReceipts list from the loaded policy; needed by
 // AmendmentAuthorityCheck which evaluates receipt structure.
+//
+// Back-compat wrapper around buildCheckWithResolver(nil resolver);
+// keeps the AmendmentAuthorityCheck in structural-only mode.
 func buildCheck(sc policy.SignetCheck, receipts []policy.AmendmentReceipt) (Check, error) {
+	return buildCheckWithResolver(sc, receipts, nil)
+}
+
+// buildCheckWithResolver constructs a typed Check, threading an
+// optional AmendmentResolver into checks that consume it (only
+// AmendmentAuthorityCheck today). Resolver may be nil — checks
+// that don't need it ignore the parameter.
+func buildCheckWithResolver(sc policy.SignetCheck, receipts []policy.AmendmentReceipt, resolver AmendmentResolver) (Check, error) {
 	switch sc.Check {
 	case "OOSAddressCheck":
 		var cfg policy.OOSAddressCheckConfig
@@ -200,7 +225,7 @@ func buildCheck(sc policy.SignetCheck, receipts []policy.AmendmentReceipt) (Chec
 		if err := decodeConfig(sc.Config, &cfg); err != nil {
 			return nil, fmt.Errorf("AmendmentAuthorityCheck: %w", err)
 		}
-		return NewAmendmentAuthorityCheck(cfg, receipts), nil
+		return NewAmendmentAuthorityCheckWithResolver(cfg, receipts, resolver), nil
 	case "AmendmentInFlightCheck":
 		var cfg policy.AmendmentInFlightCheckConfig
 		if err := decodeConfig(sc.Config, &cfg); err != nil {

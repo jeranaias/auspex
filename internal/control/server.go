@@ -353,7 +353,7 @@ func (s *Server) gateFor(engagementID, policyContent string) (*gate.Gate, error)
 	}
 
 	// Load from policy content (caller passes the signed policy bytes).
-	g, err := loadGateFromPolicy(policyContent, s.operatorPub)
+	g, err := s.loadGateFromPolicy(policyContent, s.operatorPub)
 	if err != nil {
 		return nil, fmt.Errorf("load gate for %s: %w", engagementID, err)
 	}

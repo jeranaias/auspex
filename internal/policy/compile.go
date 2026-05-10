@@ -334,32 +334,31 @@ func indexByteASCII(s string, b byte) int {
 	return -1
 }
 
-// compileAmendmentAuthority derives the expected AO identity from the
-// authorizing_official's email. The mapping email→user-id is the same
-// rule used by lintHITLApproversResolve so policy files don't need a
-// separate identity field.
+// compileAmendmentAuthority derives the expected AO identity from
+// the authorizing_official's email and forwards the AO's public
+// key (when present) for cryptographic receipt verification. The
+// email→user-id mapping is the same rule used by
+// lintHITLApproversResolve so policy files don't need a separate
+// identity field.
 func compileAmendmentAuthority(doc *Engagement) AmendmentAuthorityCheckConfig {
+	cfg := AmendmentAuthorityCheckConfig{}
 	email := doc.Authorization.AuthorizingOfficial.Email
-	if email == "" {
-		return AmendmentAuthorityCheckConfig{}
-	}
-	at := indexByteASCII(email, '@')
-	if at <= 0 {
-		return AmendmentAuthorityCheckConfig{}
-	}
-	local := email[:at]
-	// Lowercase for stable comparison.
-	lc := make([]byte, len(local))
-	for i := 0; i < len(local); i++ {
-		c := local[i]
-		if c >= 'A' && c <= 'Z' {
-			c += 'a' - 'A'
+	if email != "" {
+		if at := indexByteASCII(email, '@'); at > 0 {
+			local := email[:at]
+			lc := make([]byte, len(local))
+			for i := 0; i < len(local); i++ {
+				c := local[i]
+				if c >= 'A' && c <= 'Z' {
+					c += 'a' - 'A'
+				}
+				lc[i] = c
+			}
+			cfg.AOIdentity = "user-" + string(lc)
 		}
-		lc[i] = c
 	}
-	return AmendmentAuthorityCheckConfig{
-		AOIdentity: "user-" + string(lc),
-	}
+	cfg.AOPublicKeyPEM = doc.Authorization.AuthorizingOfficial.PublicKey
+	return cfg
 }
 
 func compileScopeDrift() ScopeDriftCheckConfig {

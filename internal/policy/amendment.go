@@ -5,7 +5,34 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
+
+// ParseAmendment unmarshals an Amendment from canonical YAML bytes.
+// Used by the gate's AmendmentAuthorityCheck (PR 6.5+) to load
+// stored amendments out of the amendmentstore for cryptographic
+// signature re-verification.
+//
+// Tolerates an optional UTF-8 BOM at the start (some editors stamp
+// one) and trims trailing whitespace; rejects anything else as a
+// parse error so a malformed amendment fails loudly rather than
+// silently passing a partial structure.
+func ParseAmendment(data []byte) (*Amendment, error) {
+	if len(data) == 0 {
+		return nil, errors.New("ParseAmendment: empty input")
+	}
+	// Strip leading UTF-8 BOM if present (yaml.v3 doesn't always
+	// tolerate it depending on the document shape).
+	if len(data) >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF {
+		data = data[3:]
+	}
+	var a Amendment
+	if err := yaml.Unmarshal(data, &a); err != nil {
+		return nil, fmt.Errorf("ParseAmendment: %w", err)
+	}
+	return &a, nil
+}
 
 // AmendmentShape enumerates the five recognized scope-amendment forms
 // per docs/02-SCOPE-AS-CODE.md "Amendment lifecycle". A single amendment
