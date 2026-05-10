@@ -37,9 +37,10 @@ type Store interface {
 // ErrCleanupPending if any cleanup record is pending under the
 // engagement_close trigger. Set via SetCleanupStore.
 type SQLiteStore struct {
-	db            *sql.DB
-	auditRegistry audit.Registry
-	cleanupStore  cleanup.Store
+	db                *sql.DB
+	auditRegistry     audit.Registry
+	cleanupStore      cleanup.Store
+	cleanupVerifiers  *cleanup.VerifierRegistry
 
 	mu sync.Mutex
 }
@@ -114,6 +115,19 @@ func (s *SQLiteStore) SetCleanupStore(cs cleanup.Store) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cleanupStore = cs
+}
+
+// SetCleanupVerifiers wires a verifier registry into the close-path.
+// On engagement close, each pending cleanup record's predicate is
+// looked up in the registry and run; a successful verify upgrades
+// the record to verified status before the close gate evaluates,
+// reducing operator overhead. Records whose predicates are not
+// registered, or whose verifier reports an error, remain pending
+// and the close still refuses with ErrCleanupPending.
+func (s *SQLiteStore) SetCleanupVerifiers(reg *cleanup.VerifierRegistry) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cleanupVerifiers = reg
 }
 
 // Create inserts a new engagement in the draft state.
@@ -229,6 +243,26 @@ func (s *SQLiteStore) Transition(ctx context.Context, t Transition) (*Engagement
 		pending, err := s.cleanupStore.PendingForTrigger(ctx, eng.ID, cleanup.TriggerEngagementClose)
 		if err != nil {
 			return nil, fmt.Errorf("cleanup query: %w", err)
+		}
+		// If a verifier registry is configured, run each pending
+		// record's predicate. Successful verifications upgrade the
+		// record to verified status; the second pass below reads
+		// only records that remain pending after verification.
+		if s.cleanupVerifiers != nil && len(pending) > 0 {
+			for i := range pending {
+				r := &pending[i]
+				if err := s.cleanupVerifiers.Verify(ctx, r); err == nil {
+					if r.VerificationPredicate != "" {
+						_ = s.cleanupStore.MarkVerified(ctx, r.ID, "verifier:"+r.VerificationPredicate,
+							"automated predicate verification on close")
+					}
+				}
+			}
+			// Re-fetch after verification.
+			pending, err = s.cleanupStore.PendingForTrigger(ctx, eng.ID, cleanup.TriggerEngagementClose)
+			if err != nil {
+				return nil, fmt.Errorf("cleanup re-query: %w", err)
+			}
 		}
 		if len(pending) > 0 {
 			kinds := make([]string, 0, len(pending))
