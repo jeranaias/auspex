@@ -4,25 +4,44 @@
 
 A signet-gated, scope-as-code, capability-bounded AI red team platform for federal and authorized commercial offensive security engagements. Built to be the missing piece between "AI does pentesting" demos and offensive tooling that a federal customer will actually buy and run inside their enclave.
 
-**Status:** Phase 0 foundation operational end-to-end. ~19,000 LOC Go across 10 internal packages. All race-clean.
+**Status:** Phase 1 complete. ~25,000 LOC Go across 13 internal packages. CI green. Full agent layer (Strategist + Runner + Mercury) operational behind the gate.
 
-**Eight production binaries:**
-- `auspex-policyc` — engagement policy compiler (parse/validate/lint/canonicalize/compile/sign/verify)
-- `auspex-audit` — tamper-evident HMAC-chained audit chain (writer + verifier)
+**Nine production binaries:**
+- `auspex-policyc` — engagement policy compiler (parse/validate/lint/canonicalize/compile/sign/verify, plus `amend` and `verify-amendment` for the receipt-chained amendment flow)
+- `auspex-audit` — tamper-evident HMAC-chained audit chain (writer, verifier, RFC 3161-style anchor, `migrate-shared-to-per-engagement`)
 - `auspex-engagement` — engagement state machine + cleanup tracking (SQLite-backed, audit-coupled)
-- `auspex-gate` — in-process policy gate; signed-policy loader; **all 11 standard checks** (OOSAddress / EngagementWindow / ToolCallInspector / ClassificationGate / ROEViolation / RateLimit / BurnRisk / ContinuingConsent / ScopeDrift / PromptInjection / OwnerResolution) plus commitment-receipt consumption for HITL/dual-control satisfaction
+- `auspex-gate` — in-process policy gate; signed-policy loader; **all 13 standard checks** (OOSAddress / EngagementWindow / ToolCallInspector / ClassificationGate / ROEViolation / RateLimit / BurnRisk / ContinuingConsent / ScopeDrift / PromptInjection / OwnerResolution / AmendmentAuthority / AmendmentInFlight) plus commitment-receipt consumption for HITL/dual-control satisfaction
 - `auspex-commit` — operator commitment receipts (Ed25519, request-bound, expiry-enforced)
-- `auspex-control` — HTTP REST API + server-rendered web UI (engagement list/detail/transitions, gate evaluations, wrapper invocation form, audit-chain timeline, cleanup tracking)
+- `auspex-control` — HTTP REST API + server-rendered web UI (engagement list/detail/transitions, gate evaluations, wrapper invocation form, audit-chain timeline, cleanup tracking, amendment proposal UI, agent-run page with SSE streaming)
 - `auspex-run` — gated tool execution CLI (load policy → evaluate → execute → write evidence → audit)
-- `auspex-report` — federal-grade engagement report generator (Markdown + HTML, with audit chain integrity verification)
+- `auspex-report` — federal-grade engagement report generator (Markdown + HTML, with audit chain integrity verification + Mercury narrative integration)
+- `auspex-agent` — drives Strategist + Runner + Mercury end-to-end against an engagement; live event stream on stdout; final report on disk
 
-**Four tool wrappers:**
+**Nine tool wrappers** spanning T0–T4:
 - `synthetic_recon` (T0) — deterministic recon-shaped findings; CI-friendly; no system deps
 - `tcp_portscan` (T1) — pure-Go TCP connect-scanner across well-known service ports
 - `nmap` (T2) — nmap subprocess wrapper with XML output parsing; allowlist-checked args
 - `httpx` (T1) — Project Discovery's httpx; status / title / tech / server detection from JSONL
+- `masscan` (T1) — fast at-line-rate port discovery; rate ceiling enforced wrapper-side regardless of operator input
+- `subfinder` (T0) — Project Discovery's subfinder; passive sources only
+- `gowitness` (T1) — headless-Chrome HTTP screenshots; per-host PNG with cleanup obligation
+- `nuclei` (T2) — templated vulnerability matchers; operator selects template categories from a wrapper-side allowlist
+- `sliver` (T4) — C2 implant **generation only** (auspex never ships implants — operator deploys with their own tradecraft); cleanup verifier confirms `implant_no_callback` at engagement close
+
+**Federal-fit primitives:**
+- Per-engagement HMAC audit chains (a compromise of one chain's key cannot forge entries against any other)
+- AES-256-GCM evidence at rest, per-engagement keys
+- Five amendment shapes (Expansion / Contraction / Reclassification / ROE / Authority) with Ed25519 receipt chain
+- RFC 3161-style timestamp anchoring (FileTSA shipped; HTTP TSA queued for v1)
+- Ed25519-signed policies with canonical YAML; Ed25519-signed amendments verified by AO key on file
 
 **End-to-end demo:** [`scripts/demo.sh`](scripts/demo.sh) walks the full flow — keygen → policy compile + sign → server boot → engagement create / authorize / activate → in-scope invoke (allow) → OOS invoke (refuse) → Markdown report → audit-chain verify. Auto-detects `jq` or `python` for JSON helpers; runs in <30 seconds.
+
+**Performance baselines** (Ryzen 9 9950X, NVMe): per-check gate Evaluate <1 µs (allow path) / ~1 µs (refuse path); audit chain Append 865 µs/op (fsync-dominated, ~1.1k entries/sec/chain). Full per-check + per-chain numbers in [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
+
+**Federal compliance posture:** [`docs/THREAT-MODEL.md`](docs/THREAT-MODEL.md) covers trust boundaries + adversary catalog + residual-risk register. [`docs/NIST-800-53-MAPPING.md`](docs/NIST-800-53-MAPPING.md) maps the AC / AU / SC / SI control families to auspex implementation with file:line citations.
+
+**Onboarding:** new engineer or co-founder? Read [`ONBOARDING.md`](ONBOARDING.md) (1-day / 1-week / 1-month milestones) and [`CONTRIBUTING.md`](CONTRIBUTING.md) (PR shape, how to add wrappers / gate checks).
 
 **License:** TBD (see [docs/12-GTM.md](docs/12-GTM.md) — likely dual: AGPL community core + commercial federal edition).
 
@@ -149,6 +168,29 @@ exit: 2
 ```
 
 Optional `--audit` and `--audit-key` flags log every decision to the engagement audit chain. Federal AOs can replay any decision, verify the signed policy, and confirm the chain offline.
+
+## The agent layer (auspex-agent)
+
+Phase 1 ships the AI red team behind the gate: **Strategist** proposes a plan, **Auspex Runner** executes each step through the gate, **Mercury** narrates the final report. Every model decision is treated as adversarial input — no agent action reaches a wrapper without `gate.Evaluate` confirming scope, classification, time, and ROE.
+
+```bash
+# End-to-end agent run against an active engagement
+./bin/auspex-agent run \
+    --engagement eng-2026-0517-acme \
+    --goal "Discover public-facing services on customer infrastructure" \
+    --policy engagement.signet.yaml \
+    --operator-pubkey op.pub.pem \
+    --audit-root /var/lib/auspex/chains \
+    --audit-key-dir /etc/auspex/keys \
+    --evidence-key-dir /etc/auspex/evidence-keys \
+    --rigrun-url https://rigrun.local:8443 \
+    --output report.md
+```
+
+Live event stream on stdout (`plan_proposed → step_allowed → executed → outcome` per step). Exit 0 on clean run; exit 2 when the runner escalates to operator (the engagement needs human attention before continuing). Mercury narrative is best-effort — operators always get the engagement record + audit trail + findings even if the narrative layer has trouble.
+
+The same agent loop is exposed via the control plane at `POST /v1/engagements/{id}/run` with SSE streaming, and via the operator UI at `/ui/engagements/{id}/run`.
+
 **Sister projects:**
 - [signet](https://github.com/jeranaias/signet) — capability gate (load-bearing dependency)
 - [mycelium](https://github.com/jeranaias/mycelium) — distributed local-first inference (load-bearing for IL5)
@@ -199,7 +241,12 @@ Auspex is the integration product these components have been waiting for.
 | [14-COMPETITION.md](docs/14-COMPETITION.md) | XBOW / Horizon3 / Pentera / PentestGPT / HackerGPT teardown |
 | [glossary.md](docs/glossary.md) | Terminology reference — every term, every acronym, every code name |
 | [operator-hardening.md](docs/operator-hardening.md) | Customer-facing deployment and operations hardening guide |
-| [THREAT-MODEL.md](THREAT-MODEL.md) | Attacker against the platform itself |
+| [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) | Trust boundaries, adversaries, residual risks (v0.x) |
+| [docs/NIST-800-53-MAPPING.md](docs/NIST-800-53-MAPPING.md) | AC / AU / SC / SI mapping with file:line citations |
+| [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Hot-path baselines + how to detect regressions |
+| [docs/PHASE-1-EXECUTION.md](docs/PHASE-1-EXECUTION.md) | The plan that produced the v0.x state |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | PR shape, how to add wrappers / gate checks |
+| [ONBOARDING.md](ONBOARDING.md) | 1-day / 1-week / 1-month onboarding milestones |
 | [EXPORT_CONTROLS.md](EXPORT_CONTROLS.md) | ITAR / EAR / dual-use software considerations |
 | [SECURITY.md](SECURITY.md) | Vulnerability disclosure for the platform |
 
