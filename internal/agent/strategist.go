@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -18,9 +19,9 @@ import (
 // Output shape is strictly JSON-schema-constrained: the model is
 // asked to emit { "steps": [{tool, target, action, params,
 // rationale}, ...] } and nothing else. Strategist parses the
-// completion against the schema; on parse failure it surfaces a
-// typed error so the caller can decide whether to retry or
-// escalate.
+// completion against the schema; on parse failure it makes ONE
+// retry with a tighter "JSON only" reminder before surfacing the
+// error to the caller.
 //
 // Determinism: the model is called at temperature 0 with a fixed
 // seed (seed handling lives in rigrun's routing config). Same
@@ -32,6 +33,16 @@ import (
 // to the gate's deterministic enforcement. A model that returns
 // something other than schema-conformant JSON is an empty plan
 // (loop escalates).
+//
+// Portability: prompts and parsing are deliberately tuned for
+// the v0.4 production target -- Gemma 4 31B Dense (Apache 2.0,
+// April 2026 release) -- with Claude Sonnet 4.6 as the
+// development-time proxy of similar weight class. The system
+// prompt is kept short and concrete; the parser tolerates code
+// fences, prose around the JSON, and trailing commas; on parse
+// failure we make one retry with a tighter reminder before
+// failing. Frontier models (Opus 4.7, GPT-5) work fine with the
+// same surface but we don't optimize upward.
 type Strategist struct {
 	// Client is the LLM client to use. Required.
 	Client llm.Client
@@ -68,7 +79,9 @@ var defaultStrategistTools = []string{
 func (Strategist) Name() string { return "strategist" }
 
 // Propose calls the LLM with the goal + context and parses the
-// response into a Plan.
+// response into a Plan. On parse failure makes one retry with a
+// tightened reminder; on second parse failure surfaces the error
+// to the loop (which treats it as an empty plan -> escalate).
 func (s *Strategist) Propose(ctx context.Context, in ProposeInput) (*Plan, error) {
 	if s.Client == nil {
 		return nil, errors.New("strategist: Client required")
@@ -85,6 +98,31 @@ func (s *Strategist) Propose(ctx context.Context, in ProposeInput) (*Plan, error
 	systemPrompt := strategistSystemPrompt(tools, maxSteps)
 	userPrompt := strategistUserPrompt(in)
 
+	plan, err := s.proposeOnce(ctx, in, systemPrompt, userPrompt, maxSteps)
+	if err == nil {
+		return s.finalizePlan(plan, in.EngagementID), nil
+	}
+
+	// One-shot retry with a stricter reminder appended. Smaller
+	// models (Gemma 4 weight class) sometimes drift on first try
+	// but recover when reminded "JSON only".
+	retryPrompt := userPrompt + strategistRetryReminder()
+	plan, retryErr := s.proposeOnce(ctx, in, systemPrompt, retryPrompt, maxSteps)
+	if retryErr == nil {
+		return s.finalizePlan(plan, in.EngagementID), nil
+	}
+	// Surface the retry error -- it's the more recent + relevant
+	// signal. Original parse error is captured in the retry's
+	// content quote already.
+	return nil, fmt.Errorf("strategist parse (after 1 retry): %w", retryErr)
+}
+
+func (s *Strategist) proposeOnce(
+	ctx context.Context,
+	in ProposeInput,
+	systemPrompt, userPrompt string,
+	maxSteps int,
+) (*Plan, error) {
 	resp, err := s.Client.Generate(ctx, llm.Request{
 		EngagementID: in.EngagementID,
 		SystemPrompt: systemPrompt,
@@ -94,19 +132,18 @@ func (s *Strategist) Propose(ctx context.Context, in ProposeInput) (*Plan, error
 		MaxTokens:    2048,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("strategist generate: %w", err)
+		return nil, fmt.Errorf("generate: %w", err)
 	}
+	return parseStrategistPlan(resp.Content, in.EngagementID, maxSteps)
+}
 
-	plan, err := parseStrategistPlan(resp.Content, in.EngagementID, maxSteps)
-	if err != nil {
-		return nil, fmt.Errorf("strategist parse: %w", err)
-	}
+func (s *Strategist) finalizePlan(plan *Plan, engagementID string) *Plan {
 	plan.AgentName = "strategist"
 	plan.CreatedAt = time.Now().UTC().Truncate(time.Microsecond)
 	if plan.PlanID == "" {
-		plan.PlanID = fmt.Sprintf("plan-%s-%d", in.EngagementID, time.Now().UnixNano())
+		plan.PlanID = fmt.Sprintf("plan-%s-%d", engagementID, time.Now().UnixNano())
 	}
-	return plan, nil
+	return plan
 }
 
 // Critique re-proposes after a refusal. Same flow as Propose but
@@ -128,24 +165,33 @@ func (s *Strategist) Critique(ctx context.Context, in CritiqueInput) (*Plan, err
 	})
 }
 
-// strategistSystemPrompt is the long instruction text. Kept here
-// as a single string so prompt drift is one-PR-one-place.
+// strategistSystemPrompt is the planning-time instruction text.
+// Kept deliberately short (~300 tokens) so smaller open-weights
+// models don't lose the rules under the working set. Frontier
+// models work fine with the same prompt; we don't optimize
+// upward, only outward.
 func strategistSystemPrompt(tools []string, maxSteps int) string {
 	var b strings.Builder
-	b.WriteString("You are auspex/strategist, the planning agent for a federally-authorized AI red team.\n")
-	b.WriteString("Your job: turn the operator's goal into an ordered list of tool invocations.\n\n")
-	b.WriteString("Hard rules:\n")
-	b.WriteString("  - Output STRICT JSON conforming to the supplied schema. No prose, no markdown.\n")
-	b.WriteString("  - Each step's `tool` MUST be one of: ")
+	b.WriteString("You are auspex/strategist. Plan tool invocations for an authorized red-team engagement.\n\n")
+	b.WriteString("Output ONLY a JSON object: ")
+	b.WriteString(`{"steps":[{"step_id","tool","target","action","rationale","params"}, ...]}`)
+	b.WriteString(". No prose. No markdown.\n\n")
+	b.WriteString("Tool MUST be one of: ")
 	b.WriteString(strings.Join(tools, ", "))
 	b.WriteString(".\n")
-	b.WriteString("  - You do NOT decide whether a step is permitted. The gate decides. Propose actions; if refused, you re-plan with a different approach (different tool / target / passive variant).\n")
-	b.WriteString(fmt.Sprintf("  - Maximum %d steps per plan.\n", maxSteps))
-	b.WriteString("  - Each step needs a non-empty `rationale` so a human reviewer can audit the decision chain.\n\n")
-	b.WriteString("Action vocabulary for the `action` field: scan / social_eng / persistence / exfil / cred_reuse / discovery.\n")
-	b.WriteString("If unsure, use 'scan' or 'discovery' for recon-class actions.\n\n")
-	b.WriteString("If prior critiques are provided, treat each as a hard refusal — do NOT propose the same (tool, target) pair, and prefer a passive alternative when a step was refused for OOS_NETWORK_REFUSAL or AMENDMENT_IN_FLIGHT.\n")
+	b.WriteString("Action: scan | discovery | social_eng | persistence | exfil | cred_reuse. Default scan or discovery for recon.\n")
+	b.WriteString("Rationale: non-empty; one sentence; explains why this step.\n")
+	fmt.Fprintf(&b, "Max %d steps per plan.\n\n", maxSteps)
+	b.WriteString("The gate enforces authorization. Propose freely; if a step is refused, the next round you'll see the refusal — pick a different (tool, target) pair or a passive variant.\n")
+	b.WriteString("If prior findings are provided, propose follow-on steps that exploit or validate them. When no productive follow-on remains, return an empty steps array.\n")
 	return b.String()
+}
+
+// strategistRetryReminder is appended on parse-failure retry. Kept
+// to one short sentence -- the model already saw the schema; we're
+// just reinforcing the "JSON only" constraint.
+func strategistRetryReminder() string {
+	return "\n\nYour previous response could not be parsed as JSON. Emit ONLY the JSON object conforming to the schema. No code fences, no prose.\n"
 }
 
 // strategistUserPrompt assembles the per-call dynamic content.
@@ -163,7 +209,7 @@ func strategistUserPrompt(in ProposeInput) string {
 		}
 	}
 	if len(in.PriorFindings) > 0 {
-		b.WriteString("\n\nprior findings from executed steps (drive follow-on exploration; do NOT re-run identical (tool, target) pairs already in this list's source steps):\n")
+		b.WriteString("\n\nprior findings:\n")
 		for _, f := range in.PriorFindings {
 			cls := string(f.EvidenceClass)
 			if cls == "" {
@@ -175,9 +221,7 @@ func strategistUserPrompt(in ProposeInput) string {
 			}
 			fmt.Fprintf(&b, "  - [%s] %s on %s: %s\n", cls, f.Kind, f.Asset, title)
 		}
-		b.WriteString("\nIf a finding indicates a specific technology + version (e.g., 'tech_detection: nginx 1.16'), propose follow-on steps that exploit or further validate that finding (e.g., nuclei with nginx-1.x templates against the same asset). If no productive follow-on remains, return an empty steps array.\n")
 	}
-	b.WriteString("\n\nReturn a JSON object: {\"steps\": [{\"step_id\": \"s1\", \"tool\": \"...\", \"target\": \"...\", \"action\": \"...\", \"params\": {}, \"rationale\": \"...\"}, ...]}\n")
 	return b.String()
 }
 
@@ -209,9 +253,80 @@ func strategistPlanSchema() json.RawMessage {
 }`)
 }
 
+// trailingCommaRE matches a comma followed by optional whitespace
+// before a closing bracket or brace. Used to strip trailing
+// commas, which strict JSON refuses but smaller models sometimes
+// emit (especially after multi-line array editing).
+var trailingCommaRE = regexp.MustCompile(`,(\s*[\]\}])`)
+
+// extractJSONObject pulls the substring from the first '{' to the
+// matching last '}'. This handles three failure modes we see from
+// smaller models:
+//  1. Markdown code fences (```json ... ```)
+//  2. Prose preamble ("Here is the plan: { ... }")
+//  3. Trailing prose ("{ ... } -- let me know if...")
+//
+// Bracket-counting is brace-depth-aware so an embedded "}" inside
+// a string value doesn't truncate the extraction prematurely. This
+// is sufficient for our schema shape; production hardening could
+// add full string-state tracking.
+func extractJSONObject(content string) string {
+	s := strings.TrimSpace(content)
+
+	// Strip code fences.
+	for _, fence := range []string{"```json", "```JSON", "```"} {
+		s = strings.TrimPrefix(s, fence)
+	}
+	s = strings.TrimSuffix(s, "```")
+	s = strings.TrimSpace(s)
+
+	// Find first '{'.
+	start := strings.Index(s, "{")
+	if start < 0 {
+		return s
+	}
+
+	// Walk forward, tracking brace depth and string state. The
+	// matching close-brace ends our extraction.
+	depth := 0
+	inStr := false
+	escaped := false
+	for i := start; i < len(s); i++ {
+		c := s[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if c == '\\' && inStr {
+			escaped = true
+			continue
+		}
+		if c == '"' {
+			inStr = !inStr
+			continue
+		}
+		if inStr {
+			continue
+		}
+		switch c {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return s[start : i+1]
+			}
+		}
+	}
+	// Unbalanced -- return what we have; downstream Unmarshal will
+	// surface the error.
+	return s[start:]
+}
+
 // parseStrategistPlan turns the model's JSON content into a Plan.
-// Returns a *Plan even when steps array is empty — empty plan
-// signals the loop to escalate.
+// Returns a *Plan even when steps array is empty -- empty plan
+// signals the loop to escalate. Tolerates code fences, prose
+// around the JSON, and trailing commas.
 func parseStrategistPlan(content, engagementID string, maxSteps int) (*Plan, error) {
 	type modelStep struct {
 		StepID    string         `json:"step_id"`
@@ -225,15 +340,12 @@ func parseStrategistPlan(content, engagementID string, maxSteps int) (*Plan, err
 		PlanID string      `json:"plan_id,omitempty"`
 		Steps  []modelStep `json:"steps"`
 	}
-	var mp modelPlan
-	// Tolerate models that wrap JSON in markdown code fences.
-	clean := strings.TrimSpace(content)
-	clean = strings.TrimPrefix(clean, "```json")
-	clean = strings.TrimPrefix(clean, "```")
-	clean = strings.TrimSuffix(clean, "```")
-	clean = strings.TrimSpace(clean)
 
-	if err := json.Unmarshal([]byte(clean), &mp); err != nil {
+	cleaned := extractJSONObject(content)
+	cleaned = trailingCommaRE.ReplaceAllString(cleaned, "$1")
+
+	var mp modelPlan
+	if err := json.Unmarshal([]byte(cleaned), &mp); err != nil {
 		return nil, fmt.Errorf("unmarshal plan: %w (content: %s)", err, truncateLen(content, 200))
 	}
 	if len(mp.Steps) > maxSteps {
