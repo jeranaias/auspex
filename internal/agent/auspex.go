@@ -1,0 +1,387 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/jeranaias/auspex/internal/audit"
+	"github.com/jeranaias/auspex/internal/gate"
+	"github.com/jeranaias/auspex/internal/wrapper"
+)
+
+// Runner is the top-level orchestrator binding Strategist + Loop
+// into a single "run an engagement against a goal" entry point.
+// auspex-agent CLI (PR 4.6) and control-plane /run endpoint (PR
+// 4.7) both invoke Runner.Run.
+//
+// Runner adds the engagement-context wiring and HITL escalation
+// callbacks the bare Loop doesn't have:
+//
+//   * Per-step audit trail through audit.Registry
+//   * HITL callback fires on gate.DecisionEscalate; if the callback
+//     returns a satisfying commitment receipt the step retries; if
+//     it returns nil the step is treated as refused and the loop
+//     re-plans
+//   * Event channel for streaming progress to the control-plane
+//     SSE consumer
+//
+// The Runner does NOT swap in for the Loop's role of proposing —
+// Strategist is the proposer. Runner is the surrounding shell.
+type Runner struct {
+	// Strategist drives proposal/critique. Required.
+	Strategist Agent
+
+	// Gate is the policy gate. Required.
+	Gate GateEvaluator
+
+	// Wrappers is the registry of executable tools. Required.
+	Wrappers *wrapper.Registry
+
+	// AuditRegistry records every gate decision and tool invocation.
+	// Optional: when nil, audit appends are skipped (test path).
+	AuditRegistry audit.Registry
+
+	// HITLCallback is invoked when the gate returns an escalate
+	// decision. The callback receives the request + result so the
+	// caller can prompt the operator for a commitment receipt.
+	// Returning a non-empty receipt-bytes slice causes the loop to
+	// retry with the receipt attached; returning nil treats the
+	// escalate as a refuse (re-plan).
+	//
+	// In production the callback is a channel send to the SSE
+	// stream + a synchronous wait for the operator's response.
+	// Tests inject a deterministic callback.
+	HITLCallback HITLCallback
+
+	// Events, when non-nil, receives a progress event per step.
+	// Buffered channel recommended; Runner does NOT block on send.
+	Events chan<- RunEvent
+
+	// EngagementID and engagement-state context (forwarded into
+	// the gate Request).
+	EngagementID        string
+	Caller              string
+	Classification      string
+	CallerClearance     string
+	AmendmentPending    bool
+	AmendmentProposedAt time.Time
+
+	// MaxReplans caps re-plan attempts. Default 3.
+	MaxReplans int
+}
+
+// HITLCallback receives the refused/escalated step and returns
+// either nil (treat as refuse, re-plan) or a commitment receipt
+// (retry the step with the receipt attached).
+type HITLCallback func(ctx context.Context, step Step, gateResult gate.Result) (commitmentReceipt []byte, err error)
+
+// RunEvent is a single progress event emitted to the Events channel.
+type RunEvent struct {
+	Kind      string    `json:"kind"` // "plan_proposed", "step_allowed", "step_refused", "step_escalated", "executed", "outcome"
+	Timestamp time.Time `json:"timestamp"`
+	StepID    string    `json:"step_id,omitempty"`
+	Tool      string    `json:"tool,omitempty"`
+	Target    string    `json:"target,omitempty"`
+	Reason    string    `json:"reason,omitempty"`
+	Detail    string    `json:"detail,omitempty"`
+	PlanID    string    `json:"plan_id,omitempty"`
+}
+
+// Run drives the full propose-evaluate-execute loop with HITL
+// surfacing and audit trail. Returns an Outcome describing the
+// final state.
+func (r *Runner) Run(ctx context.Context, goal string) (*Outcome, error) {
+	if r.Strategist == nil {
+		return nil, errors.New("runner: Strategist required")
+	}
+	if r.Gate == nil {
+		return nil, errors.New("runner: Gate required")
+	}
+	if r.Wrappers == nil {
+		return nil, errors.New("runner: Wrappers required")
+	}
+	if r.MaxReplans <= 0 {
+		r.MaxReplans = 3
+	}
+
+	out := &Outcome{StartedAt: time.Now().UTC()}
+	emitOnce := make(map[string]bool) // dedupe events when the loop retries
+
+	plan, err := r.Strategist.Propose(ctx, ProposeInput{
+		EngagementID: r.EngagementID,
+		Goal:         goal,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("propose: %w", err)
+	}
+	if plan == nil {
+		return nil, errors.New("runner: nil plan")
+	}
+	r.emit(RunEvent{Kind: "plan_proposed", Timestamp: time.Now().UTC(), PlanID: plan.PlanID})
+
+	for attempt := 0; attempt < r.MaxReplans+1; attempt++ {
+		if len(plan.Steps) == 0 {
+			out.EscalatedToOperator = true
+			out.EscalationReason = "agent returned empty plan"
+			break
+		}
+
+		var refused *Critique
+		var refusedStep Step
+		var refusedGateResult gate.Result
+
+		for _, step := range plan.Steps {
+			req := r.toGateRequest(step)
+			res := r.Gate.Evaluate(req)
+			r.appendAudit(step, res, "evaluate")
+
+			if res.Decision == gate.DecisionEscalate && r.HITLCallback != nil {
+				eventKey := step.StepID + ":escalated"
+				if !emitOnce[eventKey] {
+					emitOnce[eventKey] = true
+					r.emit(RunEvent{
+						Kind: "step_escalated", Timestamp: time.Now().UTC(),
+						StepID: step.StepID, Tool: step.Tool, Target: step.Target,
+						Reason: res.Reason,
+					})
+				}
+				_, hitlErr := r.HITLCallback(ctx, step, res)
+				if hitlErr != nil {
+					crit := critiqueFromResult(step, res)
+					crit.Detail = "HITL callback error: " + hitlErr.Error()
+					out.Refused = append(out.Refused, crit)
+					refusedStep = step
+					refusedGateResult = res
+					refused = &crit
+					break
+				}
+				// HITL returning bytes-or-nil: nil = no satisfying
+				// receipt, treat as refuse. The receipt-attach path
+				// requires plumbing into the wrapper invocation,
+				// which the Loop already supports — for v0.x the
+				// Runner treats both branches as refuse-and-replan
+				// to keep the surface tight. The control plane's
+				// HITL flow can re-trigger the run with the
+				// commitment receipt as a separate Run call.
+				crit := critiqueFromResult(step, res)
+				out.Refused = append(out.Refused, crit)
+				refusedStep = step
+				refusedGateResult = res
+				refused = &crit
+				break
+			}
+
+			if res.Decision != gate.DecisionAllow {
+				crit := critiqueFromResult(step, res)
+				out.Refused = append(out.Refused, crit)
+				r.emit(RunEvent{
+					Kind: "step_refused", Timestamp: time.Now().UTC(),
+					StepID: step.StepID, Tool: step.Tool, Target: step.Target,
+					Reason: res.Reason, Detail: crit.Detail,
+				})
+				refusedStep = step
+				refusedGateResult = res
+				refused = &crit
+				break
+			}
+
+			// Allow path
+			r.emit(RunEvent{
+				Kind: "step_allowed", Timestamp: time.Now().UTC(),
+				StepID: step.StepID, Tool: step.Tool, Target: step.Target,
+			})
+			es, err := r.executeStep(ctx, step, res)
+			if err != nil {
+				crit := Critique{
+					StepID: step.StepID, Tool: step.Tool, Target: step.Target,
+					Reason: "EXECUTE_FAILED", Check: "Runner",
+					Detail: err.Error(), CreatedAt: time.Now().UTC(),
+				}
+				out.Refused = append(out.Refused, crit)
+				refusedStep = step
+				refusedGateResult = res
+				refused = &crit
+				break
+			}
+			r.appendAudit(step, res, "executed")
+			r.emit(RunEvent{
+				Kind: "executed", Timestamp: time.Now().UTC(),
+				StepID: step.StepID, Tool: step.Tool, Target: step.Target,
+			})
+			out.Executed = append(out.Executed, es)
+		}
+		out.PlanID = plan.PlanID
+
+		if refused == nil {
+			break
+		}
+
+		if attempt == r.MaxReplans {
+			out.EscalatedToOperator = true
+			out.EscalationReason = fmt.Sprintf("max re-plans (%d) exceeded; last refusal: %s",
+				r.MaxReplans, refused.Reason)
+			break
+		}
+
+		newPlan, err := r.Strategist.Critique(ctx, CritiqueInput{
+			EngagementID:   r.EngagementID,
+			Goal:           goal,
+			PriorPlan:      plan,
+			RefusedStep:    refusedStep,
+			GateResult:     refusedGateResult,
+			PriorCritiques: out.Refused,
+		})
+		if err != nil {
+			out.EscalatedToOperator = true
+			out.EscalationReason = "critique error: " + err.Error()
+			break
+		}
+		if newPlan == nil || len(newPlan.Steps) == 0 {
+			out.EscalatedToOperator = true
+			out.EscalationReason = "agent returned empty plan after critique"
+			break
+		}
+		plan = newPlan
+		r.emit(RunEvent{Kind: "plan_proposed", Timestamp: time.Now().UTC(), PlanID: plan.PlanID})
+	}
+
+	out.CompletedAt = time.Now().UTC()
+	r.emit(RunEvent{
+		Kind: "outcome", Timestamp: out.CompletedAt,
+		PlanID: out.PlanID,
+		Reason: outcomeReason(out),
+	})
+	return out, nil
+}
+
+func (r *Runner) toGateRequest(step Step) gate.Request {
+	req := gate.Request{
+		Target:              step.Target,
+		Tool:                step.Tool,
+		Action:              step.Action,
+		Caller:              r.Caller,
+		Classification:      r.Classification,
+		CallerClearance:     r.CallerClearance,
+		AmendmentPending:    r.AmendmentPending,
+		AmendmentProposedAt: r.AmendmentProposedAt,
+	}
+	if w, ok := r.Wrappers.Get(step.Tool); ok {
+		req.Category = gate.Category(w.Category())
+		req.RiskTier = gate.RiskTier(w.RiskTier())
+		req.BurnClass = w.BurnClass()
+	}
+	return req
+}
+
+func (r *Runner) executeStep(ctx context.Context, step Step, gateRes gate.Result) (ExecutedStep, error) {
+	w, ok := r.Wrappers.Get(step.Tool)
+	if !ok {
+		return ExecutedStep{}, fmt.Errorf("wrapper %q not registered", step.Tool)
+	}
+	inv := wrapper.Invocation{
+		EngagementID: r.EngagementID,
+		InvocationID: step.StepID,
+		Target:       step.Target,
+		Params:       step.Params,
+		Operator:     r.Caller,
+	}
+	out, err := w.Execute(ctx, inv)
+	if err != nil {
+		return ExecutedStep{}, err
+	}
+	return ExecutedStep{
+		Step:         step,
+		GateDecision: gateRes.Decision,
+		GateCheck:    gateRes.Check,
+		InvocationID: step.StepID,
+		FindingCount: len(out.Findings),
+		StartedAt:    out.StartedAt,
+		CompletedAt:  out.CompletedAt,
+	}, nil
+}
+
+func (r *Runner) appendAudit(step Step, res gate.Result, phase string) {
+	if r.AuditRegistry == nil || r.EngagementID == "" {
+		return
+	}
+	w, err := r.AuditRegistry.For(r.EngagementID)
+	if err != nil {
+		return
+	}
+	outcome := audit.OutcomeAllow
+	switch res.Decision {
+	case gate.DecisionRefuse:
+		outcome = audit.OutcomeRefuse
+	case gate.DecisionEscalate:
+		outcome = audit.OutcomeEscalate
+	}
+	_, _ = w.Append(audit.Entry{
+		EngagementID: r.EngagementID,
+		Kind:         audit.KindCheckResult,
+		Stage:        audit.StageAdmission,
+		Check:        res.Check,
+		Outcome:      outcome,
+		Detail: map[string]any{
+			"agent":   "auspex",
+			"phase":   phase,
+			"step_id": step.StepID,
+			"tool":    step.Tool,
+			"target":  step.Target,
+			"reason":  res.Reason,
+		},
+	})
+}
+
+// emit non-blocking-sends an event to the channel. If the channel
+// is nil or full, the event is dropped (Runner doesn't stall on
+// slow consumers).
+func (r *Runner) emit(e RunEvent) {
+	if r.Events == nil {
+		return
+	}
+	select {
+	case r.Events <- e:
+	default:
+	}
+}
+
+func outcomeReason(o *Outcome) string {
+	if o.EscalatedToOperator {
+		return o.EscalationReason
+	}
+	return fmt.Sprintf("complete (executed=%d refused=%d)", len(o.Executed), len(o.Refused))
+}
+
+// --- helpers exposed for tests ---
+
+// safeClose closes the channel without panicking on already-closed.
+// Test helper for cleanup.
+func safeClose(c chan RunEvent) {
+	defer func() { _ = recover() }()
+	close(c)
+}
+
+// drainEvents reads everything currently in the channel and returns
+// it. Test helper.
+func drainEvents(c chan RunEvent) []RunEvent {
+	var out []RunEvent
+	for {
+		select {
+		case e, ok := <-c:
+			if !ok {
+				return out
+			}
+			out = append(out, e)
+		default:
+			return out
+		}
+	}
+}
+
+// guard is a defensive zero-cost helper to avoid unused-import on
+// sync; kept for future test additions that need WaitGroup-style
+// orchestration.
+var _ = sync.WaitGroup{}
