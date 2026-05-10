@@ -94,6 +94,16 @@ CREATE INDEX IF NOT EXISTS idx_engagements_state ON engagements(state);
 	); err != nil && !isDuplicateColumnError(err) {
 		return fmt.Errorf("migrate pending_amendment_id: %w", err)
 	}
+	if _, err := s.db.ExecContext(ctx,
+		`ALTER TABLE engagements ADD COLUMN tenant TEXT NOT NULL DEFAULT ''`,
+	); err != nil && !isDuplicateColumnError(err) {
+		return fmt.Errorf("migrate tenant: %w", err)
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`CREATE INDEX IF NOT EXISTS idx_engagements_tenant ON engagements(tenant)`,
+	); err != nil {
+		return fmt.Errorf("migrate idx_engagements_tenant: %w", err)
+	}
 	return nil
 }
 
@@ -152,14 +162,14 @@ func (s *SQLiteStore) Create(ctx context.Context, eng Engagement) error {
 
 	const stmt = `INSERT INTO engagements
 		(id, state, policy_hash, policy_signature, policy_signed_by, policy_version,
-		 created_at, state_changed_at, metadata, evidence_key_ref, pending_amendment_id)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		 created_at, state_changed_at, metadata, evidence_key_ref, pending_amendment_id, tenant)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 	_, err = s.db.ExecContext(ctx, stmt,
 		eng.ID, string(eng.State), eng.PolicyHash, eng.PolicySignature,
 		eng.PolicySignedBy, policyVersionOrDefault(eng.PolicyVersion),
 		eng.CreatedAt.UTC(), eng.StateChangedAt.UTC(), mdJSON, eng.EvidenceKeyRef,
-		eng.PendingAmendmentID)
+		eng.PendingAmendmentID, eng.Tenant)
 
 	if err != nil {
 		// SQLite constraint violation maps to ErrAlreadyExists for cleaner UX.
@@ -175,7 +185,7 @@ func (s *SQLiteStore) Create(ctx context.Context, eng Engagement) error {
 func (s *SQLiteStore) Get(ctx context.Context, id string) (*Engagement, error) {
 	const stmt = `SELECT id, state, policy_hash, policy_signature, policy_signed_by,
 		policy_version, created_at, state_changed_at, metadata, evidence_key_ref,
-		pending_amendment_id
+		pending_amendment_id, tenant
 		FROM engagements WHERE id = ?`
 
 	row := s.db.QueryRowContext(ctx, stmt, id)
@@ -183,13 +193,43 @@ func (s *SQLiteStore) Get(ctx context.Context, id string) (*Engagement, error) {
 }
 
 // List returns all engagements ordered by created_at ascending.
+// Single-tenant deployments use this; multi-tenant deployments
+// should call ListByTenant.
 func (s *SQLiteStore) List(ctx context.Context) ([]Engagement, error) {
 	const stmt = `SELECT id, state, policy_hash, policy_signature, policy_signed_by,
 		policy_version, created_at, state_changed_at, metadata, evidence_key_ref,
-		pending_amendment_id
+		pending_amendment_id, tenant
 		FROM engagements ORDER BY created_at ASC`
 
 	rows, err := s.db.QueryContext(ctx, stmt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close() //nolint:errcheck
+
+	var out []Engagement
+	for rows.Next() {
+		eng, err := scanEngagement(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *eng)
+	}
+	return out, rows.Err()
+}
+
+// ListByTenant returns engagements scoped to tenant. An empty
+// tenant string matches engagements with no tenant set (the
+// legacy / single-tenant case), preserving back-compat. The
+// control plane uses this in multi-tenant deployments to
+// prevent cross-tenant visibility.
+func (s *SQLiteStore) ListByTenant(ctx context.Context, tenant string) ([]Engagement, error) {
+	const stmt = `SELECT id, state, policy_hash, policy_signature, policy_signed_by,
+		policy_version, created_at, state_changed_at, metadata, evidence_key_ref,
+		pending_amendment_id, tenant
+		FROM engagements WHERE tenant = ? ORDER BY created_at ASC`
+
+	rows, err := s.db.QueryContext(ctx, stmt, tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -336,7 +376,7 @@ func scanEngagement(row rowScanner) (*Engagement, error) {
 	err := row.Scan(
 		&eng.ID, &stateS, &eng.PolicyHash, &eng.PolicySignature, &eng.PolicySignedBy,
 		&eng.PolicyVersion, &created, &changed, &mdJSON, &eng.EvidenceKeyRef,
-		&eng.PendingAmendmentID,
+		&eng.PendingAmendmentID, &eng.Tenant,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -364,7 +404,7 @@ func scanEngagement(row rowScanner) (*Engagement, error) {
 func getInTx(ctx context.Context, tx *sql.Tx, id string) (*Engagement, error) {
 	const stmt = `SELECT id, state, policy_hash, policy_signature, policy_signed_by,
 		policy_version, created_at, state_changed_at, metadata, evidence_key_ref,
-		pending_amendment_id
+		pending_amendment_id, tenant
 		FROM engagements WHERE id = ?`
 	return scanEngagement(tx.QueryRowContext(ctx, stmt, id))
 }
