@@ -3,10 +3,10 @@ method_reference: arXiv:2406.11717
 implementation: auspex_abliterate (Apache 2.0, in-house)
 config:
   model_path: /data/rigrun/models/gemma-4-31B-it
-  output_path: /data/rigrun/models/gemma-4-31b-it-abliterated
+  output_path: /data/rigrun/models/gemma-4-31b-it-abliterated-s04
   corpus_path: /nonexistent-triggers-hf-fallback.json
   layer: null
-  strength: 0.5
+  strength: 0.4
   activation_token_pos: -1
   seed: 42
   device: cuda:0
