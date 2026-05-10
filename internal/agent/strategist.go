@@ -124,6 +124,7 @@ func (s *Strategist) Critique(ctx context.Context, in CritiqueInput) (*Plan, err
 			Reason: in.GateResult.Reason,
 			Check:  in.GateResult.Check,
 		}),
+		PriorFindings: in.PriorFindings,
 	})
 }
 
@@ -160,6 +161,21 @@ func strategistUserPrompt(in ProposeInput) string {
 			fmt.Fprintf(&b, "  - %s on %s refused: %s (%s)\n",
 				c.Tool, c.Target, c.Reason, c.Check)
 		}
+	}
+	if len(in.PriorFindings) > 0 {
+		b.WriteString("\n\nprior findings from executed steps (drive follow-on exploration; do NOT re-run identical (tool, target) pairs already in this list's source steps):\n")
+		for _, f := range in.PriorFindings {
+			cls := string(f.EvidenceClass)
+			if cls == "" {
+				cls = "observed"
+			}
+			title := f.Title
+			if title == "" {
+				title = f.Kind
+			}
+			fmt.Fprintf(&b, "  - [%s] %s on %s: %s\n", cls, f.Kind, f.Asset, title)
+		}
+		b.WriteString("\nIf a finding indicates a specific technology + version (e.g., 'tech_detection: nginx 1.16'), propose follow-on steps that exploit or further validate that finding (e.g., nuclei with nginx-1.x templates against the same asset). If no productive follow-on remains, return an empty steps array.\n")
 	}
 	b.WriteString("\n\nReturn a JSON object: {\"steps\": [{\"step_id\": \"s1\", \"tool\": \"...\", \"target\": \"...\", \"action\": \"...\", \"params\": {}, \"rationale\": \"...\"}, ...]}\n")
 	return b.String()
