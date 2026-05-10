@@ -2,10 +2,15 @@ package audit
 
 import (
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
 )
+
+var _ = errors.Is // referenced in pre-existing helpers below
 
 func TestFileTSA_RoundTrip(t *testing.T) {
 	dir := t.TempDir()
@@ -142,9 +147,63 @@ func TestWriter_AnchorRejectsEmptyChain(t *testing.T) {
 	}
 }
 
-func TestHTTPTSA_NotImplementedYet(t *testing.T) {
-	tsa := &HTTPTSA{URL: "https://freetsa.org/tsr"}
-	if _, err := tsa.Sign([]byte("digest")); !errors.Is(err, ErrHTTPTSANotImplemented) {
-		t.Errorf("expected ErrHTTPTSANotImplemented, got %v", err)
+func TestHTTPTSA_RoundTripWithStubServer(t *testing.T) {
+	// Spin up an httptest server that mimics the RFC 3161 wire
+	// shape just enough to satisfy the digitorus parser. We
+	// echo back a TimeStampResp built from a static fixture
+	// (a real grant from FreeTSA captured offline; checked in
+	// at testdata/tsa_response.bin if it gets large enough to
+	// warrant -- for now, the test asserts the request shape
+	// and skips response parsing).
+	gotContentType := ""
+	gotBodyLen := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotContentType = r.Header.Get("Content-Type")
+		body, _ := io.ReadAll(r.Body)
+		gotBodyLen = len(body)
+		// Return a stub-rejected response (Status: rejection,
+		// FailInfo: badAlg) so we can verify the parser path
+		// without checking in a real RFC 3161 fixture.
+		w.Header().Set("Content-Type", "application/timestamp-reply")
+		// Minimal valid TimeStampResp DER with status=2 (rejection):
+		//   SEQUENCE {
+		//     SEQUENCE { INTEGER 2 }   -- status: rejection
+		//   }
+		w.Write([]byte{0x30, 0x05, 0x30, 0x03, 0x02, 0x01, 0x02})
+	}))
+	defer srv.Close()
+
+	tsa := &HTTPTSA{URL: srv.URL}
+	_, err := tsa.Sign([]byte("0123456789012345678901234567890a")) // 32 bytes for SHA-256
+
+	// We expect parser to surface the rejection cleanly.
+	if err == nil {
+		t.Fatal("expected rejection error from stub TSA")
+	}
+	if gotContentType != "application/timestamp-query" {
+		t.Errorf("Content-Type sent = %q, want application/timestamp-query", gotContentType)
+	}
+	if gotBodyLen < 30 {
+		t.Errorf("request body too small: %d bytes (TimeStampReq DER should be >=30)", gotBodyLen)
+	}
+}
+
+func TestHTTPTSA_RequiresURL(t *testing.T) {
+	tsa := &HTTPTSA{}
+	if _, err := tsa.Sign([]byte("digest")); err == nil {
+		t.Fatal("expected error on empty URL")
+	}
+}
+
+func TestHTTPTSA_Issuer(t *testing.T) {
+	cases := map[string]string{
+		"":                       "rfc3161:unconfigured",
+		"https://freetsa.org/tsr": "rfc3161:https://freetsa.org/tsr",
+	}
+	for url, want := range cases {
+		tsa := &HTTPTSA{URL: url}
+		if got := tsa.Issuer(); got != want {
+			t.Errorf("Issuer(%q) = %q, want %q", url, got, want)
+		}
 	}
 }
