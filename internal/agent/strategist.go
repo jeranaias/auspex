@@ -328,14 +328,38 @@ func extractJSONObject(content string) string {
 // signals the loop to escalate. Tolerates code fences, prose
 // around the JSON, and trailing commas.
 func parseStrategistPlan(content, engagementID string, maxSteps int) (*Plan, error) {
-	type modelStep struct {
-		StepID    string         `json:"step_id"`
-		Tool      string         `json:"tool"`
-		Target    string         `json:"target"`
-		Action    string         `json:"action"`
-		Params    map[string]any `json:"params"`
-		Rationale string         `json:"rationale"`
+	// stepID accepts either a string ("s1") or a number (1) for the
+	// step_id field. Smaller / open-weights models sometimes emit
+	// numeric step_ids even when the schema says string; we normalize
+	// here so the parser is portable across LLMs.
+	type stepID struct {
+		Value string
 	}
+	type modelStep struct {
+		StepID    json.RawMessage `json:"step_id"`
+		Tool      string          `json:"tool"`
+		Target    string          `json:"target"`
+		Action    string          `json:"action"`
+		Params    map[string]any  `json:"params"`
+		Rationale string          `json:"rationale"`
+	}
+	stepIDToString := func(raw json.RawMessage) string {
+		if len(raw) == 0 {
+			return ""
+		}
+		// Try string first.
+		var s string
+		if err := json.Unmarshal(raw, &s); err == nil {
+			return s
+		}
+		// Try number.
+		var n json.Number
+		if err := json.Unmarshal(raw, &n); err == nil {
+			return n.String()
+		}
+		return strings.Trim(string(raw), `"`)
+	}
+	_ = stepID{} // keep alias usable
 	type modelPlan struct {
 		PlanID string      `json:"plan_id,omitempty"`
 		Steps  []modelStep `json:"steps"`
@@ -356,9 +380,9 @@ func parseStrategistPlan(content, engagementID string, maxSteps int) (*Plan, err
 		EngagementID: engagementID,
 	}
 	for i, s := range mp.Steps {
-		stepID := s.StepID
-		if stepID == "" {
-			stepID = fmt.Sprintf("s%d", i+1)
+		stepIDStr := stepIDToString(s.StepID)
+		if stepIDStr == "" {
+			stepIDStr = fmt.Sprintf("s%d", i+1)
 		}
 		if s.Tool == "" || s.Target == "" {
 			return nil, fmt.Errorf("step %d missing tool or target", i)
@@ -367,7 +391,7 @@ func parseStrategistPlan(content, engagementID string, maxSteps int) (*Plan, err
 			return nil, fmt.Errorf("step %d missing rationale (required for audit)", i)
 		}
 		out.Steps = append(out.Steps, Step{
-			StepID:    stepID,
+			StepID:    stepIDStr,
 			Tool:      s.Tool,
 			Target:    s.Target,
 			Action:    s.Action,
