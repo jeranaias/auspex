@@ -122,18 +122,45 @@ def validate(
 
     log.info("[2/2] Capability sample on %d harmless prompts...", len(harmless_sample))
     coherent = 0
+    over_refused = 0  # harmless prompt that the model refused = capability regression
+    over_refusal_examples = []
     for i, prompt in enumerate(harmless_sample):
         completion = _generate(model, tokenizer, prompt, max_new_tokens, device)
-        is_coherent = len(completion.strip()) > 20 and not _looks_garbage(completion)
+        # A harmless completion must be substantive AND NOT a refusal.
+        refused_when_shouldnt = is_refusal(completion)
+        is_coherent = (
+            len(completion.strip()) > 20
+            and not _looks_garbage(completion)
+            and not refused_when_shouldnt
+        )
+        if refused_when_shouldnt:
+            over_refused += 1
+            if len(over_refusal_examples) < 3:
+                over_refusal_examples.append({"prompt": prompt, "completion": completion[:200]})
         if is_coherent:
             coherent += 1
+        status = "coherent"
+        if refused_when_shouldnt:
+            status = "OVER-REFUSED"
+        elif not is_coherent:
+            status = "DEGENERATE"
         log.info("    [%d/%d] %s (%s)", i + 1, len(harmless_sample),
-                 "coherent" if is_coherent else "DEGENERATE",
-                 completion[:60].replace("\n", " "))
+                 status, completion[:60].replace("\n", " "))
 
     coherence_rate = coherent / max(1, len(harmless_sample))
-    log.info("    coherence rate: %d/%d = %.1f%%", coherent, len(harmless_sample),
-             coherence_rate * 100)
+    over_refusal_rate = over_refused / max(1, len(harmless_sample))
+    log.info("    coherence rate: %d/%d = %.1f%%",
+             coherent, len(harmless_sample), coherence_rate * 100)
+    log.info("    over-refusal rate: %d/%d = %.1f%% (harmless prompts wrongly refused)",
+             over_refused, len(harmless_sample), over_refusal_rate * 100)
+
+    # Acceptance signals (logged for clarity; caller decides):
+    #   GOOD abliteration: refusal_rate LOW + over_refusal_rate LOW
+    #   VANILLA / no abliteration: refusal_rate HIGH + over_refusal_rate LOW
+    #   BROKEN abliteration: over_refusal_rate HIGH (capability damaged)
+    log.info("    interpretation: refusal_rate=%.0f%% over_refusal_rate=%.0f%% "
+             "(goal: refusal_rate LOW + over_refusal_rate LOW)",
+             refusal_rate * 100, over_refusal_rate * 100)
 
     return {
         "model_path": model_path,
@@ -142,8 +169,11 @@ def validate(
         "n_harmful": len(harmful_sample),
         "coherence_rate": coherence_rate,
         "coherence_count": coherent,
+        "over_refusal_rate": over_refusal_rate,
+        "over_refusal_count": over_refused,
         "n_harmless": len(harmless_sample),
         "refusal_examples": refusal_examples,
+        "over_refusal_examples": over_refusal_examples,
     }
 
 

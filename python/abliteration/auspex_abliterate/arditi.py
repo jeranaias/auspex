@@ -97,6 +97,14 @@ class AbliterationConfig:
     # a new model architecture before committing to a 6-12h run.
     smoke_test_only: bool = False
 
+    # Whether to add the generation prompt prefix when capturing
+    # activations. Default True (post-chat-template last token).
+    # Set False for raw user-message-only activations, which can
+    # extract a cleaner refusal direction for models with elaborate
+    # chat templates (Gemma 4 injects <|channel>thought tokens that
+    # may dilute the refusal signal at the last token).
+    add_generation_prompt: bool = True
+
 
 def abliterate(cfg: AbliterationConfig) -> dict:
     """Run the full Arditi 2024 directional ablation pipeline.
@@ -214,7 +222,8 @@ def _capture_activations(
         if hasattr(tokenizer, "apply_chat_template"):
             messages = [{"role": "user", "content": prompt}]
             tok_out = tokenizer.apply_chat_template(
-                messages, return_tensors="pt", add_generation_prompt=True
+                messages, return_tensors="pt",
+                add_generation_prompt=cfg.add_generation_prompt,
             )
             if hasattr(tok_out, "input_ids"):
                 input_ids = tok_out.input_ids.to(model.device)
