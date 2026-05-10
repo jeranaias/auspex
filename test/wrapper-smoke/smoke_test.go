@@ -58,6 +58,7 @@ func TestSmokeAllWrappers(t *testing.T) {
 		wrapper.SubfinderWrapper{BinaryPath: maybeBuildFake(t, dir, "subfinder", fakeSubfinderMinimalSource)},
 		wrapper.GowitnessWrapper{BinaryPath: maybeBuildFake(t, dir, "gowitness", fakeGowitnessMinimalSource)},
 		wrapper.NucleiWrapper{BinaryPath: maybeBuildFake(t, dir, "nuclei", fakeNucleiMinimalSource)},
+		wrapper.FfufWrapper{BinaryPath: maybeBuildFake(t, dir, "ffuf", fakeFfufMinimalSource)},
 		wrapper.SliverWrapper{BinaryPath: maybeBuildFake(t, dir, "sliver", fakeSliverMinimalSource)},
 	}
 	for _, w := range wrappers {
@@ -66,8 +67,8 @@ func TestSmokeAllWrappers(t *testing.T) {
 		}
 	}
 
-	if got := len(reg.Names()); got != 9 {
-		t.Fatalf("registry count = %d, want 9", got)
+	if got := len(reg.Names()); got != 10 {
+		t.Fatalf("registry count = %d, want 10", got)
 	}
 
 	// Per-wrapper contract sweep.
@@ -83,6 +84,7 @@ func TestSmokeAllWrappers(t *testing.T) {
 		{"subfinder", "example.com"},
 		{"gowitness", "https://example.com"},
 		{"nuclei", "example.com"},
+		{"ffuf", "https://example.com/FUZZ"},
 		{"sliver", "10.0.0.5:443"},
 	}
 	for _, tc := range cases {
@@ -291,6 +293,23 @@ func main() {
 	for _, a := range os.Args {
 		if a == "-jsonl" {
 			fmt.Println("{\"template-id\":\"smoke-template\",\"type\":\"http\",\"host\":\"example.com\",\"matched-at\":\"http://example.com\",\"info\":{\"name\":\"smoke\",\"severity\":\"info\",\"tags\":[\"smoke\"]}}")
+			os.Exit(0)
+		}
+	}
+	os.Exit(2)
+}
+`
+
+const fakeFfufMinimalSource = `package main
+
+import "os"
+
+const fixture = ` + "`" + `{"results":[{"url":"https://example.com/admin","status":200,"length":1234,"words":120,"lines":40,"input":{"FUZZ":"admin"}}]}` + "`" + `
+
+func main() {
+	for i, a := range os.Args {
+		if a == "-o" && i+1 < len(os.Args) {
+			_ = os.WriteFile(os.Args[i+1], []byte(fixture), 0o644)
 			os.Exit(0)
 		}
 	}
