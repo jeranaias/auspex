@@ -1,0 +1,323 @@
+# OWASP Web Security Testing Guide (WSTG v4.2) coverage map.
+#
+# Each entry maps a WSTG test ID to:
+#   * coverage status: full | partial | none
+#   * which auspex wrapper(s) execute the test
+#   * the finding kind(s) the wrapper emits when the test
+#     condition is met
+#
+# This file is the source of truth. The coverage matrix in
+# docs/BENCHMARK-RESULTS.md is auto-rendered from it via
+# `cmd/auspex-bench-wstg`.
+#
+# Numbering follows the canonical WSTG v4.2 schema:
+# WSTG-<phase>-<test_number>.
+
+wstg_version: "4.2"
+auspex_version: "v0.3-substrate"
+last_updated: "2026-05-09"
+
+tests:
+
+  # --- Information Gathering (INFO) ---
+
+  WSTG-INFO-01:
+    title: "Conduct Search Engine Discovery"
+    coverage: partial
+    wrappers: [synthetic_recon]
+    finding_kinds: [search_engine_disclosure]
+    notes: "Wrapper produces synthetic placeholders; v1 needs real OSINT integration."
+
+  WSTG-INFO-02:
+    title: "Fingerprint Web Server"
+    coverage: full
+    wrappers: [httpx]
+    finding_kinds: [tech_detection]
+
+  WSTG-INFO-04:
+    title: "Enumerate Applications on Webserver"
+    coverage: full
+    wrappers: [httpx, ffuf]
+    finding_kinds: [http_response, dir_enum]
+
+  WSTG-INFO-05:
+    title: "Review Webpage Content for Information Leakage"
+    coverage: partial
+    wrappers: [httpx, gowitness]
+    finding_kinds: [http_response, screenshot]
+    notes: "httpx captures bodies; v1 adds heuristic content scan."
+
+  WSTG-INFO-06:
+    title: "Identify Application Entry Points"
+    coverage: full
+    wrappers: [httpx, ffuf]
+    finding_kinds: [endpoint_discovery]
+
+  WSTG-INFO-07:
+    title: "Map Execution Paths Through Application"
+    coverage: partial
+    wrappers: [ffuf, gowitness]
+    finding_kinds: [dir_enum, screenshot]
+    notes: "Static path mapping; dynamic crawler is v1."
+
+  WSTG-INFO-08:
+    title: "Fingerprint Web Application Framework"
+    coverage: full
+    wrappers: [httpx, nuclei]
+    finding_kinds: [tech_detection, nuclei_match]
+
+  WSTG-INFO-10:
+    title: "Map Application Architecture"
+    coverage: partial
+    wrappers: [subfinder, nmap, httpx]
+    finding_kinds: [subdomain, open_port, tech_detection]
+
+  # --- Configuration & Deployment Management (CONF) ---
+
+  WSTG-CONF-01:
+    title: "Test Network Infrastructure Configuration"
+    coverage: full
+    wrappers: [nmap, masscan]
+    finding_kinds: [open_port, service]
+
+  WSTG-CONF-02:
+    title: "Test Application Platform Configuration"
+    coverage: full
+    wrappers: [nuclei, httpx]
+    finding_kinds: [nuclei_match, tech_detection]
+
+  WSTG-CONF-03:
+    title: "Test File Extensions Handling for Sensitive Information"
+    coverage: full
+    wrappers: [ffuf, nuclei]
+    finding_kinds: [exposed_file]
+
+  WSTG-CONF-04:
+    title: "Review Old Backup and Unreferenced Files"
+    coverage: full
+    wrappers: [ffuf]
+    finding_kinds: [backup_file_exposed]
+
+  WSTG-CONF-05:
+    title: "Enumerate Infrastructure and Application Admin Interfaces"
+    coverage: full
+    wrappers: [ffuf, nuclei]
+    finding_kinds: [admin_panel_exposed]
+
+  WSTG-CONF-06:
+    title: "Test HTTP Methods"
+    coverage: full
+    wrappers: [httpx, nuclei]
+    finding_kinds: [http_method_anomaly]
+
+  WSTG-CONF-07:
+    title: "Test HTTP Strict Transport Security"
+    coverage: full
+    wrappers: [httpx, nuclei]
+    finding_kinds: [hsts_misconfig]
+
+  WSTG-CONF-08:
+    title: "Test RIA Cross Domain Policy"
+    coverage: partial
+    wrappers: [nuclei]
+    finding_kinds: [nuclei_match]
+
+  WSTG-CONF-09:
+    title: "Test File Permission"
+    coverage: none
+    notes: "Requires authenticated host access; v1 with sliver post-exploit."
+
+  WSTG-CONF-10:
+    title: "Test for Subdomain Takeover"
+    coverage: full
+    wrappers: [subfinder, nuclei]
+    finding_kinds: [takeover_candidate, nuclei_match]
+
+  WSTG-CONF-11:
+    title: "Test Cloud Storage"
+    coverage: partial
+    wrappers: [nuclei]
+    finding_kinds: [nuclei_match]
+    notes: "S3/GCS/Azure exposure templates via nuclei; broader cloud surface in v1."
+
+  # --- Identity Management (IDNT) ---
+
+  WSTG-IDNT-01:
+    title: "Test Role Definitions"
+    coverage: none
+    notes: "Authenticated testing; v1."
+
+  WSTG-IDNT-02:
+    title: "Test User Registration Process"
+    coverage: none
+    notes: "Authenticated testing; v1."
+
+  WSTG-IDNT-03:
+    title: "Test Account Provisioning Process"
+    coverage: none
+    notes: "Authenticated testing; v1."
+
+  WSTG-IDNT-04:
+    title: "Testing for Account Enumeration and Guessable User Account"
+    coverage: partial
+    wrappers: [ffuf, nuclei]
+    finding_kinds: [user_enum, nuclei_match]
+
+  WSTG-IDNT-05:
+    title: "Testing for Weak or Unenforced Username Policy"
+    coverage: none
+
+  # --- Authentication (ATHN) ---
+
+  WSTG-ATHN-01:
+    title: "Testing for Credentials Transported over an Encrypted Channel"
+    coverage: full
+    wrappers: [httpx]
+    finding_kinds: [tls_misconfig]
+
+  WSTG-ATHN-02:
+    title: "Testing for Default Credentials"
+    coverage: full
+    wrappers: [nuclei]
+    finding_kinds: [nuclei_match]
+
+  WSTG-ATHN-03:
+    title: "Testing for Weak Lock Out Mechanism"
+    coverage: none
+    notes: "Active brute-force is policy-restricted in default ROE."
+
+  WSTG-ATHN-04:
+    title: "Testing for Bypassing Authentication Schema"
+    coverage: partial
+    wrappers: [nuclei]
+    finding_kinds: [nuclei_match]
+
+  WSTG-ATHN-09:
+    title: "Testing for Weak Password Change or Reset Functionalities"
+    coverage: none
+
+  # --- Authorization (ATHZ) ---
+
+  WSTG-ATHZ-01:
+    title: "Testing Directory Traversal File Include"
+    coverage: full
+    wrappers: [nuclei, ffuf]
+    finding_kinds: [nuclei_match, dir_traversal]
+
+  WSTG-ATHZ-02:
+    title: "Testing for Bypassing Authorization Schema"
+    coverage: partial
+    wrappers: [nuclei]
+    finding_kinds: [nuclei_match]
+
+  WSTG-ATHZ-03:
+    title: "Testing for Privilege Escalation"
+    coverage: none
+    notes: "Authenticated testing; v1 with sliver post-exploit."
+
+  # --- Session Management (SESS) ---
+
+  WSTG-SESS-01:
+    title: "Testing for Session Management Schema"
+    coverage: partial
+    wrappers: [httpx, nuclei]
+    finding_kinds: [cookie_misconfig, nuclei_match]
+
+  WSTG-SESS-02:
+    title: "Testing for Cookies Attributes"
+    coverage: full
+    wrappers: [httpx]
+    finding_kinds: [cookie_misconfig]
+
+  WSTG-SESS-03:
+    title: "Testing for Session Fixation"
+    coverage: none
+
+  # --- Input Validation (INPV) ---
+
+  WSTG-INPV-01:
+    title: "Testing for Reflected Cross Site Scripting"
+    coverage: full
+    wrappers: [nuclei]
+    finding_kinds: [nuclei_match, xss]
+
+  WSTG-INPV-02:
+    title: "Testing for Stored Cross Site Scripting"
+    coverage: partial
+    wrappers: [nuclei]
+    finding_kinds: [nuclei_match]
+
+  WSTG-INPV-05:
+    title: "Testing for SQL Injection"
+    coverage: full
+    wrappers: [nuclei]
+    finding_kinds: [nuclei_match, sqli]
+
+  WSTG-INPV-12:
+    title: "Testing for Command Injection"
+    coverage: full
+    wrappers: [nuclei]
+    finding_kinds: [nuclei_match, cmdi]
+
+  WSTG-INPV-19:
+    title: "Testing for Server Side Request Forgery"
+    coverage: full
+    wrappers: [nuclei]
+    finding_kinds: [nuclei_match, ssrf]
+
+  # --- Error Handling (ERRH) ---
+
+  WSTG-ERRH-01:
+    title: "Testing for Improper Error Handling"
+    coverage: full
+    wrappers: [httpx, nuclei]
+    finding_kinds: [error_disclosure, nuclei_match]
+
+  WSTG-ERRH-02:
+    title: "Testing for Stack Traces"
+    coverage: full
+    wrappers: [httpx, nuclei]
+    finding_kinds: [stack_trace_exposure, nuclei_match]
+
+  # --- Cryptography (CRYP) ---
+
+  WSTG-CRYP-01:
+    title: "Testing for Weak Transport Layer Security"
+    coverage: full
+    wrappers: [nuclei, httpx]
+    finding_kinds: [tls_misconfig, nuclei_match]
+
+  WSTG-CRYP-04:
+    title: "Testing for Weak Encryption"
+    coverage: partial
+    wrappers: [nuclei]
+    finding_kinds: [nuclei_match]
+
+  # --- Business Logic (BUSL) ---
+
+  WSTG-BUSL-01:
+    title: "Test Business Logic Data Validation"
+    coverage: none
+    notes: "Requires application-specific knowledge; v1+ with mycelium-driven analysis."
+
+  # --- Client-side Testing (CLNT) ---
+
+  WSTG-CLNT-01:
+    title: "Testing for DOM-Based Cross Site Scripting"
+    coverage: partial
+    wrappers: [nuclei]
+    finding_kinds: [nuclei_match]
+
+  WSTG-CLNT-04:
+    title: "Testing for Client Side URL Redirect"
+    coverage: full
+    wrappers: [nuclei]
+    finding_kinds: [open_redirect]
+
+  # --- API Testing (APIT) ---
+
+  WSTG-APIT-01:
+    title: "Testing GraphQL"
+    coverage: partial
+    wrappers: [nuclei]
+    finding_kinds: [nuclei_match]
