@@ -294,7 +294,11 @@ func (s *Server) handleUIInvokePost(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "get: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if eng.State != engagement.StateActive {
+	switch eng.State {
+	case engagement.StateActive, engagement.StateAmendmentPending:
+		// OK — let AmendmentInFlightCheck inside the gate decide
+		// per-request.
+	default:
 		http.Redirect(w, r, "/ui/engagements/"+id+
 			"?decision=refuse&reason=engagement_not_active",
 			http.StatusSeeOther)
@@ -344,17 +348,19 @@ func (s *Server) handleUIInvokePost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	gateReq := gate.Request{
-		Target:          target,
-		Tool:            tool,
-		Caller:          caller,
-		Action:          r.FormValue("action"),
-		Category:        gate.Category(formOr(r, "category", wp.Category())),
-		RiskTier:        gate.RiskTier(formOr(r, "risk_tier", wp.RiskTier())),
-		CallerClearance: r.FormValue("clearance"),
-		BurnClass:       wp.BurnClass(),
-		ApproverKeys:    s.approverKeys,
-		Commitments:     []*commitment.Receipt{},
-		At:              at,
+		Target:              target,
+		Tool:                tool,
+		Caller:              caller,
+		Action:              r.FormValue("action"),
+		Category:            gate.Category(formOr(r, "category", wp.Category())),
+		RiskTier:            gate.RiskTier(formOr(r, "risk_tier", wp.RiskTier())),
+		CallerClearance:     r.FormValue("clearance"),
+		BurnClass:           wp.BurnClass(),
+		ApproverKeys:        s.approverKeys,
+		Commitments:         []*commitment.Receipt{},
+		At:                  at,
+		AmendmentPending:    eng.State == engagement.StateAmendmentPending,
+		AmendmentProposedAt: eng.StateChangedAt,
 	}
 
 	result := g.Evaluate(gateReq)

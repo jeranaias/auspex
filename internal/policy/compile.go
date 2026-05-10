@@ -118,6 +118,7 @@ func buildPipeline(doc *Engagement, opts CompileOptions) []SignetCheck {
 				Check:  "AmendmentAuthorityCheck",
 				Config: compileAmendmentAuthority(doc),
 			},
+			SignetCheck{Check: "AmendmentInFlightCheck"},
 		)
 	}
 

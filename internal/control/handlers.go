@@ -234,13 +234,15 @@ func (s *Server) handleEvaluate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Reject evaluation against non-active engagements.
+	// Engagements in active or amendment_pending accept evaluations;
+	// amendment_pending lets AmendmentInFlightCheck decide per-request
+	// (refusing new work but grandfathering pre-proposal requests).
 	switch eng.State {
-	case engagement.StateActive:
+	case engagement.StateActive, engagement.StateAmendmentPending:
 		// OK
 	default:
 		writeError(w, http.StatusConflict, "engagement_not_active",
-			fmt.Sprintf("engagement is %s; only active engagements accept evaluations", eng.State))
+			fmt.Sprintf("engagement is %s; only active or amendment_pending engagements accept evaluations", eng.State))
 		return
 	}
 
@@ -274,17 +276,19 @@ func (s *Server) handleEvaluate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	gateReq := gate.Request{
-		Target:          req.Target,
-		Tool:            req.Tool,
-		Caller:          callerFromContext(r.Context()),
-		Action:          req.Action,
-		Category:        gate.Category(req.Category),
-		RiskTier:        gate.RiskTier(req.RiskTier),
-		Classification:  req.Classification,
-		CallerClearance: req.CallerClearance,
-		Commitments:     commitments,
-		ApproverKeys:    s.approverKeys,
-		At:              at,
+		Target:              req.Target,
+		Tool:                req.Tool,
+		Caller:              callerFromContext(r.Context()),
+		Action:              req.Action,
+		Category:            gate.Category(req.Category),
+		RiskTier:            gate.RiskTier(req.RiskTier),
+		Classification:      req.Classification,
+		CallerClearance:     req.CallerClearance,
+		Commitments:         commitments,
+		ApproverKeys:        s.approverKeys,
+		At:                  at,
+		AmendmentPending:    eng.State == engagement.StateAmendmentPending,
+		AmendmentProposedAt: eng.StateChangedAt,
 	}
 
 	result := g.Evaluate(gateReq)
@@ -330,9 +334,14 @@ func (s *Server) handleInvoke(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal", err.Error())
 		return
 	}
-	if eng.State != engagement.StateActive {
+	switch eng.State {
+	case engagement.StateActive, engagement.StateAmendmentPending:
+		// OK — AmendmentInFlightCheck inside the gate decides whether
+		// to refuse the invocation based on timing (pre-proposal
+		// requests are grandfathered through).
+	default:
 		writeError(w, http.StatusConflict, "engagement_not_active",
-			fmt.Sprintf("engagement is %s; only active engagements accept invocations", eng.State))
+			fmt.Sprintf("engagement is %s; only active or amendment_pending engagements accept invocations", eng.State))
 		return
 	}
 
@@ -383,18 +392,20 @@ func (s *Server) handleInvoke(w http.ResponseWriter, r *http.Request) {
 
 	caller := callerFromContext(r.Context())
 	gateReq := gate.Request{
-		Target:          req.Target,
-		Tool:            req.Tool,
-		Caller:          caller,
-		Action:          req.Action,
-		Category:        gate.Category(cat),
-		RiskTier:        gate.RiskTier(rt),
-		Classification:  req.Classification,
-		CallerClearance: req.CallerClearance,
-		BurnClass:       wp.BurnClass(),
-		Commitments:     commitments,
-		ApproverKeys:    s.approverKeys,
-		At:              at,
+		Target:              req.Target,
+		Tool:                req.Tool,
+		Caller:              caller,
+		Action:              req.Action,
+		Category:            gate.Category(cat),
+		RiskTier:            gate.RiskTier(rt),
+		Classification:      req.Classification,
+		CallerClearance:     req.CallerClearance,
+		BurnClass:           wp.BurnClass(),
+		Commitments:         commitments,
+		ApproverKeys:        s.approverKeys,
+		At:                  at,
+		AmendmentPending:    eng.State == engagement.StateAmendmentPending,
+		AmendmentProposedAt: eng.StateChangedAt,
 	}
 
 	// Gate evaluation

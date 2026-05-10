@@ -201,6 +201,12 @@ func buildCheck(sc policy.SignetCheck, receipts []policy.AmendmentReceipt) (Chec
 			return nil, fmt.Errorf("AmendmentAuthorityCheck: %w", err)
 		}
 		return NewAmendmentAuthorityCheck(cfg, receipts), nil
+	case "AmendmentInFlightCheck":
+		var cfg policy.AmendmentInFlightCheckConfig
+		if err := decodeConfig(sc.Config, &cfg); err != nil {
+			return nil, fmt.Errorf("AmendmentInFlightCheck: %w", err)
+		}
+		return NewAmendmentInFlightCheck(cfg), nil
 	default:
 		return nil, fmt.Errorf("%w: %s", ErrUnsupportedCheck, sc.Check)
 	}

@@ -91,6 +91,7 @@ pipeline:
   - check: AmendmentAuthorityCheck
     config:
       ao_identity: user-jdoe
+  - check: AmendmentInFlightCheck
 audit:
   ledger_path: /var/lib/auspex/engagements/eng-2026-0517-acme/audit-chain.jsonl
   hmac_key_ref: vault://secret/auspex/engagements/eng-2026-0517-acme/hmac

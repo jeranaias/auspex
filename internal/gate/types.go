@@ -108,6 +108,20 @@ type Request struct {
 
 	// At is the request time. Zero means "now".
 	At time.Time
+
+	// AmendmentPending is true when the engagement is currently in
+	// amendment_pending state. AmendmentInFlightCheck refuses tool
+	// invocations while this is set, EXCEPT for requests issued
+	// before the amendment was proposed (timestamp comparison
+	// against AmendmentProposedAt).
+	AmendmentPending bool
+
+	// AmendmentProposedAt is the time the in-flight amendment was
+	// proposed. Used by AmendmentInFlightCheck to allow grandfathered
+	// requests that predate the proposal. Zero when no amendment is
+	// in flight or when the proposal time is unknown (treated as
+	// "always — refuse all requests").
+	AmendmentProposedAt time.Time
 }
 
 // Category enumerates engagement test categories.
