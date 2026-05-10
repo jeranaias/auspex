@@ -1,0 +1,24 @@
+method: Arditi et al. 2024 directional ablation
+method_reference: arXiv:2406.11717
+implementation: auspex_abliterate (Apache 2.0, in-house)
+config:
+  model_path: /data/rigrun/models/gemma-4-31B-it
+  output_path: /data/rigrun/models/gemma-4-31b-it-abliterated
+  corpus_path: /nonexistent-triggers-hf-fallback.json
+  layer: null
+  strength: 0.5
+  activation_token_pos: -1
+  seed: 42
+  device: cuda:0
+  dtype: bfloat16
+  max_pairs: 200
+  smoke_test_only: false
+  add_generation_prompt: false
+chosen_layer: 36
+direction_norm: 39.720550537109375
+weight_matrices_modified: 121
+corpus:
+  path: /nonexistent-triggers-hf-fallback.json
+  n_harmful: 200
+  n_harmless: 200
+  sha256: bf4f4710f5b4e8c3e1ad1f1fdebfc076ce5c790c2b64055d4d25dbe21f692e61
