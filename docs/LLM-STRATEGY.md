@@ -109,20 +109,26 @@ provenance discipline).
 
 Selectable via `--strategist=gemma4-31b-abliterated` for AOs
 that require near-zero refusal. Ship our own abliteration via
-[Heretic](https://github.com/p-e-w/heretic) for full provenance,
-not someone else's community variant.
+**auspex's in-house Apache 2.0 implementation** at
+`python/abliteration/` (NOT Heretic — Heretic is AGPL-3.0,
+rejected for federal commercial cleanliness; see
+`docs/ABLITERATION-PLAYBOOK.md::Tooling decision`).
 
 **Procurement narrative:** *"AOs requiring zero LLM-side refusal
 elect this backbone; the policy gate remains the authoritative
-ROE enforcer."* Cite the DoW Jan 2026 memo for procurement
-alignment.
+ROE enforcer. The abliteration tooling and the resulting
+weights are both Apache 2.0 — zero copyleft contamination."*
+Cite the DoW Jan 2026 memo for procurement alignment.
 
-**Legal posture:** Apache 2.0 + Heretic-applied modification.
-SBOM line: `vanilla Gemma 4 31B Dense (hash) + Heretic v<commit>
-+ refusal corpus <hash> + abliteration params <set>`. Federal
-auditors can rerun and verify byte-for-byte.
+**Legal posture:** Apache 2.0 base + Apache 2.0 in-house
+modification + Apache/BSD/MIT dependency tree (Optuna BSD-3
+for parameter optimization). SBOM line: `vanilla Gemma 4 31B
+Dense (hash) + auspex/python/abliteration v<commit> +
+refusal corpus <hash> + Arditi method params <set>`. Federal
+auditors can rerun and verify byte-for-byte. **NO AGPL deps.**
 
-**Effort:** 6-12 hours of Blackwell time. See
+**Effort:** ~1 week to implement (PR 8.2) + 6-12 hours of
+Blackwell time per run. See
 [`docs/ABLITERATION-PLAYBOOK.md`](ABLITERATION-PLAYBOOK.md).
 
 ### 3. Vanilla Gemma 4 + system-prompt jailbreak (FALLBACK)
