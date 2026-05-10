@@ -137,6 +137,13 @@ type OwnerResolutionCheckConfig struct {
 	AuthoritySuffixes []string `yaml:"authority_suffixes,omitempty"`
 }
 
+// AmendmentInFlightCheckConfig configures the in-flight refusal
+// behaviour. v0.x has no tunables; the type exists so the pipeline
+// shape is uniform across checks (every check has its own typed
+// config). Future: per-shape override (e.g., contraction may want
+// stricter behaviour than expansion).
+type AmendmentInFlightCheckConfig struct{}
+
 // AmendmentAuthorityCheckConfig configures the gate-side
 // amendment-authority verification.
 //
