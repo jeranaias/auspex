@@ -35,6 +35,9 @@ func RenderMarkdown(r *Report) ([]byte, error) {
 	mdRow(&b, "State changed at", fmtTime(r.Engagement.StateChangedAt))
 	b.WriteString("\n")
 
+	// Narrative (Mercury-generated; optional)
+	renderNarrativeMarkdown(&b, r.Narrative)
+
 	// State timeline
 	if len(r.StateTimeline) > 0 {
 		mdHeader2(&b, "State timeline")
