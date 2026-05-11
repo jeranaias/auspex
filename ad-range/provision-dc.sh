@@ -47,12 +47,11 @@ sudo virt-install \
     --vcpus 4 \
     --cpu host-passthrough \
     --disk path="$DISK",format=qcow2,bus=virtio \
-    --disk path="$INSTALL_ISO",device=cdrom \
+    --cdrom "$INSTALL_ISO" \
     --disk path="$AUTOUNATTEND_ISO",device=cdrom \
     --os-variant win2k22 \
     --network network=ad-enterprise,model=virtio,mac=52:54:00:dc:00:10 \
     --graphics vnc,listen=0.0.0.0,port=5910 \
-    --boot cdrom,hd \
     --noautoconsole
 
 echo
