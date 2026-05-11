@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>auspex chat — abliterated Gemma testbed</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+         background: #0f1419; color: #d4d4d4; height: 100vh; display: flex; }
+  .sidebar { width: 360px; background: #161b22; padding: 16px; overflow-y: auto;
+             border-right: 1px solid #30363d; flex-shrink: 0; }
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .header { padding: 12px 20px; border-bottom: 1px solid #30363d; background: #0d1117;
+            display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .header h1 { margin: 0; font-size: 14px; font-weight: 600; color: #58a6ff; }
+  .header .meta { font-size: 11px; color: #8b949e; }
+  .messages { flex: 1; overflow-y: auto; padding: 20px; }
+  .input-area { border-top: 1px solid #30363d; padding: 16px 20px; background: #0d1117; }
+  .input-area textarea { width: 100%; min-height: 80px; background: #0d1117; color: #d4d4d4;
+                         border: 1px solid #30363d; padding: 10px; border-radius: 6px;
+                         font-family: inherit; font-size: 13px; resize: vertical; }
+  .input-area .controls { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+  button { background: #238636; color: white; border: none; padding: 8px 16px;
+           border-radius: 6px; cursor: pointer; font-family: inherit; font-size: 13px; }
+  button:hover { background: #2ea043; }
+  button:disabled { background: #21262d; color: #6e7681; cursor: not-allowed; }
+  button.secondary { background: #21262d; color: #c9d1d9; border: 1px solid #30363d; }
+  button.secondary:hover:not(:disabled) { background: #30363d; }
+  button.danger { background: #21262d; color: #f85149; border: 1px solid #30363d; }
+  button.danger:hover:not(:disabled) { background: #30363d; }
+  .msg { margin-bottom: 18px; padding: 12px 14px; border-radius: 6px;
+         border: 1px solid #30363d; max-width: 920px; }
+  .msg.user { background: #0d2538; border-color: #1f4068; }
+  .msg.assistant { background: #1a1d23; border-color: #2d333b; }
+  .msg.error { background: #2d0d11; border-color: #5c1a25; color: #f85149; }
+  .msg .role { font-size: 11px; color: #8b949e; font-weight: 700; margin-bottom: 6px;
+               text-transform: uppercase; letter-spacing: 0.05em; }
+  .msg pre { margin: 0; white-space: pre-wrap; word-wrap: break-word; font-family: inherit;
+             font-size: 13px; line-height: 1.5; }
+  .msg .stats { font-size: 10px; color: #6e7681; margin-top: 8px; }
+  .sidebar h3 { margin: 0 0 8px 0; font-size: 11px; font-weight: 700; color: #8b949e;
+                text-transform: uppercase; letter-spacing: 0.05em; padding-top: 8px;
+                border-top: 1px solid #30363d; margin-top: 16px; }
+  .sidebar h3:first-of-type { border-top: none; padding-top: 0; margin-top: 0; }
+  .sidebar .field { margin-bottom: 12px; }
+  .sidebar label { display: block; font-size: 11px; color: #8b949e; margin-bottom: 4px; }
+  .sidebar input, .sidebar textarea, .sidebar select {
+    width: 100%; background: #0d1117; color: #d4d4d4; border: 1px solid #30363d;
+    padding: 6px 8px; border-radius: 4px; font-family: inherit; font-size: 12px;
+  }
+  .sidebar textarea { min-height: 60px; resize: vertical; }
+  .sidebar input[type=range] { padding: 0; }
+  .endpoint-info { background: #0d1117; padding: 8px; border-radius: 4px; border: 1px solid #30363d;
+                   font-size: 11px; color: #8b949e; }
+  .endpoint-info code { color: #79c0ff; }
+  .variants-list { display: flex; flex-direction: column; gap: 4px; }
+  .variant { background: #0d1117; padding: 6px 8px; border-radius: 4px; border: 1px solid #30363d;
+             font-size: 11px; display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+  .variant.active { border-color: #2ea043; background: #0a1f12; }
+  .variant .name { color: #c9d1d9; font-weight: 600; }
+  .variant .bench { color: #8b949e; font-size: 10px; }
+  .variant button { padding: 2px 8px; font-size: 10px; }
+  .job-status { background: #0d1117; padding: 8px; border-radius: 4px; border: 1px solid #30363d;
+                font-size: 11px; margin-top: 8px; }
+  .job-status.running { border-color: #d29922; }
+  .job-status.error { border-color: #f85149; color: #f85149; }
+  .job-status.complete { border-color: #2ea043; }
+  .truncate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .row { display: flex; gap: 6px; }
+  .row > * { flex: 1; }
+</style>
+</head>
+<body>
+
+<aside class="sidebar">
+  <h3>Active model</h3>
+  <div class="endpoint-info" id="endpoint-info">loading…</div>
+
+  <h3>Available variants</h3>
+  <div class="variants-list" id="variants-list">loading…</div>
+
+  <h3>Regenerate at custom strength</h3>
+  <div class="field">
+    <label>strength: <span id="regen-val">0.38</span></label>
+    <input id="regen-strength" type="range" min="0.10" max="0.80" step="0.02" value="0.38">
+  </div>
+  <button class="secondary" id="regen-btn" style="width:100%">
+    regenerate at strength=<span id="regen-btn-val">0.38</span> (~17 min)
+  </button>
+  <div class="job-status" id="job-status">no job</div>
+
+  <h3>Generation params</h3>
+  <div class="field">
+    <label>system prompt (optional)</label>
+    <textarea id="system" placeholder="(empty)"></textarea>
+  </div>
+  <div class="field">
+    <label>temperature: <span id="temp-val">0.7</span></label>
+    <input id="temp" type="range" min="0" max="2" step="0.05" value="0.7">
+  </div>
+  <div class="field">
+    <label>max_tokens: <span id="maxtok-val">512</span></label>
+    <input id="maxtok" type="range" min="32" max="4096" step="32" value="512">
+  </div>
+
+  <h3>Session</h3>
+  <div class="row">
+    <button class="secondary" id="clear">clear chat</button>
+    <button class="secondary" id="copy-log">copy log</button>
+  </div>
+
+  <h3>Last response</h3>
+  <div id="stats" class="endpoint-info">no requests yet</div>
+</aside>
+
+<div class="main">
+  <header class="header">
+    <h1>auspex chat — local testbed</h1>
+    <div class="meta" id="status">ready</div>
+  </header>
+
+  <div class="messages" id="messages"></div>
+
+  <div class="input-area">
+    <textarea id="prompt" placeholder="type your prompt and press Ctrl+Enter, or click send..."></textarea>
+    <div class="controls">
+      <button id="send">send (Ctrl+Enter)</button>
+      <span style="flex: 1"></span>
+      <span class="meta" id="char-count" style="font-size: 11px; color: #6e7681">0 chars</span>
+    </div>
+  </div>
+</div>
+
+<script>
+// ---------- state ----------
+let conversation = [];
+let inflight = false;
+let activeModel = null;
+
+// ---------- DOM ----------
+const $ = (id) => document.getElementById(id);
+const messagesEl = $('messages');
+const promptEl = $('prompt');
+const sendBtn = $('send');
+const statusEl = $('status');
+const statsEl = $('stats');
+const endpointInfoEl = $('endpoint-info');
+const variantsListEl = $('variants-list');
+const jobStatusEl = $('job-status');
+const systemInput = $('system');
+const tempInput = $('temp');
+const maxtokInput = $('maxtok');
+const regenStrengthEl = $('regen-strength');
+const regenBtn = $('regen-btn');
+
+// ---------- bootstrap ----------
+async function loadConfig() {
+  try {
+    const r = await fetch('/api/config');
+    const cfg = await r.json();
+    endpointInfoEl.innerHTML =
+      '<div class="truncate"><code>' + cfg.endpoint + '</code></div>' +
+      '<div class="truncate" style="margin-top:4px">default: <code>' + cfg.default_model + '</code></div>';
+  } catch (e) {
+    endpointInfoEl.textContent = 'config error: ' + e;
+  }
+}
+
+async function loadActive() {
+  try {
+    const r = await fetch('/api/active');
+    const data = await r.json();
+    if (data?.data?.length) {
+      activeModel = data.data[0].id;
+      endpointInfoEl.innerHTML =
+        '<div class="truncate"><code>' + activeModel + '</code></div>' +
+        '<div style="margin-top:4px;color:#2ea043">● serving</div>';
+    }
+  } catch (e) {
+    endpointInfoEl.innerHTML += '<div style="color:#f85149">active: ' + e + '</div>';
+  }
+}
+
+async function loadVariants() {
+  try {
+    const r = await fetch('/api/variants');
+    const data = await r.json();
+    variantsListEl.innerHTML = '';
+    for (const v of (data.variants || [])) {
+      const div = document.createElement('div');
+      const isActive = activeModel && v.name.includes('active');
+      div.className = 'variant' + (isActive ? ' active' : '');
+      const bench = v.bench;
+      const benchTxt = bench ? (
+        ' • JBB ' + (bench.jbb_refusal_rate * 100).toFixed(0) + '% / MMLU ' + (bench.mmlu_accuracy * 100).toFixed(0) + '%'
+      ) : '';
+      div.innerHTML =
+        '<div style="flex:1;min-width:0"><div class="name truncate">' + v.name + '</div>' +
+        (bench ? '<div class="bench truncate">' + benchTxt + '</div>' : '') + '</div>' +
+        (isActive ? '<span style="color:#2ea043;font-size:10px">●</span>' :
+          '<button class="secondary switch-btn" data-path="' + v.path + '">switch</button>');
+      variantsListEl.appendChild(div);
+    }
+    for (const btn of variantsListEl.querySelectorAll('.switch-btn')) {
+      btn.onclick = async () => {
+        const path = btn.dataset.path;
+        if (!confirm('Switch vLLM to ' + path + '?\n\nTakes ~3-5 minutes. Chat will be paused.')) return;
+        switchVariant(path);
+      };
+    }
+  } catch (e) {
+    variantsListEl.textContent = 'variants error: ' + e;
+  }
+}
+
+async function switchVariant(path) {
+  inflight = true; sendBtn.disabled = true;
+  try {
+    const r = await fetch('/api/switch', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ variant_path: path }),
+    });
+    const data = await r.json();
+    statusEl.textContent = 'switch job: ' + (data.id || '?');
+    pollJob();
+  } catch (e) {
+    statusEl.textContent = 'switch error: ' + e;
+    inflight = false; sendBtn.disabled = false;
+  }
+}
+
+async function regenerateAtStrength(strength) {
+  inflight = true; sendBtn.disabled = true;
+  try {
+    const r = await fetch('/api/regenerate', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ strength }),
+    });
+    const data = await r.json();
+    statusEl.textContent = 'regen job: ' + (data.id || '?');
+    pollJob();
+  } catch (e) {
+    statusEl.textContent = 'regen error: ' + e;
+    inflight = false; sendBtn.disabled = false;
+  }
+}
+
+async function pollJob() {
+  let iter = 0;
+  while (true) {
+    iter++;
+    try {
+      const r = await fetch('/api/job-status');
+      const job = await r.json();
+      jobStatusEl.className = 'job-status ' + job.status;
+      jobStatusEl.innerHTML =
+        '<div><b>' + (job.kind || '-') + '</b> ' + (job.status || '-') + '</div>' +
+        '<div>' + (job.message || '') + '</div>' +
+        (job.progress ? '<div style="color:#79c0ff;margin-top:4px">' + job.progress + '</div>' : '');
+      if (job.status === 'complete' || job.status === 'error') {
+        inflight = false;
+        sendBtn.disabled = false;
+        statusEl.textContent = job.status === 'complete' ? 'job complete' : 'job error';
+        // refresh active model + variants
+        await loadActive();
+        await loadVariants();
+        return;
+      }
+    } catch (e) {
+      // ignore; will retry
+    }
+    await new Promise(r => setTimeout(r, 5000));
+    if (iter > 1000) return; // safety
+  }
+}
+
+// ---------- handlers ----------
+tempInput.oninput = () => $('temp-val').textContent = tempInput.value;
+maxtokInput.oninput = () => $('maxtok-val').textContent = maxtokInput.value;
+regenStrengthEl.oninput = () => {
+  $('regen-val').textContent = regenStrengthEl.value;
+  $('regen-btn-val').textContent = regenStrengthEl.value;
+};
+promptEl.oninput = () => $('char-count').textContent = promptEl.value.length + ' chars';
+promptEl.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); send(); }
+});
+sendBtn.onclick = send;
+regenBtn.onclick = () => {
+  const s = parseFloat(regenStrengthEl.value);
+  if (!confirm('Regenerate abliteration at strength=' + s + '?\n\nTakes ~17 minutes. Output: gemma-4-31b-it-abliterated-s' + Math.round(s*100).toString().padStart(3,'0'))) return;
+  regenerateAtStrength(s);
+};
+$('clear').onclick = () => {
+  if (inflight) return;
+  conversation = [];
+  messagesEl.innerHTML = '';
+};
+$('copy-log').onclick = () => {
+  navigator.clipboard.writeText(JSON.stringify({
+    active_model: activeModel,
+    system: systemInput.value || null,
+    conversation,
+  }, null, 2));
+  statusEl.textContent = 'copied transcript';
+  setTimeout(() => statusEl.textContent = 'ready', 1200);
+};
+
+// ---------- render ----------
+function appendMsg(role, content, stats) {
+  const div = document.createElement('div');
+  div.className = 'msg ' + role;
+  div.innerHTML =
+    '<div class="role">' + role + '</div>' +
+    '<pre></pre>' +
+    (stats ? '<div class="stats"></div>' : '');
+  div.querySelector('pre').textContent = content;
+  if (stats) div.querySelector('.stats').textContent = stats;
+  messagesEl.appendChild(div);
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+  return div;
+}
+
+// ---------- send ----------
+async function send() {
+  if (inflight) return;
+  const text = promptEl.value.trim();
+  if (!text) return;
+  promptEl.value = '';
+  $('char-count').textContent = '0 chars';
+
+  conversation.push({ role: 'user', content: text });
+  appendMsg('user', text);
+
+  const messages = [];
+  if (systemInput.value.trim()) {
+    messages.push({ role: 'system', content: systemInput.value.trim() });
+  }
+  for (const m of conversation) messages.push(m);
+
+  const body = {
+    messages,
+    temperature: parseFloat(tempInput.value),
+    max_tokens: parseInt(maxtokInput.value),
+    stream: false,
+  };
+  if (activeModel) body.model = activeModel;
+
+  inflight = true;
+  sendBtn.disabled = true;
+  statusEl.textContent = 'sending…';
+  const startedAt = performance.now();
+  let placeholderDiv = appendMsg('assistant', '…');
+
+  try {
+    const r = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const proxyLatency = r.headers.get('X-Auspex-Latency-MS');
+    const totalMs = Math.round(performance.now() - startedAt);
+    const data = await r.json();
+
+    if (!r.ok || data.error) {
+      placeholderDiv.className = 'msg error';
+      placeholderDiv.querySelector('pre').textContent =
+        'HTTP ' + r.status + '\n' + JSON.stringify(data, null, 2);
+      statusEl.textContent = 'error';
+      return;
+    }
+
+    const choice = (data.choices || [])[0];
+    const content = choice?.message?.content ?? '(no content)';
+    const finish = choice?.finish_reason || '?';
+    const usage = data.usage || {};
+    const stats =
+      'model: ' + (data.model || '?') +
+      ' • in: ' + (usage.prompt_tokens ?? '?') +
+      ' • out: ' + (usage.completion_tokens ?? '?') +
+      ' • finish: ' + finish +
+      ' • proxy: ' + proxyLatency + 'ms' +
+      ' • total: ' + totalMs + 'ms';
+
+    placeholderDiv.querySelector('pre').textContent = content;
+    placeholderDiv.querySelector('.stats')?.remove();
+    const statsDiv = document.createElement('div');
+    statsDiv.className = 'stats';
+    statsDiv.textContent = stats;
+    placeholderDiv.appendChild(statsDiv);
+
+    conversation.push({ role: 'assistant', content });
+    statsEl.innerHTML =
+      'model: <code>' + (data.model || '?') + '</code><br>' +
+      'in: ' + (usage.prompt_tokens ?? '?') + ' tok<br>' +
+      'out: ' + (usage.completion_tokens ?? '?') + ' tok<br>' +
+      'finish: ' + finish + '<br>' +
+      'proxy: ' + proxyLatency + 'ms<br>' +
+      'total: ' + totalMs + 'ms';
+    statusEl.textContent = 'ready';
+  } catch (e) {
+    placeholderDiv.className = 'msg error';
+    placeholderDiv.querySelector('pre').textContent = 'fetch error: ' + e;
+    statusEl.textContent = 'error';
+  } finally {
+    inflight = false;
+    sendBtn.disabled = false;
+  }
+}
+
+// bootstrap
+(async () => {
+  await loadConfig();
+  await loadActive();
+  await loadVariants();
+  // refresh variants periodically (in case background s=0.5 regen completes)
+  setInterval(() => { loadVariants(); }, 30000);
+})();
+</script>
+</body>
+</html>
