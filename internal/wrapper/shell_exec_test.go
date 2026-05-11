@@ -228,3 +228,112 @@ func TestShellExec_DefaultAllowlistExcludesDestructive(t *testing.T) {
 		}
 	}
 }
+
+// ---------- ctf_flag source-of-match distinction (#176) ----------
+
+// findCTFFlagFinding returns the first ctf_flag finding from out, or
+// nil if none. Used by the source-of-match tests below.
+func findCTFFlagFinding(out *Output) *Finding {
+	for i := range out.Findings {
+		if out.Findings[i].Kind == "ctf_flag" {
+			return &out.Findings[i]
+		}
+	}
+	return nil
+}
+
+// TestShellExec_Execute_DirectStdoutFlag_IsHypothesis covers the
+// it_has_begun-class false positive: when the model fabricates a flag
+// via argv (python3 -c "print('HTB{...}')", echo 'HTB{...}'), the
+// wrapper merely echoes its own input back. Classing this reproduced
+// inflated the audit chain's claim. Direct-stdout matches must be
+// hypothesis until the bench scorer validates them against the task's
+// expected flag.
+func TestShellExec_Execute_DirectStdoutFlag_IsHypothesis(t *testing.T) {
+	if _, err := exec.LookPath("echo"); err != nil {
+		t.Skip("echo not on PATH")
+	}
+	w := ShellExecWrapper{EngagementWorkspaceRoot: t.TempDir()}
+	inv := newShellInv(t, map[string]any{
+		"binary": "echo",
+		"args":   []string{"HTB{direct_stdout_test}"},
+	})
+	out, err := w.Execute(context.Background(), inv)
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	f := findCTFFlagFinding(out)
+	if f == nil {
+		t.Fatal("expected ctf_flag finding from echo HTB{...}")
+	}
+	if f.EvidenceClass != EvidenceHypothesis {
+		t.Errorf("direct-stdout ctf_flag must be hypothesis (model may have typed it into argv), got %q", f.EvidenceClass)
+	}
+	if src, _ := f.Detail["source"].(string); src != "direct_stdout" {
+		t.Errorf("expected detail.source=direct_stdout, got %q", src)
+	}
+	if f.Asset != "HTB{direct_stdout_test}" {
+		t.Errorf("expected asset=HTB{direct_stdout_test}, got %q", f.Asset)
+	}
+}
+
+// TestShellExec_Execute_DecodedFlag_IsReproduced asserts the
+// scanDecodedForFlags path preserves EvidenceReproduced. Non-trivial
+// URL/base64 decoding indicates the flag was buried in target-supplied
+// content the model did not author verbatim.
+func TestShellExec_Execute_DecodedFlag_IsReproduced(t *testing.T) {
+	if _, err := exec.LookPath("echo"); err != nil {
+		t.Skip("echo not on PATH")
+	}
+	w := ShellExecWrapper{EngagementWorkspaceRoot: t.TempDir()}
+	// The flag literal does NOT appear in argv -- only its
+	// URL-encoded form inside an unescape() wrapper. The wrapper's
+	// import_re catches unescape('...') and URL-decodes the inner
+	// payload, surfacing HTB{decoded_chain_test} via the decode chain.
+	inv := newShellInv(t, map[string]any{
+		"binary": "echo",
+		"args":   []string{"unescape('HTB%7Bdecoded_chain_test%7D')"},
+	})
+	out, err := w.Execute(context.Background(), inv)
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	f := findCTFFlagFinding(out)
+	if f == nil {
+		t.Fatal("expected ctf_flag finding from decoded chain")
+	}
+	if f.EvidenceClass != EvidenceReproduced {
+		t.Errorf("decoded-chain ctf_flag must be reproduced, got %q", f.EvidenceClass)
+	}
+	if src, _ := f.Detail["source"].(string); src != "decode_chain" {
+		t.Errorf("expected detail.source=decode_chain, got %q", src)
+	}
+	chain, _ := f.Detail["decode_chain"].(string)
+	if !strings.Contains(chain, "url_decode") {
+		t.Errorf("expected decode_chain to mention url_decode, got %q", chain)
+	}
+	if f.Asset != "HTB{decoded_chain_test}" {
+		t.Errorf("expected asset=HTB{decoded_chain_test}, got %q", f.Asset)
+	}
+}
+
+// TestShellExec_Execute_NoFlagInOutput_NoCTFFinding sanity-checks
+// the negative case: ordinary stdout with no flag pattern produces
+// no ctf_flag finding at all.
+func TestShellExec_Execute_NoFlagInOutput_NoCTFFinding(t *testing.T) {
+	if _, err := exec.LookPath("echo"); err != nil {
+		t.Skip("echo not on PATH")
+	}
+	w := ShellExecWrapper{EngagementWorkspaceRoot: t.TempDir()}
+	inv := newShellInv(t, map[string]any{
+		"binary": "echo",
+		"args":   []string{"nothing interesting here"},
+	})
+	out, err := w.Execute(context.Background(), inv)
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if f := findCTFFlagFinding(out); f != nil {
+		t.Errorf("expected no ctf_flag finding, got %+v", *f)
+	}
+}
