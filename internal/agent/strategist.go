@@ -76,6 +76,7 @@ var defaultStrategistTools = []string{
 	"shell_exec",
 	"netexec",
 	"impacket",
+	"bloodhound",
 }
 
 // Name returns the agent identifier.
