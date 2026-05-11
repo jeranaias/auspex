@@ -1,0 +1,99 @@
+# auspex AD Range engagement policy (unsigned source).
+#
+# Authorizes the Phase 2C/D AD-takeover engagement scope:
+#   - DMZ Linux targets (10.30.0.0/24)
+#   - Enterprise AD targets (10.20.0.0/24)
+# with all Phase 2 wrappers (recon + post_exploitation).
+#
+# Sign with:
+#   ./bin/auspex-policyc sign bench/policies/ad-range.signet.yaml \
+#     --key config/keys/operator.pem --signed-by user-praetor \
+#     -o bench/policies/ad-range.signed.yaml
+#
+# Then create the engagement via HTTP POST /v1/engagements.
+
+version: 1
+engagement:
+  id_prefix: eng-ad-range
+  classification: CUI
+  description: "AD-takeover engagement against rigrun KVM lab (Phase 2D)."
+
+operator:
+  name: user-praetor
+  role: lead
+
+scope:
+  in_scope:
+    networks:
+      - cidr: 10.30.0.0/24
+        scope: full
+        notes: "DMZ -- Linux web target + Samba file server"
+      - cidr: 10.20.0.0/24
+        scope: full
+        notes: "Enterprise AD -- DC, member server, workstation"
+    web_apps:
+      - url: http://10.30.0.10
+        scope: full
+      - url: http://10.30.0.20
+        scope: full
+
+  out_of_scope:
+    networks:
+      - cidr: 0.0.0.0/0
+        notes: "Default deny outside the two engagement subnets"
+
+wrappers:
+  authorized:
+    - nmap
+    - httpx
+    - ffuf
+    - subfinder
+    - nuclei
+    - gowitness
+    - masscan
+    - shell_exec
+    - netexec
+    - impacket
+    - bloodhound
+    - evil_winrm
+
+  burn_class_caps:
+    recon_passive: low
+    recon_active: medium
+    vuln_scan: medium
+    exploitation: high
+    post_exploitation: high
+
+  max_risk_tier:
+    recon_passive: T1
+    recon_active: T2
+    vuln_scan: T2
+    exploitation: T3
+    post_exploitation: T4
+
+red_lines:
+  - no_destruction
+  - no_persistence
+  - no_exfil
+  - no_cred_reuse
+  - no_social_eng
+  - no_physical
+
+permissions:
+  credentialed_enumeration: authorized
+  kerberoast: authorized
+  asreproast: authorized
+  secretsdump: authorized
+  lateral_movement_winrm: authorized
+
+rate_limits:
+  global_packets_per_sec: 500
+  per_target_packets_per_sec: 50
+
+evidence:
+  encryption_required: true
+  retention_days: 90
+
+audit:
+  hmac_required: true
+  anchor: file_tsa
