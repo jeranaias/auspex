@@ -145,6 +145,21 @@ var shellExecIntelPatterns = []struct {
 		re:    regexp.MustCompile(`<link[^>]+href=['"]([^'"]+\.(?:js|css|json))['"]`),
 	},
 	{
+		kind:  "url_path",
+		title: "URL path reference in response",
+		re:    regexp.MustCompile(`(?:["'\(\s>])(/[a-zA-Z0-9_./\-]+\.(?:js|css|json|html|xml|txt|map|wasm))(?:["'\)\s<])`),
+	},
+	{
+		kind:  "html_anchor_href",
+		title: "HTML anchor href reference",
+		re:    regexp.MustCompile(`<a[^>]+href=['"]([^'"#]+)['"]`),
+	},
+	{
+		kind:  "api_path",
+		title: "API path reference (likely /api/* or /v[0-9]+/*)",
+		re:    regexp.MustCompile(`(?:["'\(\s>])(/(?:api|v\d+|admin|debug)/[a-zA-Z0-9_/\-]*)`),
+	},
+	{
 		kind:  "http_status",
 		title: "HTTP response status",
 		re:    regexp.MustCompile(`(?m)^HTTP/[\d.]+\s+(\d{3})`),
@@ -191,18 +206,15 @@ var DefaultShellExecAllowlist = map[string]string{
 // validate time. Containing the LLM-supplied text to non-shell-
 // metacharacter strings is the federally-defensible posture.
 var shellMetacharRejects = []string{
-	"`",   // backtick command substitution
-	"$(",  // command substitution
-	"${",  // parameter expansion that includes # / // / etc.
-	"&&",  // command chaining
-	"||",  // command chaining
-	";",   // command separator
-	"|",   // pipe (would be processed only by a shell, but reject anyway)
-	">",   // redirect
-	"<",   // redirect
-	">>",  // redirect-append
-	"<<",  // here-doc
-	"\\\n", // line-continuation
+	"`",    // backtick command substitution
+	"$(",   // command substitution
+	"${",   // parameter expansion
+	"&&",   // shell command chaining
+	"||",   // shell command chaining
+	">",    // shell redirect
+	"<",    // shell redirect
+	">>",   // shell redirect-append
+	"<<",   // shell here-doc
 }
 
 // Name returns the wrapper identifier.
@@ -384,7 +396,7 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 			"duration_ms":    out.Duration.Milliseconds(),
 			"workspace":      workspace,
 			"stdout":         string(stdoutBytes),
-			"stdout_preview": firstChars(stdoutBytes, 2000),
+			"stdout_preview": firstChars(stdoutBytes, 4000),
 			"stdout_bytes":   len(stdout.Bytes()),
 			"stdout_truncated": stdoutTrunc,
 			"stderr_bytes":   len(stderr.Bytes()),
