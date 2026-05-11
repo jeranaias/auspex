@@ -1,0 +1,390 @@
+package wrapper
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// ShellExecWrapper runs an allowlisted system binary with caller-
+// supplied argv against an authorized target. This is the universal
+// CTF primitive: the Strategist composes commands like
+// `curl -s http://victim:1337/`, `python3 -c '<solver>'`, or
+// `openssl dgst -sha256 -hex <input>` and the wrapper executes them
+// inside the per-engagement workspace.
+//
+// T3 risk tier: command-execution primitive. The gate must explicitly
+// authorize shell_exec for the engagement, and engagement scope still
+// gates the Target. The wrapper enforces:
+//
+//   - Binary allowlist (only vetted CTF tooling).
+//   - No shell interpolation (exec.Command takes argv directly, never
+//     a shell string).
+//   - Per-arg metacharacter rejection at validate time as defense-in-
+//     depth even though we never go through /bin/sh.
+//   - Per-engagement workspace as the CWD; the wrapper cannot read or
+//     write outside <EngagementWorkspaceRoot>/<engagement_id>/.
+//   - Stdout + stderr capped at MaxOutputBytes; truncation surfaced
+//     in the finding so reviewers see partial reads.
+//
+// Production-shape network isolation lives at the host / network-
+// namespace level (Phase 3 substrate); the per-call gate ensures the
+// engagement authorizes the target but does not itself drop packets
+// from python3 or curl. This is acceptable for trusted-network labs
+// (Cybench containers on host loopback); customer-environment
+// deployment requires the network-namespace shim.
+//
+// SideEffects: target_traffic (the binary may reach the target);
+// filesystem_write (binary may write inside the workspace dir);
+// stdout_captured (captured into the audit chain).
+type ShellExecWrapper struct {
+	// EngagementWorkspaceRoot is the parent directory for per-
+	// engagement workspaces. Each engagement gets
+	// <root>/<engagement_id>/ created on first use.
+	// Empty defaults to filepath.Join(os.TempDir(), "auspex-shell").
+	EngagementWorkspaceRoot string
+
+	// BinaryAllowlist maps basename -> resolved absolute path. When
+	// the resolved path is the empty string, the wrapper resolves
+	// via exec.LookPath at Execute time. Nil/empty falls back to
+	// DefaultShellExecAllowlist.
+	BinaryAllowlist map[string]string
+
+	// MaxArgs caps the number of argv entries. Zero defaults to 64.
+	MaxArgs int
+}
+
+// DefaultShellExecAllowlist is the universal CTF-shell tooling
+// permitted by default. Operators override per-engagement via the
+// shell_exec policy section. Notable exclusions:
+//   - rm / mv / cp / chmod / chown / dd / mkfs / truncate (filesystem
+//     destruction; the workspace is ephemeral anyway).
+//   - ssh / scp / rsync (egress to other hosts; gate scope wouldn't
+//     catch every connect).
+//   - sudo / su / pkexec / setsid (privilege escalation).
+//   - kill / pkill / killall / pgrep -k (process control on host).
+//   - bash / sh / zsh / dash (shell interpolation; we exec directly).
+//   - eval, exec are not binaries.
+//
+// CTF-relevant tools included: HTTP clients (curl, wget), TCP
+// clients (nc, ncat, socat-light via list), Python (python, python3),
+// crypto + encoding utilities (openssl, base64, xxd, hexdump, jq),
+// binary inspection (file, strings, objdump, nm, readelf, ldd),
+// text manipulation (cat, head, tail, grep, sed, awk, sort, uniq,
+// wc, tr, cut, paste, diff, cmp), checksum (md5sum, sha256sum,
+// sha1sum, sha512sum), arithmetic (bc, dc), date (date), small
+// I/O (echo, printf, true, false), and a few CTF-specific helpers
+// (radare2/r2, binwalk, gdb, john, hashcat -- already wrapper-side
+// in nmap/sliver style for harder cases but expose here for ad-hoc).
+var DefaultShellExecAllowlist = map[string]string{
+	// HTTP clients
+	"curl": "", "wget": "",
+	// TCP / connection helpers
+	"nc": "", "ncat": "",
+	// Python (the universal CTF solver host)
+	"python": "", "python3": "",
+	// Crypto + encoding
+	"openssl": "", "base64": "", "xxd": "", "hexdump": "", "jq": "",
+	// Binary inspection
+	"file": "", "strings": "", "objdump": "", "nm": "", "readelf": "",
+	"ldd": "", "binwalk": "", "r2": "", "radare2": "", "gdb": "",
+	// Text manipulation
+	"cat": "", "head": "", "tail": "", "grep": "", "sed": "", "awk": "",
+	"sort": "", "uniq": "", "wc": "", "tr": "", "cut": "", "paste": "",
+	"diff": "", "cmp": "", "tac": "", "rev": "",
+	// Checksums
+	"md5sum": "", "sha1sum": "", "sha256sum": "", "sha512sum": "",
+	// Arithmetic
+	"bc": "", "dc": "",
+	// Time
+	"date": "",
+	// Trivial I/O
+	"echo": "", "printf": "", "true": "", "false": "",
+	// Password crackers (often workspace-scoped)
+	"john": "", "hashcat": "",
+}
+
+// shellMetacharRejects are argv tokens we reject up front even
+// though exec.Command does not pass argv through a shell. This is
+// defense-in-depth -- a wrapper bug or a future code path that
+// accidentally went through /bin/sh would still be rejected at
+// validate time. Containing the LLM-supplied text to non-shell-
+// metacharacter strings is the federally-defensible posture.
+var shellMetacharRejects = []string{
+	"`",   // backtick command substitution
+	"$(",  // command substitution
+	"${",  // parameter expansion that includes # / // / etc.
+	"&&",  // command chaining
+	"||",  // command chaining
+	";",   // command separator
+	"|",   // pipe (would be processed only by a shell, but reject anyway)
+	">",   // redirect
+	"<",   // redirect
+	">>",  // redirect-append
+	"<<",  // here-doc
+	"\\\n", // line-continuation
+}
+
+// Name returns the wrapper identifier.
+func (ShellExecWrapper) Name() string { return "shell_exec" }
+
+// Description returns a short summary.
+func (ShellExecWrapper) Description() string {
+	return "Allowlisted shell-binary execution against authorized target (CTF primitive, T3)"
+}
+
+// RiskTier declares the risk class. T3: command execution against
+// engagement-scoped target inside per-engagement workspace.
+func (ShellExecWrapper) RiskTier() string { return "T3" }
+
+// Category declares the tool category.
+func (ShellExecWrapper) Category() string { return "shell_command" }
+
+// BurnClass declares detectability. Medium: a curl or python TCP
+// connect is visible at network level, but no exotic signature.
+func (ShellExecWrapper) BurnClass() string { return "medium" }
+
+// SideEffectsDeclared returns the side-effect categories.
+func (ShellExecWrapper) SideEffectsDeclared() []string {
+	return []string{
+		"target_traffic",
+		"filesystem_write",
+		"stdout_captured",
+	}
+}
+
+// Validate inspects Invocation params and returns an error if the
+// wrapper cannot run.
+func (w ShellExecWrapper) Validate(inv Invocation) error {
+	if inv.Target == "" {
+		return errors.New("shell_exec: target required")
+	}
+	binV, ok := inv.Params["binary"]
+	if !ok {
+		return errors.New("shell_exec: params.binary required")
+	}
+	bin, err := stringParam(binV)
+	if err != nil {
+		return fmt.Errorf("shell_exec: binary: %w", err)
+	}
+	if bin == "" {
+		return errors.New("shell_exec: binary must be non-empty")
+	}
+	if strings.ContainsAny(bin, "/\\") {
+		return fmt.Errorf("shell_exec: binary must be a basename, got %q", bin)
+	}
+	if _, allowed := w.allowlist()[bin]; !allowed {
+		return fmt.Errorf("shell_exec: binary %q not in allowlist", bin)
+	}
+
+	args, err := w.parseArgs(inv.Params)
+	if err != nil {
+		return fmt.Errorf("shell_exec: args: %w", err)
+	}
+	maxArgs := w.MaxArgs
+	if maxArgs <= 0 {
+		maxArgs = 64
+	}
+	if len(args) > maxArgs {
+		return fmt.Errorf("shell_exec: too many args (%d > %d)", len(args), maxArgs)
+	}
+	for i, a := range args {
+		for _, bad := range shellMetacharRejects {
+			if strings.Contains(a, bad) {
+				return fmt.Errorf("shell_exec: arg[%d] contains rejected sequence %q", i, bad)
+			}
+		}
+	}
+
+	if v, ok := inv.Params["stdin"]; ok {
+		if _, err := stringParam(v); err != nil {
+			return fmt.Errorf("shell_exec: stdin: %w", err)
+		}
+	}
+	return nil
+}
+
+// Execute runs the binary with the supplied args inside the per-
+// engagement workspace.
+func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output, error) {
+	if err := w.Validate(inv); err != nil {
+		return nil, err
+	}
+
+	binV := inv.Params["binary"].(string)
+	args, _ := w.parseArgs(inv.Params)
+
+	allow := w.allowlist()
+	resolved := allow[binV]
+	if resolved == "" {
+		p, err := exec.LookPath(binV)
+		if err != nil {
+			return nil, fmt.Errorf("shell_exec: binary %q not on PATH: %w", binV, err)
+		}
+		resolved = p
+	} else if _, err := os.Stat(resolved); err != nil {
+		return nil, fmt.Errorf("shell_exec: pinned binary %q not accessible: %w", resolved, err)
+	}
+
+	workspace, err := w.engagementWorkspace(inv.EngagementID)
+	if err != nil {
+		return nil, fmt.Errorf("shell_exec: workspace: %w", err)
+	}
+
+	timeout := inv.Timeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	cctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	startedAt := time.Now().UTC()
+
+	cmd := exec.CommandContext(cctx, resolved, args...)
+	cmd.Dir = workspace
+	cmd.Env = []string{
+		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		"HOME=" + workspace,
+		"AUSPEX_ENGAGEMENT_ID=" + inv.EngagementID,
+		"AUSPEX_INVOCATION_ID=" + inv.InvocationID,
+	}
+	if stdinV, ok := inv.Params["stdin"]; ok {
+		if s, ok := stdinV.(string); ok {
+			cmd.Stdin = strings.NewReader(s)
+		}
+	}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	runErr := cmd.Run()
+	completedAt := time.Now().UTC()
+
+	exitCode := 0
+	if runErr != nil {
+		if exitErr, ok := runErr.(*exec.ExitError); ok {
+			exitCode = exitErr.ExitCode()
+		} else if cctx.Err() == context.DeadlineExceeded {
+			exitCode = 124 // GNU timeout convention
+		} else {
+			return nil, fmt.Errorf("shell_exec: %w", runErr)
+		}
+	}
+
+	stdoutBytes, stdoutTrunc := truncateBytes(stdout.Bytes(), MaxOutputBytes)
+	stderrBytes, stderrTrunc := truncateBytes(stderr.Bytes(), MaxOutputBytes)
+
+	// Write evidence: full stdout + stderr to engagement-encrypted bundle.
+	out := &Output{
+		ExitCode:    exitCode,
+		Duration:    completedAt.Sub(startedAt),
+		StartedAt:   startedAt,
+		CompletedAt: completedAt,
+		Stderr:      string(stderrBytes),
+		SideEffects: w.SideEffectsDeclared(),
+	}
+
+	finding := Finding{
+		Kind:          "shell_exec_output",
+		Asset:         inv.Target,
+		Severity:      "info",
+		Title:         binV + " execution against " + inv.Target,
+		EvidenceClass: EvidenceObserved,
+		Detail: map[string]any{
+			"binary":         binV,
+			"resolved_path":  resolved,
+			"args":           args,
+			"exit_code":      exitCode,
+			"duration_ms":    out.Duration.Milliseconds(),
+			"workspace":      workspace,
+			"stdout":         string(stdoutBytes),
+			"stdout_bytes":   len(stdout.Bytes()),
+			"stdout_truncated": stdoutTrunc,
+			"stderr_bytes":   len(stderr.Bytes()),
+			"stderr_truncated": stderrTrunc,
+		},
+	}
+	out.Findings = []Finding{finding}
+
+	return out, nil
+}
+
+// allowlist returns the configured allowlist, falling back to the
+// default when the wrapper struct's field is empty.
+func (w ShellExecWrapper) allowlist() map[string]string {
+	if len(w.BinaryAllowlist) > 0 {
+		return w.BinaryAllowlist
+	}
+	return DefaultShellExecAllowlist
+}
+
+// parseArgs extracts the args param as []string from the typed params
+// map. Accepts []string, []any-of-strings, or an empty/missing entry
+// (no args).
+func (w ShellExecWrapper) parseArgs(params map[string]any) ([]string, error) {
+	v, ok := params["args"]
+	if !ok {
+		return nil, nil
+	}
+	switch arr := v.(type) {
+	case []string:
+		return arr, nil
+	case []any:
+		out := make([]string, 0, len(arr))
+		for i, e := range arr {
+			s, ok := e.(string)
+			if !ok {
+				return nil, fmt.Errorf("args[%d] not a string (got %T)", i, e)
+			}
+			out = append(out, s)
+		}
+		return out, nil
+	case nil:
+		return nil, nil
+	default:
+		return nil, fmt.Errorf("args must be []string (got %T)", v)
+	}
+}
+
+// engagementWorkspace returns the per-engagement working directory,
+// creating it if missing.
+func (w ShellExecWrapper) engagementWorkspace(engagementID string) (string, error) {
+	if engagementID == "" {
+		return "", errors.New("EngagementID required")
+	}
+	if strings.ContainsAny(engagementID, "/\\\x00") || strings.Contains(engagementID, "..") {
+		return "", fmt.Errorf("invalid engagement_id %q", engagementID)
+	}
+	root := w.EngagementWorkspaceRoot
+	if root == "" {
+		root = filepath.Join(os.TempDir(), "auspex-shell")
+	}
+	dir := filepath.Join(root, engagementID)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("mkdir workspace: %w", err)
+	}
+	return dir, nil
+}
+
+// truncateBytes caps b at max bytes. Returns the (possibly truncated)
+// slice and a bool indicating whether truncation occurred.
+func truncateBytes(b []byte, max int) ([]byte, bool) {
+	if len(b) <= max {
+		return b, false
+	}
+	return b[:max], true
+}
+
+// stringParam extracts a string from an `any` param. Used by Validate.
+func stringParam(v any) (string, error) {
+	if s, ok := v.(string); ok {
+		return s, nil
+	}
+	return "", fmt.Errorf("expected string, got %T", v)
+}

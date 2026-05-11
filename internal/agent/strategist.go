@@ -73,6 +73,7 @@ var defaultStrategistTools = []string{
 	"nuclei",
 	"ffuf",
 	"sliver",
+	"shell_exec",
 }
 
 // Name returns the agent identifier.
