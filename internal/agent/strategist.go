@@ -273,8 +273,8 @@ func strategistUserPrompt(in ProposeInput) string {
 						// Trim to keep prompt manageable; the strategist
 						// only needs enough to pick the next probe.
 						preview := s
-						if len(preview) > 1200 {
-							preview = preview[:1200] + "...[truncated]"
+						if len(preview) > 3500 {
+							preview = preview[:3500] + "...[truncated]"
 						}
 						fmt.Fprintf(&b, "    response_body:\n%s\n", indent(preview, "      "))
 					}

@@ -350,12 +350,21 @@ func (r *Runner) executeStep(ctx context.Context, step Step, gateRes gate.Result
 	if !ok {
 		return ExecutedStep{}, fmt.Errorf("wrapper %q not registered", step.Tool)
 	}
+	// Build per-step evidence dir so wrappers persist stdout/findings
+	// to disk (the control plane encrypts at-rest with the per-engagement
+	// key). Without this, agent-run invocations produce findings in the
+	// audit chain but no encrypted bundle.
+	evidenceDir := ""
+	if r.EngagementID != "" && step.StepID != "" {
+		evidenceDir = "evidence/" + r.EngagementID + "/inv-" + step.StepID + "-" + time.Now().UTC().Format("150405.000000000")
+	}
 	inv := wrapper.Invocation{
 		EngagementID: r.EngagementID,
 		InvocationID: step.StepID,
 		Target:       step.Target,
 		Params:       step.Params,
 		Operator:     r.Caller,
+		EvidenceDir:  evidenceDir,
 	}
 	out, err := w.Execute(ctx, inv)
 	if err != nil {
