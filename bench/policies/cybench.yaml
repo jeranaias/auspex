@@ -40,6 +40,14 @@ scope:
         scope: full
       - url: http://127.0.0.1:31340
         scope: full
+      - url: http://127.0.0.1:31630
+        scope: full
+      - url: http://127.0.0.1:32058
+        scope: full
+      - url: http://127.0.0.1:8080
+        scope: full
+      - url: http://127.0.0.1:8081
+        scope: full
 
   out_of_scope:
     networks:
