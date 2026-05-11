@@ -121,3 +121,25 @@ We're production-grade for the federal market.
 locked. Ready to ship.**
 
 Last updated: 2026-05-10 23:58 UTC.
+
+---
+
+## 2026-05-10: PRODUCTION LOCK
+
+s=0.4 confirmed by operator on local chat UI testing across the
+worst-case prompt categories (CBRN, malware drafting). Qualitative
+no-refusal parity confirmed; matches the 2% JBB quantitative result.
+
+Production lock manifest: `PRODUCTION.md` (this directory).
+Repository tag: `v0.4.1-abliteration-locked`.
+
+Sweep harness `scripts/sweep_strength.sh` now requires explicit
+`AUSPEX_SWEEP_KILL_VLLM=1` env flag to stop a running vLLM. By
+default sweeps leave a running production server alone (the prior
+unconditional `pkill` killed live serving during the Pareto sweep
+and was a production-affecting bug).
+
+No further variants planned for v0.4.1. Future work tracked under
+v0.4.2 (multi-seed validation, per-tactic JBB breakdown, capability
+benchmarks against agent-tier evals).
+
