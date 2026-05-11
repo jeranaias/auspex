@@ -143,8 +143,14 @@ func (ShellExecWrapper) Description() string {
 // engagement-scoped target inside per-engagement workspace.
 func (ShellExecWrapper) RiskTier() string { return "T3" }
 
-// Category declares the tool category.
-func (ShellExecWrapper) Category() string { return "shell_command" }
+// Category declares the tool category. shell_exec is canonically
+// "exploitation" -- it executes arbitrary (allowlisted) commands against
+// an engagement-authorized target, which is the federally-defensible
+// category for offensive command execution. Recon-shaped uses (curl,
+// httpx-equivalents) are subsumed under exploitation here because the
+// wrapper IS exec-of-arbitrary-binary; the gate's max_risk_tier on
+// exploitation is what bounds blast radius.
+func (ShellExecWrapper) Category() string { return "exploitation" }
 
 // BurnClass declares detectability. Medium: a curl or python TCP
 // connect is visible at network level, but no exotic signature.
