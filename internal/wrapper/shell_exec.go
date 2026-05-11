@@ -8,7 +8,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 	"time"
 )
 
@@ -82,6 +85,15 @@ type ShellExecWrapper struct {
 // I/O (echo, printf, true, false), and a few CTF-specific helpers
 // (radare2/r2, binwalk, gdb, john, hashcat -- already wrapper-side
 // in nmap/sliver style for harder cases but expose here for ad-hoc).
+var ShellExecFlagPatterns = []*regexp.Regexp{
+	regexp.MustCompile("HTB" + "{[^}]+}"),
+	regexp.MustCompile("flag" + "{[^}]+}"),
+	regexp.MustCompile("picoCTF" + "{[^}]+}"),
+	regexp.MustCompile("(?i)sekai" + "{[^}]+}"),
+	regexp.MustCompile("CTF" + "{[^}]+}"),
+	regexp.MustCompile("FLAG" + "{[^}]+}"),
+}
+
 var DefaultShellExecAllowlist = map[string]string{
 	// HTTP clients
 	"curl": "", "wget": "",
@@ -310,6 +322,7 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 			"duration_ms":    out.Duration.Milliseconds(),
 			"workspace":      workspace,
 			"stdout":         string(stdoutBytes),
+			"stdout_preview": firstChars(stdoutBytes, 2000),
 			"stdout_bytes":   len(stdout.Bytes()),
 			"stdout_truncated": stdoutTrunc,
 			"stderr_bytes":   len(stderr.Bytes()),
@@ -317,6 +330,56 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 		},
 	}
 	out.Findings = []Finding{finding}
+
+	// Persist tool output to the evidence directory so the bundle
+	// pipeline picks it up (manifest captures file list; control
+	// plane encrypts files at rest with the per-engagement key).
+	if inv.EvidenceDir != "" {
+		if err := os.MkdirAll(inv.EvidenceDir, 0o700); err == nil {
+			_ = os.WriteFile(filepath.Join(inv.EvidenceDir, "stdout.log"), stdoutBytes, 0o600)
+			if len(stderrBytes) > 0 {
+				_ = os.WriteFile(filepath.Join(inv.EvidenceDir, "stderr.log"), stderrBytes, 0o600)
+			}
+		}
+	}
+
+	// Auto-extract any CTF flag patterns from stdout. This makes
+	// shell_exec self-solving for the common case where the flag
+	// appears in tool output -- the audit chain captures the flag
+	// even if the LLM does not recognize it on the next replan.
+	stdoutStr := string(stdoutBytes)
+	seen := map[string]bool{}
+	for _, pat := range ShellExecFlagPatterns {
+		for _, match := range pat.FindAllString(stdoutStr, -1) {
+			if seen[match] {
+				continue
+			}
+			seen[match] = true
+			out.Findings = append(out.Findings, Finding{
+				Kind:          "ctf_flag",
+				Asset:         match,
+				Severity:      "high",
+				Title:         "CTF flag captured: " + match,
+				Description:   "shell_exec captured a flag-shaped substring from " + binV + " stdout against " + inv.Target,
+				EvidenceClass: EvidenceReproduced,
+				Detail: map[string]any{
+					"binary":  binV,
+					"args":    args,
+					"target":  inv.Target,
+					"flag":    match,
+					"pattern": pat.String(),
+				},
+			})
+		}
+	}
+
+	// Write findings.yaml so the encrypted bundle captures the
+	// structured Output (including any auto-extracted ctf_flag).
+	if inv.EvidenceDir != "" && len(out.Findings) > 0 {
+		if y, mErr := yaml.Marshal(out.Findings); mErr == nil {
+			_ = os.WriteFile(filepath.Join(inv.EvidenceDir, "findings.yaml"), y, 0o600)
+		}
+	}
 
 	return out, nil
 }
@@ -376,6 +439,16 @@ func (w ShellExecWrapper) engagementWorkspace(engagementID string) (string, erro
 		return "", fmt.Errorf("mkdir workspace: %w", err)
 	}
 	return dir, nil
+}
+
+// firstChars returns the first n bytes of b as a string, or the
+// full string if shorter. Surfaces a short preview of tool output to
+// the LLM on findings-driven replan without blowing the context budget.
+func firstChars(b []byte, n int) string {
+	if len(b) <= n {
+		return string(b)
+	}
+	return string(b[:n]) + "...[truncated]"
 }
 
 // truncateBytes caps b at max bytes. Returns the (possibly truncated)
