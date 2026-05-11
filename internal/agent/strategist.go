@@ -74,6 +74,7 @@ var defaultStrategistTools = []string{
 	"ffuf",
 	"sliver",
 	"shell_exec",
+	"netexec",
 }
 
 // Name returns the agent identifier.
