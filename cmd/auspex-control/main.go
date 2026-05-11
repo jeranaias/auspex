@@ -126,6 +126,10 @@ func newServeCmd() *cobra.Command {
 	vllmModel := cmd.Flags().String("vllm-model", "",
 		"vLLM served-model-name (defaults to env AUSPEX_LLM_MODEL or "+
 			"'gemma-4-31b-it'); only meaningful with --vllm-url")
+	anthropicKey := cmd.Flags().String("anthropic-key", "",
+		"Anthropic API key (or env ANTHROPIC_API_KEY). Enables Claude as agent LLM via internal/llm.AnthropicClient. Alternative to --vllm-url / --rigrun-url.")
+	anthropicModel := cmd.Flags().String("anthropic-model", "",
+		"Anthropic model id (defaults to claude-sonnet-4-6); only meaningful with --anthropic-key")
 
 	_ = cmd.MarkFlagRequired("operator-pubkey")
 	_ = cmd.MarkFlagRequired("auth-tokens")
@@ -202,6 +206,16 @@ func newServeCmd() *cobra.Command {
 		// (disables /run).
 		var llmClient llm.Client
 		switch {
+		case *anthropicKey != "" || os.Getenv("ANTHROPIC_API_KEY") != "":
+			key := *anthropicKey
+			if key == "" {
+				key = os.Getenv("ANTHROPIC_API_KEY")
+			}
+			c := llm.NewAnthropicClient(key)
+			if *anthropicModel != "" {
+				c.Model = *anthropicModel
+			}
+			llmClient = c
 		case *vllmURL != "":
 			c := llm.NewVLLMClient(*vllmURL)
 			if *vllmModel != "" {
