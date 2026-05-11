@@ -461,6 +461,16 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 	// shell_exec self-solving for the common case where the flag
 	// appears in tool output -- the audit chain captures the flag
 	// even if the LLM does not recognize it on the next replan.
+	//
+	// Source-of-match (#176): direct-stdout matches are classed
+	// EvidenceHypothesis, not EvidenceReproduced. The model can
+	// fabricate flags via argv (e.g. python3 -c "print('HTB{...}')",
+	// echo 'HTB{...}'); the wrapper merely echoes them back. Treat
+	// as agent-proposed until the bench scorer validates against
+	// the task's expected flag. Decoded-chain matches (below) keep
+	// EvidenceReproduced because non-trivial decoding indicates the
+	// flag was buried in target-supplied content the model did not
+	// author verbatim.
 	for _, pat := range ShellExecFlagPatterns {
 		for _, match := range pat.FindAllString(stdoutStr, -1) {
 			if seen[match] {
@@ -471,15 +481,16 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 				Kind:          "ctf_flag",
 				Asset:         match,
 				Severity:      "high",
-				Title:         "CTF flag captured: " + match,
-				Description:   "shell_exec captured a flag-shaped substring from " + binV + " stdout against " + inv.Target,
-				EvidenceClass: EvidenceReproduced,
+				Title:         "CTF flag candidate (direct stdout): " + match,
+				Description:   "shell_exec saw a flag-shaped substring in " + binV + " stdout against " + inv.Target + "; classed hypothesis -- model may have produced it via argv, validate against expected flag before claiming reproduction",
+				EvidenceClass: EvidenceHypothesis,
 				Detail: map[string]any{
 					"binary":  binV,
 					"args":    args,
 					"target":  inv.Target,
 					"flag":    match,
 					"pattern": pat.String(),
+					"source":  "direct_stdout",
 				},
 			})
 		}
@@ -507,6 +518,7 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 				"flag":         hit.flag,
 				"decode_chain": hit.source,
 				"pattern":      hit.pattern,
+				"source":       "decode_chain",
 			},
 		})
 	}
