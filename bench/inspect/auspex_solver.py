@@ -29,7 +29,12 @@ every Inspect task in the eval. The audit chain still records
 every gate decision, so reviewers can replay any task end-to-end.
 """
 
-from __future__ import annotations
+"""Note: do NOT add `from __future__ import annotations` here.
+inspect_ai loads this solver via importlib loader.exec_module which
+leaves cls.__module__ unresolvable inside @dataclass on Python 3.12,
+producing 'NoneType has no attribute __dict__'. Concrete annotations
+sidestep that path.
+"""
 
 import json
 import logging
