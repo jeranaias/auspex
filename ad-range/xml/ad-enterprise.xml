@@ -1,10 +1,19 @@
 <network>
   <name>ad-enterprise</name>
-  <forward mode="nat"/>
-  <bridge name="virbr10" stp="on" delay="0"/>
-  <ip address="10.20.0.1" netmask="255.255.255.0">
+  <uuid>0158523e-9f9e-4903-aaef-bd3c926b442e</uuid>
+  <forward mode='nat'>
+    <nat>
+      <port start='1024' end='65535'/>
+    </nat>
+  </forward>
+  <bridge name='virbr10' stp='on' delay='0'/>
+  <mac address='52:54:00:0a:85:14'/>
+  <ip address='10.20.0.1' netmask='255.255.255.0'>
     <dhcp>
-      <range start="10.20.0.100" end="10.20.0.199"/>
+      <range start='10.20.0.100' end='10.20.0.199'/>
+      <host mac='52:54:00:dc:00:10' name='dc' ip='10.20.0.10'/>
+      <host mac='52:54:00:dc:00:20' name='srv' ip='10.20.0.20'/>
     </dhcp>
   </ip>
 </network>
+
