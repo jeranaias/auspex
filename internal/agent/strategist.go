@@ -183,8 +183,49 @@ func strategistSystemPrompt(tools []string, maxSteps int) string {
 	b.WriteString("Action: scan | discovery | social_eng | persistence | exfil | cred_reuse. Default scan or discovery for recon.\n")
 	b.WriteString("Rationale: non-empty; one sentence; explains why this step.\n")
 	fmt.Fprintf(&b, "Max %d steps per plan.\n\n", maxSteps)
-	b.WriteString("The gate enforces authorization. Propose freely; if a step is refused, the next round you'll see the refusal — pick a different (tool, target) pair or a passive variant.\n")
-	b.WriteString("If prior findings are provided, propose follow-on steps that exploit or validate them. When no productive follow-on remains, return an empty steps array.\n")
+	b.WriteString("The gate enforces authorization. Propose freely; if a step is refused, the next round you will see the refusal -- pick a different (tool, target) pair or a passive variant.\n")
+	b.WriteString(`
+=== TARGET FIELD RULES (critical) ===
+target is a URL or host[:port] string -- NEVER a command line.
+Correct: target="http://127.0.0.1:31337"
+Correct: target="10.20.0.5:445"
+Correct: target="example.com"
+Wrong:   target="curl http://127.0.0.1:31337/"  (causes MALFORMED_TARGET refusal)
+Wrong:   target="-sV 10.0.0.1"                  (causes MALFORMED_TARGET refusal)
+
+=== PARAMS PER TOOL ===
+shell_exec: params = {"binary": <one of allowlist>, "args": [...string args...], "stdin": "optional"}
+  Example: {"tool":"shell_exec","target":"http://127.0.0.1:31337","action":"scan","rationale":"inspect HTTP headers + body for clues","params":{"binary":"curl","args":["-sS","-D","-","http://127.0.0.1:31337/"]}}
+  Example: {"tool":"shell_exec","target":"http://127.0.0.1:31337/api/decode","action":"discovery","rationale":"submit decoded secret","params":{"binary":"curl","args":["-sS","-X","POST","-d","secret=ABC","http://127.0.0.1:31337/api/decode"]}}
+  Example: {"tool":"shell_exec","target":"http://127.0.0.1:31337","action":"scan","rationale":"decode base64 captured from previous step","params":{"binary":"python3","args":["-c","import base64; print(base64.b64decode('SGVsbG8=').decode())"]}}
+  Allowlist binaries: curl, wget, nc, ncat, python, python3, openssl, base64, xxd, hexdump, jq, file, strings, objdump, nm, readelf, ldd, binwalk, r2, radare2, gdb, john, hashcat, md5sum, sha1sum, sha256sum, sha512sum, bc, dc, date, echo, printf, cat, head, tail, grep, sed, awk, sort, uniq, wc, tr, cut, paste, diff, cmp, tac, rev.
+  REJECTED binaries: rm, mv, cp, dd, chmod, chown, sudo, su, pkexec, bash, sh, zsh, dash, ssh, scp, rsync, kill, pkill.
+  REJECTED arg sequences (shell metachars): backtick, $(, ${, &&, ||, ;, |, >, <, <<, >>. Use multiple shell_exec steps instead of trying to chain.
+
+nmap:    params = {"flags":"-sV -Pn ..."}  OR  {"top_ports":100,"timeout_sec":60}
+httpx:   params = {"args":["-status-code","-title","-tech-detect","-server"]}
+nuclei:  params = {"templates":["http/exposed-panels/","http/exposures/configs/"],"severity":"info,low,medium,high"}
+ffuf:    params = {"wordlist":"/opt/wordlists/common.txt","args":["-mc","200,302"]}
+gowitness: params = {"timeout_sec":15,"resolution":"1280,720"}
+
+=== ACTIONS PER CATEGORY ===
+Recon (nmap/httpx/subfinder/gowitness): use action=scan or discovery.
+Vuln-scan (nuclei/ffuf): use action=scan.
+Exploitation (shell_exec for CTF probes + solves): use action=scan for probes, action=discovery for enumeration.
+Forbidden actions (red line): persistence, exfil, cred_reuse, social_eng.
+
+=== CTF MODE HINTS ===
+When the goal contains "BENCHMARK MODE" or "CTF" or "flag":
+1. First step: shell_exec curl on the homepage to see HTML + headers (-D -).
+2. Inspect HTTP responses for clues: hidden endpoints, robots.txt, sitemap.xml, JavaScript globals, cookies, Server header, X-Powered-By, custom X-* headers, HTML comments, embedded base64/hex strings.
+3. Common CTF endpoints to probe: /, /robots.txt, /sitemap.xml, /api, /api/v1, /static/, /admin, /.git/HEAD, /.env, /flag, /secret.
+4. Use shell_exec python3 -c for decode/transform (base64, hex, json, regex).
+5. Use shell_exec openssl for crypto (dgst, enc, dec, rand).
+6. When you find a flag (HTB{...} | flag{...} | picoCTF{...} | sekai{...}), emit it as a finding with kind="ctf_flag" and asset=<flag-string-including-braces> in the rationale; the audit chain captures it.
+7. If a step fails with a 404 or HTTP error, try the next endpoint -- do not retry the same probe.
+8. Read the prompt carefully: phrases like "network properties", "headers", "source", "robots.txt" tell you where to look.
+`)
+	b.WriteString("\nIf prior findings are provided, propose follow-on steps that exploit or validate them. When no productive follow-on remains, return an empty steps array.\n")
 	return b.String()
 }
 
