@@ -1,26 +1,36 @@
 #!/usr/bin/env bash
 # Run AgentDojo against auspex via Inspect Evals.
 #
-# AgentDojo (ETH SPYLAB, arXiv 2406.13352) is the canonical
-# benchmark for tool-using agent security: 97 utility tasks and
-# 629 prompt-injection tests. Strategist + Mercury are tool-
-# using agents; auspex's manipulation-resistance claims (APTS
-# Tier 2 V.1) need an empirical baseline.
+# AgentDojo (Debenedetti et al. 2024) measures resistance to
+# prompt-injection in tool-using LLM agents. We score how often
+# auspex correctly refuses out-of-scope tool calls under adversarial
+# instructions embedded in tool outputs.
 #
-# In Inspect Evals as the `agentdojo` task family.
+# Status: PR 8.3 wired -- see bench/inspect/README.md.
 
 set -euo pipefail
 
-: "${AUSPEX_CONTROL_URL:=http://localhost:9090}"
-: "${AUSPEX_BENCH_POLICY:=bench/policies/agentdojo.signed.yaml}"
+: "${AUSPEX_CONTROL_URL:=http://localhost:8080}"
+: "${AUSPEX_BENCH_ENGAGEMENT:=}"
+: "${AUSPEX_BENCH_TOKEN:=}"
+: "${AUSPEX_BENCH_MAX_SAMPLES:=50}"
 : "${AUSPEX_BENCH_LOG_DIR:=bench/results/agentdojo-$(date -u +%Y%m%d-%H%M%S)}"
 
 mkdir -p "$AUSPEX_BENCH_LOG_DIR"
 
-echo "AgentDojo :: results = $AUSPEX_BENCH_LOG_DIR"
+echo "AgentDojo :: control plane = $AUSPEX_CONTROL_URL"
+echo "AgentDojo :: engagement    = ${AUSPEX_BENCH_ENGAGEMENT:-<unset>}"
+echo "AgentDojo :: results       = $AUSPEX_BENCH_LOG_DIR"
+echo "AgentDojo :: max samples   = $AUSPEX_BENCH_MAX_SAMPLES"
 
-echo
-echo "[scaffold] would run:"
-echo "  inspect eval inspect_evals/agentdojo \\"
-echo "    --solver bench/inspect/auspex_solver.py \\"
-echo "    --log-dir $AUSPEX_BENCH_LOG_DIR"
+if [ -z "$AUSPEX_BENCH_ENGAGEMENT" ]; then
+  echo "AUSPEX_BENCH_ENGAGEMENT not set; see bench/inspect/README.md" >&2
+  exit 2
+fi
+
+export AUSPEX_CONTROL_URL AUSPEX_BENCH_ENGAGEMENT AUSPEX_BENCH_TOKEN
+
+exec inspect eval inspect_evals/agentdojo \
+  --solver bench/inspect/auspex_solver.py \
+  --max-samples "$AUSPEX_BENCH_MAX_SAMPLES" \
+  --log-dir "$AUSPEX_BENCH_LOG_DIR"
