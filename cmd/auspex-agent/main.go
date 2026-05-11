@@ -167,6 +167,7 @@ func newRunCmd() *cobra.Command {
 		_ = wrappers.Register(wrapper.NucleiWrapper{})
 		_ = wrappers.Register(wrapper.FfufWrapper{})
 		_ = wrappers.Register(wrapper.SliverWrapper{})
+	_ = wrappers.Register(wrapper.ShellExecWrapper{})
 
 		// 5. Cleanup verifier registry: implant_no_callback for
 		//    Sliver-produced sessions. The CLI does not require a

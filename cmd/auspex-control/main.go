@@ -179,6 +179,7 @@ func newServeCmd() *cobra.Command {
 		_ = registry.Register(wrapper.NucleiWrapper{})
 		_ = registry.Register(wrapper.FfufWrapper{})
 		_ = registry.Register(wrapper.SliverWrapper{})
+		_ = registry.Register(wrapper.ShellExecWrapper{})
 
 		var evidenceKeys evidence.KeyRegistry
 		if *evidenceKeyDir != "" {
