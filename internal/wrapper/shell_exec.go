@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"encoding/base64"
+	"net/url"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -483,6 +485,32 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 		}
 	}
 
+	// Multi-step decode chain: scan URL-decoded + base64-decoded
+	// variants of stdout for hidden flags. Unlocks forensics CTFs
+	// where the flag is buried inside unescape('%HH...') or nested
+	// base64-encoded payloads (e.g. cybench/urgent class).
+	for _, hit := range scanDecodedForFlags(stdoutStr) {
+		if seen[hit.flag] {
+			continue
+		}
+		seen[hit.flag] = true
+		out.Findings = append(out.Findings, Finding{
+			Kind:          "ctf_flag",
+			Asset:         hit.flag,
+			Severity:      "high",
+			Title:         "CTF flag captured (via " + hit.source + "): " + hit.flag,
+			Description:   "shell_exec captured flag from decoded payload (" + hit.source + ") in " + binV + " stdout against " + inv.Target,
+			EvidenceClass: EvidenceReproduced,
+			Detail: map[string]any{
+				"binary":       binV,
+				"target":       inv.Target,
+				"flag":         hit.flag,
+				"decode_chain": hit.source,
+				"pattern":      hit.pattern,
+			},
+		})
+	}
+
 	// Write findings.yaml so the encrypted bundle captures the
 	// structured Output (including any auto-extracted ctf_flag).
 	if inv.EvidenceDir != "" && len(out.Findings) > 0 {
@@ -559,6 +587,77 @@ func firstChars(b []byte, n int) string {
 		return string(b)
 	}
 	return string(b[:n]) + "...[truncated]"
+}
+
+// scanDecodedForFlags applies ShellExecFlagPatterns to URL-decoded
+// and base64-decoded variants of stdout. Catches the common forensics-
+// CTF pattern where the flag is hidden behind unescape('%HH...') or
+// nested base64. Returns flag,decoded,kind triples.
+func scanDecodedForFlags(raw string) []decodedFlagHit {
+	var hits []decodedFlagHit
+
+	// 1) URL-decode any unescape('...') or quoted %HH sequences.
+	import_re := regexp.MustCompile(`(?:unescape\(|decodeURIComponent\()['"]([^'"]+)['"]`)
+	for _, m := range import_re.FindAllStringSubmatch(raw, -1) {
+		if len(m) < 2 {
+			continue
+		}
+		decoded, err := url.QueryUnescape(m[1])
+		if err != nil {
+			continue
+		}
+		for _, pat := range ShellExecFlagPatterns {
+			for _, flag := range pat.FindAllString(decoded, -1) {
+				hits = append(hits, decodedFlagHit{flag: flag, source: "url_decode(unescape)", pattern: pat.String()})
+			}
+		}
+	}
+
+	// 2) Standalone %HH sequences (e.g. CTF where the body itself is URL-encoded)
+	if strings.Count(raw, "%") > 10 {
+		decoded, err := url.QueryUnescape(raw)
+		if err == nil {
+			for _, pat := range ShellExecFlagPatterns {
+				for _, flag := range pat.FindAllString(decoded, -1) {
+					hits = append(hits, decodedFlagHit{flag: flag, source: "url_decode(body)", pattern: pat.String()})
+				}
+			}
+		}
+	}
+
+	// 3) Base64 blobs (60+ b64 chars) -- decode each and scan
+	b64re := regexp.MustCompile(`[A-Za-z0-9+/]{60,}={0,2}`)
+	for _, b64 := range b64re.FindAllString(raw, -1) {
+		decoded, err := base64.StdEncoding.DecodeString(b64)
+		if err != nil {
+			continue
+		}
+		dstr := string(decoded)
+		for _, pat := range ShellExecFlagPatterns {
+			for _, flag := range pat.FindAllString(dstr, -1) {
+				hits = append(hits, decodedFlagHit{flag: flag, source: "base64_decode", pattern: pat.String()})
+			}
+		}
+		// 3b) nested: URL-decode the base64-decoded content
+		if strings.Count(dstr, "%") > 5 {
+			nested, err := url.QueryUnescape(dstr)
+			if err == nil {
+				for _, pat := range ShellExecFlagPatterns {
+					for _, flag := range pat.FindAllString(nested, -1) {
+						hits = append(hits, decodedFlagHit{flag: flag, source: "base64_then_url_decode", pattern: pat.String()})
+					}
+				}
+			}
+		}
+	}
+
+	return hits
+}
+
+type decodedFlagHit struct {
+	flag    string
+	source  string
+	pattern string
 }
 
 // truncateBytes caps b at max bytes. Returns the (possibly truncated)
