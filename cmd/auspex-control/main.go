@@ -120,6 +120,12 @@ func newServeCmd() *cobra.Command {
 	rigrunStub := cmd.Flags().String("rigrun-stub-file", "",
 		"DEV: path to JSON file of scripted Strategist+Mercury responses "+
 			"(round-robin); enables agent endpoint without a live rigrun")
+	vllmURL := cmd.Flags().String("vllm-url", "",
+		"vLLM OpenAI-compatible URL (uses internal/llm.VLLMClient with "+
+			"grammar-enforced decoding; alternative to --rigrun-url)")
+	vllmModel := cmd.Flags().String("vllm-model", "",
+		"vLLM served-model-name (defaults to env AUSPEX_LLM_MODEL or "+
+			"'gemma-4-31b-it'); only meaningful with --vllm-url")
 
 	_ = cmd.MarkFlagRequired("operator-pubkey")
 	_ = cmd.MarkFlagRequired("auth-tokens")
@@ -195,6 +201,14 @@ func newServeCmd() *cobra.Command {
 		// (disables /run).
 		var llmClient llm.Client
 		switch {
+		case *vllmURL != "":
+			c := llm.NewVLLMClient(*vllmURL)
+			if *vllmModel != "" {
+				c.Model = *vllmModel
+			} else if m := os.Getenv("AUSPEX_LLM_MODEL"); m != "" {
+				c.Model = m
+			}
+			llmClient = c
 		case *rigrunStub != "":
 			data, err := os.ReadFile(*rigrunStub) //nolint:gosec
 			if err != nil {
