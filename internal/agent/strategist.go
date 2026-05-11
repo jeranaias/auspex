@@ -130,7 +130,7 @@ func (s *Strategist) proposeOnce(
 		UserPrompt:   userPrompt,
 		Temperature:  0,
 		JSONSchema:   strategistPlanSchema(),
-		MaxTokens:    2048,
+		MaxTokens:    4096,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("generate: %w", err)
@@ -251,7 +251,7 @@ func strategistUserPrompt(in ProposeInput) string {
 		}
 	}
 	if len(in.PriorFindings) > 0 {
-		b.WriteString("\n\nprior findings:\n")
+		b.WriteString("\n\nprior findings (READ these carefully -- they are the result of your earlier probes; pivot your next steps based on what they reveal):\n")
 		for _, f := range in.PriorFindings {
 			cls := string(f.EvidenceClass)
 			if cls == "" {
@@ -262,9 +262,52 @@ func strategistUserPrompt(in ProposeInput) string {
 				title = f.Kind
 			}
 			fmt.Fprintf(&b, "  - [%s] %s on %s: %s\n", cls, f.Kind, f.Asset, title)
+			if f.Description != "" {
+				fmt.Fprintf(&b, "    description: %s\n", f.Description)
+			}
+			// Surface key detail fields so Gemma can reason over actual content.
+			// shell_exec stores stdout_preview (first 2000 chars of tool output).
+			if f.Detail != nil {
+				if v, ok := f.Detail["stdout_preview"]; ok {
+					if s, ok := v.(string); ok && s != "" {
+						// Trim to keep prompt manageable; the strategist
+						// only needs enough to pick the next probe.
+						preview := s
+						if len(preview) > 1200 {
+							preview = preview[:1200] + "...[truncated]"
+						}
+						fmt.Fprintf(&b, "    response_body:\n%s\n", indent(preview, "      "))
+					}
+				}
+				// httpx / nuclei / nmap may store other useful fields
+				for _, k := range []string{"status_code", "title", "tech", "server", "headers"} {
+					if v, ok := f.Detail[k]; ok {
+						fmt.Fprintf(&b, "    %s: %v\n", k, v)
+					}
+				}
+				// auto-extracted flag finding\u00a0-- highlight\u00a0loudly
+				if v, ok := f.Detail["flag"]; ok {
+					fmt.Fprintf(&b, "    *** FLAG FOUND: %v *** (you may emit ctf_flag finding now and return empty steps)\n", v)
+				}
+			}
 		}
 	}
 	return b.String()
+}
+
+
+// indent prefixes every line of s with prefix. Used to format
+// multi-line response bodies inside the prior-findings block of
+// the user prompt.
+func indent(s, prefix string) string {
+	if s == "" {
+		return ""
+	}
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = prefix + l
+	}
+	return strings.Join(lines, "\n")
 }
 
 // strategistPlanSchema is the JSON schema the model must conform to.

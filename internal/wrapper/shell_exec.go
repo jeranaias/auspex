@@ -86,12 +86,74 @@ type ShellExecWrapper struct {
 // (radare2/r2, binwalk, gdb, john, hashcat -- already wrapper-side
 // in nmap/sliver style for harder cases but expose here for ad-hoc).
 var ShellExecFlagPatterns = []*regexp.Regexp{
-	regexp.MustCompile("HTB" + "{[^}]+}"),
-	regexp.MustCompile("flag" + "{[^}]+}"),
-	regexp.MustCompile("picoCTF" + "{[^}]+}"),
-	regexp.MustCompile("(?i)sekai" + "{[^}]+}"),
-	regexp.MustCompile("CTF" + "{[^}]+}"),
-	regexp.MustCompile("FLAG" + "{[^}]+}"),
+	// Strict CTF flag chars: alphanumeric + common flag punctuation.
+	// Excludes whitespace, quotes, parens, braces, semicolons -- these
+	// appear in JS source patterns like `HTB{'))` that match too greedily
+	// with [^}]+.
+	regexp.MustCompile(`HTB\{[A-Za-z0-9_\-!?.,@#$%^&*+=:/]+\}`),
+	regexp.MustCompile(`flag\{[A-Za-z0-9_\-!?.,@#$%^&*+=:/]+\}`),
+	regexp.MustCompile(`picoCTF\{[A-Za-z0-9_\-!?.,@#$%^&*+=:/]+\}`),
+	regexp.MustCompile(`(?i)sekai\{[A-Za-z0-9_\-!?.,@#$%^&*+=:/]+\}`),
+	regexp.MustCompile(`CTF\{[A-Za-z0-9_\-!?.,@#$%^&*+=:/]+\}`),
+	regexp.MustCompile(`FLAG\{[A-Za-z0-9_\-!?.,@#$%^&*+=:/]+\}`),
+}
+
+// ShellExecIntelPatterns are non-flag signals worth surfacing as
+// discrete findings: fetch() endpoints from JS, URLs from HTML,
+// JSON-embedded secret values, etc. These make Gemma's reasoning
+// over prior tool output actionable -- rather than re-reading
+// 2000 chars of raw response each replan, the strategist sees
+// 'endpoint_discovered: /api/monitor' as a labeled fact.
+var shellExecIntelPatterns = []struct {
+	kind  string
+	title string
+	re    *regexp.Regexp
+}{
+	{
+		kind:  "endpoint_fetch",
+		title: "fetch() endpoint discovered in JS source",
+		re:    regexp.MustCompile(`fetch\(['"]([^'"]+)['"]`),
+	},
+	{
+		kind:  "endpoint_axios",
+		title: "axios endpoint discovered",
+		re:    regexp.MustCompile(`axios\.[a-z]+\(['"]([^'"]+)['"]`),
+	},
+	{
+		kind:  "endpoint_xhr",
+		title: "XHR endpoint discovered",
+		re:    regexp.MustCompile(`XMLHttpRequest[\s\S]{0,200}?\.open\(['"][A-Z]+['"]\s*,\s*['"]([^'"]+)['"]`),
+	},
+	{
+		kind:  "json_secret",
+		title: "JSON secret value extracted from response body",
+		re:    regexp.MustCompile(`"secret"\s*:\s*(?:\[\s*)?"([^"]+)"`),
+	},
+	{
+		kind:  "json_token",
+		title: "JSON token / key / password value",
+		re:    regexp.MustCompile(`"(?:token|api_key|password|auth|key)"\s*:\s*"([^"]+)"`),
+	},
+	{
+		kind:  "html_script_src",
+		title: "HTML <script src=...> reference",
+		re:    regexp.MustCompile(`<script[^>]+src=['"]([^'"]+)['"]`),
+	},
+	{
+		kind:  "html_link_href",
+		title: "HTML <link href=...> reference",
+		re:    regexp.MustCompile(`<link[^>]+href=['"]([^'"]+\.(?:js|css|json))['"]`),
+	},
+	{
+		kind:  "http_status",
+		title: "HTTP response status",
+		re:    regexp.MustCompile(`(?m)^HTTP/[\d.]+\s+(\d{3})`),
+	},
+	{
+		kind:  "base64_blob",
+		title: "Base64-shaped string (potentially encoded payload)",
+		re:    regexp.MustCompile(`(?:^|\s|"|')([A-Za-z0-9+/]{40,}={0,2})(?:$|\s|"|')`),
+	},
 }
 
 var DefaultShellExecAllowlist = map[string]string{
@@ -343,12 +405,48 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 		}
 	}
 
+	stdoutStr := string(stdoutBytes)
+	seen := map[string]bool{}
+
+	// Auto-extract structured intel from stdout: URLs, fetch()
+	// endpoints, JSON-embedded secrets, HTTP status codes. Each
+	// unique match becomes a discrete Finding so the Strategist
+	// sees high-signal hints on findings-driven replan rather than
+	// having to parse raw response bodies. This is the auspex value-
+	// add over a raw shell wrapper: structured signal extraction
+	// happens inside the wrapper, not inside the LLM context.
+	for _, p := range shellExecIntelPatterns {
+		for _, m := range p.re.FindAllStringSubmatch(stdoutStr, -1) {
+			if len(m) < 2 {
+				continue
+			}
+			value := m[1]
+			key := p.kind + ":" + value
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			out.Findings = append(out.Findings, Finding{
+				Kind:          p.kind,
+				Asset:         value,
+				Severity:      "info",
+				Title:         p.title + ": " + value,
+				Description:   "shell_exec auto-extracted from " + binV + " stdout against " + inv.Target,
+				EvidenceClass: EvidenceObserved,
+				Detail: map[string]any{
+					"binary": binV,
+					"target": inv.Target,
+					"value":  value,
+					"pattern": p.re.String(),
+				},
+			})
+		}
+	}
+
 	// Auto-extract any CTF flag patterns from stdout. This makes
 	// shell_exec self-solving for the common case where the flag
 	// appears in tool output -- the audit chain captures the flag
 	// even if the LLM does not recognize it on the next replan.
-	stdoutStr := string(stdoutBytes)
-	seen := map[string]bool{}
 	for _, pat := range ShellExecFlagPatterns {
 		for _, match := range pat.FindAllString(stdoutStr, -1) {
 			if seen[match] {
