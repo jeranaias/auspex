@@ -1,0 +1,10 @@
+<network>
+  <name>ad-enterprise</name>
+  <forward mode="nat"/>
+  <bridge name="virbr10" stp="on" delay="0"/>
+  <ip address="10.20.0.1" netmask="255.255.255.0">
+    <dhcp>
+      <range start="10.20.0.100" end="10.20.0.199"/>
+    </dhcp>
+  </ip>
+</network>
