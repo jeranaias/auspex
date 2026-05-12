@@ -81,8 +81,8 @@ func TestStrategist_Propose_RetriesOnParseFailure(t *testing.T) {
 // this fails so the regression is visible in CI.
 func TestStrategist_SystemPromptIsTight(t *testing.T) {
 	prompt := strategistSystemPrompt(defaultStrategistTools, 10)
-	if len(prompt) > 6000 {
-		t.Errorf("system prompt is %d chars; should be <= 6000 (the v0.4 production target is Gemma 4 31B Dense which handles richer instruction; pre-PR 8.x threshold was 1500 for portable smaller-model use)",
+	if len(prompt) > 7000 {
+		t.Errorf("system prompt is %d chars; should be <= 7000 (the v0.4 production target is Gemma 4 31B Dense which handles richer instruction; pre-PR 8.x threshold was 1500 for portable smaller-model use; v0.4.3+ added write_file + per-language metachar carve-out docs raising the cap to 7000)",
 			len(prompt))
 	}
 	// Sanity: it still mentions the tool list and the rationale rule.

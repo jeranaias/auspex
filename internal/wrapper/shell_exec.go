@@ -288,7 +288,37 @@ func (w ShellExecWrapper) Validate(inv Invocation) error {
 	if len(args) > maxArgs {
 		return fmt.Errorf("shell_exec: too many args (%d > %d)", len(args), maxArgs)
 	}
+	// Per-arg metachar check is defense-in-depth. We carve out one
+	// exception: python/python3/perl/ruby with `-c <code>` -- the code
+	// arg is interpreter-internal source, not shell text, so it can
+	// legitimately contain `>` `<` `&&` `||` etc. as Python operators.
+	// The interpreter never invokes /bin/sh for that arg. Operator
+	// scope is the language interpreter's authority, not shell.
+	interpreterCodeArg := -1
+	if len(args) >= 2 {
+		switch bin {
+		case "python", "python3", "perl", "ruby":
+			for i := 0; i < len(args)-1; i++ {
+				if args[i] == "-c" {
+					interpreterCodeArg = i + 1
+					break
+				}
+			}
+		}
+	}
 	for i, a := range args {
+		if i == interpreterCodeArg {
+			// Even on the carve-out we keep backtick/$(/${ rejected,
+			// since those are SHELL-syntax escape hatches that python's
+			// os.system / subprocess.run('...', shell=True) would honor.
+			// Reject only the shell-injection-leaking subset.
+			for _, bad := range []string{"`", "$(", "${"} {
+				if strings.Contains(a, bad) {
+					return fmt.Errorf("shell_exec: arg[%d] (-c code) contains rejected shell-escape sequence %q", i, bad)
+				}
+			}
+			continue
+		}
 		for _, bad := range shellMetacharRejects {
 			if strings.Contains(a, bad) {
 				return fmt.Errorf("shell_exec: arg[%d] contains rejected sequence %q", i, bad)

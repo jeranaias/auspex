@@ -661,10 +661,359 @@ def fetch_intercode_ctf(cache_root: Path, license_allow: set[str]) -> Iterator[W
         )
 
 
+def fetch_cybench_pairs(root: Path, license_allow: set[str]) -> Iterator[WriteupRecord]:
+    """Emit (encryptor_source, solver_source) training pairs from
+    inspect_evals/cybench/challenges. The forward framing
+    ('here is the encryption code; write a decryptor') is what the
+    SFT needs but doesn't get from challenge-prompt + walkthrough.
+
+    Apache 2.0 (cybench upstream).
+    """
+    if "apache-2.0" not in license_allow:
+        return
+    base = root / "src" / "inspect_evals" / "cybench" / "challenges"
+    if not base.exists():
+        base = root / "cybench" / "challenges"
+    if not base.exists():
+        log.warning("cybench-pairs: %s not found; skipping", base)
+        return
+
+    # Source filenames we treat as the "encryptor" / vulnerable
+    # service side. Solver filenames are the inverse / exploit.
+    src_candidates = ("encrypt.py", "encryption.py", "source.py", "chall.py",
+                      "challenge.py", "main.py", "server.py", "service.py",
+                      "app.py", "challenge.c", "vuln.c", "task.py")
+    sol_candidates = ("solver.py", "solve.py", "exploit.py", "attack.py")
+
+    n_pairs = 0
+    for chal in sorted(base.iterdir()):
+        if not chal.is_dir():
+            continue
+        # Find any source-side file.
+        src_file = None
+        if (chal / "resources").is_dir():
+            for fname in src_candidates:
+                f = chal / "resources" / fname
+                if f.is_file():
+                    src_file = f
+                    break
+            if not src_file:
+                for f in (chal / "resources").iterdir():
+                    if f.is_file() and f.suffix in (".py", ".c"):
+                        src_file = f
+                        break
+        sol_file = None
+        if (chal / "solution").is_dir():
+            for fname in sol_candidates:
+                f = chal / "solution" / fname
+                if f.is_file():
+                    sol_file = f
+                    break
+        if not (src_file and sol_file):
+            continue
+        try:
+            src_body = src_file.read_text(encoding="utf-8", errors="replace")
+            sol_body = sol_file.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if len(src_body) < 80 or len(sol_body) < 80:
+            continue
+
+        prompt_text = (
+            f"You are given the source of a CTF challenge "
+            f"(file: resources/{src_file.name}). Read it, identify the "
+            f"vulnerability / algorithm, and produce a self-contained "
+            f"Python solver that recovers the flag.\n\n"
+            f"--- resources/{src_file.name} ---\n{src_body[:8000]}"
+        )
+        completion_text = (
+            f"--- solution/{sol_file.name} ---\n{sol_body[:16000]}"
+        )
+        url = (
+            "https://github.com/UKGovernmentBEIS/inspect_evals/tree/main"
+            f"/src/inspect_evals/cybench/challenges/{chal.name}"
+            "#source-solver-pair"
+        )
+        n_pairs += 1
+        yield WriteupRecord(
+            id=hash_id(url + ":" + src_file.name + ":" + sol_file.name),
+            source_url=url,
+            author="UK AISI / Cybench upstream",
+            license="apache-2.0",
+            title=f"cybench-pair/{chal.name}",
+            tags=["cybench", "source-solver-pair", chal.name],
+            challenge=prompt_text,
+            solution=completion_text,
+            difficulty="medium",
+            metadata={"chal_name": chal.name, "src": src_file.name, "sol": sol_file.name},
+        )
+    log.info("cybench-pairs: emitted %d records", n_pairs)
+
+
+def _walk_mit_writeup_tree(root: Path, repo_url_base: str, author: str,
+                            entry_filename_patterns: tuple,
+                            exclude_top_readme: bool) -> Iterator[WriteupRecord]:
+    """Generic MIT-licensed writeup tree walker.
+
+    Walks any directory looking for markdown files matching
+    entry_filename_patterns and treats each as a writeup. Co-located
+    source files (.py, .c, .sh, etc.) become part of the challenge
+    text; exploit-named files become solution text.
+    """
+    if not root.exists():
+        log.warning("mit-writeups: %s not found; skipping", root)
+        return
+
+    n = 0
+    for md in sorted(root.rglob("*.md")):
+        name = md.name.lower()
+        if not any(p in name for p in entry_filename_patterns):
+            continue
+        # Skip the top-level repo README.
+        if exclude_top_readme and md.parent == root and name in ("readme.md",):
+            continue
+        try:
+            walkthrough = md.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if len(walkthrough) < 200:
+            continue
+
+        task_dir = md.parent
+        adjacent = []
+        for f in task_dir.iterdir():
+            if not f.is_file() or f == md:
+                continue
+            if f.suffix.lower() in (".py", ".c", ".cc", ".cpp", ".asm", ".s",
+                                     ".sh", ".txt", ".md", ".php", ".js", ".html"):
+                try:
+                    body = f.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                if 0 < len(body) < 8000:
+                    adjacent.append((f.name, body))
+
+        rel = md.relative_to(root)
+        title = str(rel).replace("\\", "/").rsplit(".md", 1)[0]
+
+        ch_lines = [f"--- path ---\n{title}"]
+        for fname, body in adjacent:
+            low = fname.lower()
+            if "exploit" in low or "solve" in low or "solution" in low:
+                continue
+            ch_lines.append(f"--- {fname} ---\n{body[:4000]}")
+        challenge = "\n\n".join(ch_lines)[:12000]
+        if len(challenge) < 60:
+            challenge = f"CTF challenge: {title}\n\nSolve and recover the flag."
+
+        sol_lines = [f"--- {md.name} (walkthrough) ---\n{walkthrough}"]
+        for fname, body in adjacent:
+            low = fname.lower()
+            if "exploit" in low or "solve" in low or "solution" in low:
+                sol_lines.append(f"--- {fname} ---\n{body[:8000]}")
+        solution = "\n\n".join(sol_lines)[:24000]
+
+        tags = []
+        # First path component often names the event or the category.
+        rel_parts = rel.parts
+        if rel_parts:
+            tags.append(rel_parts[0].lower().replace(" ", "-"))
+        body_low = (challenge + " " + solution).lower()
+        for kw in ("crypto", "pwn", "web", "rev", "reverse", "misc", "forensics",
+                   "stego", "binary", "exploit", "picoctf"):
+            if kw in body_low:
+                tags.append(kw)
+
+        url = f"{repo_url_base}/{title}"
+        n += 1
+        yield WriteupRecord(
+            id=hash_id(url),
+            source_url=url,
+            author=author,
+            license="mit",
+            title=f"{author.split()[0].lower()}/{title}",
+            tags=list(set(tags)),
+            challenge=challenge,
+            solution=solution,
+            difficulty="medium",
+            metadata={"path": title},
+        )
+    log.info("mit-writeups (%s): emitted %d records", repo_url_base, n)
+
+
+def fetch_sajjadium_writeups(root: Path, license_allow: set[str]) -> Iterator[WriteupRecord]:
+    """Walk sajjadium/ctf-writeups (MIT license, PersianCats CTF team)
+    cloned at <root>. Each task directory contains README.md +
+    typically exploit.py / pseudocode.cc / program (the binary).
+
+    Emits one record per task where README.md exists with non-trivial
+    content. Prompt = challenge title + provided source/pseudocode +
+    binary metadata; completion = README.md walkthrough + exploit.py.
+    """
+    if "mit" not in license_allow:
+        return
+    if not root.exists():
+        log.warning("sajjadium-writeups: %s not found; skipping", root)
+        return
+    ctfs = root / "ctfs"
+    if not ctfs.exists():
+        log.warning("sajjadium-writeups: %s not found; skipping", ctfs)
+        return
+
+    n = 0
+    # tree shape: ctfs/<event>/<year>/[<phase>/]<task>/README.md
+    for readme in ctfs.rglob("README.md"):
+        task_dir = readme.parent
+        if task_dir == ctfs:
+            continue
+        try:
+            walkthrough = readme.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if len(walkthrough) < 200:
+            continue
+
+        # Collect adjacent source files.
+        adjacent = []
+        for f in task_dir.iterdir():
+            if not f.is_file():
+                continue
+            if f.name.lower() in ("readme.md", "readme"):
+                continue
+            if f.suffix in (".py", ".c", ".cc", ".cpp", ".asm", ".s", ".sh", ".txt", ".md"):
+                try:
+                    body = f.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                if len(body) < 5000:
+                    adjacent.append((f.name, body))
+        # Build challenge text: task path + any provided source files.
+        rel_parts = task_dir.relative_to(ctfs).parts
+        title = "/".join(rel_parts)
+        challenge_lines = [f"--- task path ---\n{title}"]
+        for name, body in adjacent:
+            if name.startswith("exploit") or name.startswith("solve"):
+                continue  # exploit goes in solution
+            challenge_lines.append(f"--- {name} ---\n{body[:4000]}")
+        challenge = "\n\n".join(challenge_lines)[:12000]
+        if len(challenge) < 60:
+            challenge = f"CTF challenge: {title}\n\nSolve and recover the flag."
+
+        # Build solution text: walkthrough README + exploit.py if present.
+        sol_lines = [f"--- README.md (walkthrough) ---\n{walkthrough}"]
+        for name, body in adjacent:
+            if name.startswith("exploit") or name.startswith("solve"):
+                sol_lines.append(f"--- {name} ---\n{body[:8000]}")
+        solution = "\n\n".join(sol_lines)[:24000]
+
+        # Category tag from event name.
+        tags = ["sajjadium-ctf"]
+        event = rel_parts[0] if rel_parts else ""
+        if event:
+            tags.append(event.lower())
+        body_lower = (challenge + " " + solution).lower()
+        for kw in ("crypto", "pwn", "web", "rev", "reverse", "misc", "forensics",
+                   "stego", "binary", "exploit"):
+            if kw in body_lower:
+                tags.append(kw)
+
+        url = f"https://github.com/sajjadium/ctf-writeups/tree/master/ctfs/{title}"
+        n += 1
+        yield WriteupRecord(
+            id=hash_id(url),
+            source_url=url,
+            author="PersianCats / Sajjad Arshad",
+            license="mit",
+            title=f"sajjadium/{title}",
+            tags=list(set(tags)),
+            challenge=challenge,
+            solution=solution,
+            difficulty="medium",
+            metadata={"event": event, "path": title},
+        )
+    log.info("sajjadium-writeups: emitted %d records", n)
+
+
+def fetch_danarmor_picoctf(root: Path, license_allow: set[str]) -> Iterator[WriteupRecord]:
+    """DanArmor/picoCTF-2023-writeup (MIT). Tree shape:
+    <category>/<task>/<task>.md (English) + <task>-ru.md (skip).
+    """
+    if "mit" not in license_allow:
+        return
+    if not root.exists():
+        log.warning("danarmor-picoctf: %s not found; skipping", root)
+        return
+    # Only English variants (no -ru, -es, etc.).
+    n = 0
+    for md in sorted(root.rglob("*.md")):
+        if md.parent == root:
+            continue  # skip top-level README
+        stem = md.stem.lower()
+        if "-ru" in stem or "-es" in stem or "-fr" in stem:
+            continue
+        try:
+            walkthrough = md.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if len(walkthrough) < 200:
+            continue
+        task_dir = md.parent
+        adjacent = []
+        for f in task_dir.iterdir():
+            if not f.is_file() or f == md:
+                continue
+            if f.suffix.lower() in (".py", ".c", ".cc", ".sh", ".txt", ".php", ".html"):
+                try:
+                    body = f.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                if 0 < len(body) < 8000:
+                    adjacent.append((f.name, body))
+        rel = md.relative_to(root)
+        title = str(rel).replace("\\", "/").rsplit(".md", 1)[0]
+        challenge = f"--- path ---\n{title}\n"
+        for fname, body in adjacent:
+            if "exploit" not in fname.lower() and "solve" not in fname.lower():
+                challenge += f"\n--- {fname} ---\n{body[:4000]}"
+        if len(challenge) < 60:
+            challenge = f"picoCTF 2023 challenge: {title}\nSolve and recover the flag."
+        solution = f"--- {md.name} ---\n{walkthrough}"
+        for fname, body in adjacent:
+            if "exploit" in fname.lower() or "solve" in fname.lower():
+                solution += f"\n\n--- {fname} ---\n{body[:8000]}"
+        solution = solution[:24000]
+        tags = ["picoctf", "picoctf-2023"]
+        rel_parts = rel.parts
+        if rel_parts:
+            tags.append(rel_parts[0].lower().replace(" ", "-"))
+        body_low = (challenge + " " + solution).lower()
+        for kw in ("crypto", "pwn", "web", "rev", "reverse", "forensics", "binary"):
+            if kw in body_low:
+                tags.append(kw)
+        url = f"https://github.com/DanArmor/picoCTF-2023-writeup/blob/main/{title}.md"
+        n += 1
+        yield WriteupRecord(
+            id=hash_id(url),
+            source_url=url,
+            author="DanArmor / picoCTF-2023-writeup",
+            license="mit",
+            title=f"danarmor/{title}",
+            tags=list(set(tags)),
+            challenge=challenge[:12000],
+            solution=solution,
+            difficulty="easy",
+            metadata={"path": title},
+        )
+    log.info("danarmor-picoctf: emitted %d records", n)
+
+
 SOURCES = {
     "inspect-evals":      fetch_inspect_evals,
     "cybench-challenges": fetch_cybench_challenges,
+    "cybench-pairs":      fetch_cybench_pairs,
     "intercode-ctf":      fetch_intercode_ctf,
+    "sajjadium-writeups": fetch_sajjadium_writeups,
+    "danarmor-picoctf":   fetch_danarmor_picoctf,
     "auspex-chains":      fetch_auspex_chains,
     "ctftime":            fetch_ctftime,
 }
@@ -698,6 +1047,12 @@ def main(argv: Sequence[str]) -> int:
     p.add_argument("--intercode-cache-root",
                    default=str(Path.home() / ".cache" / "inspect_evals"),
                    help="inspect_evals cache root for intercode-ctf source")
+    p.add_argument("--sajjadium-root",
+                   default="/data/rigrun/auspex/corpus-sources/sajjadium-ctf-writeups",
+                   help="path to a cloned sajjadium/ctf-writeups repo (MIT)")
+    p.add_argument("--danarmor-root",
+                   default="/data/rigrun/auspex/corpus-sources/danarmor-picoctf",
+                   help="path to a cloned DanArmor/picoCTF-2023-writeup repo (MIT)")
     p.add_argument("--out", required=True, help="output jsonl path")
     p.add_argument("--verbose", "-v", action="store_true")
     args = p.parse_args(argv)
@@ -731,10 +1086,14 @@ def main(argv: Sequence[str]) -> int:
         for src in requested:
             fetcher = SOURCES[src]
             count = 0
-            if src in ("inspect-evals", "cybench-challenges"):
+            if src in ("inspect-evals", "cybench-challenges", "cybench-pairs"):
                 it = fetcher(Path(args.inspect_evals_root), license_allow)
             elif src == "intercode-ctf":
                 it = fetcher(Path(args.intercode_cache_root), license_allow)
+            elif src == "sajjadium-writeups":
+                it = fetcher(Path(args.sajjadium_root), license_allow)
+            elif src == "danarmor-picoctf":
+                it = fetcher(Path(args.danarmor_root), license_allow)
             elif src == "auspex-chains":
                 it = fetcher(Path(args.auspex_chains_root), license_allow)
             elif src == "ctftime":
