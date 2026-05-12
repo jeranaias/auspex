@@ -7,20 +7,83 @@
 signet is a separate Apache 2.0 project, not a subsystem of auspex:
 
 - **Source:** https://github.com/jeranaias/signet
-- **PyPI:** https://pypi.org/project/signet-sign/ (`pip install signet-sign`)
+- **PyPI:** https://pypi.org/project/signet-sign/ (pip install signet-sign)
 - **Docs:** https://jeranaias.github.io/signet/
 
-signet has its own runtime (Python), release cadence, contributor
-base, and schema. auspex is the first first-class consumer of
-signet's full pipeline; this document describes how the auspex Go
-runtime maps to signet's stages, what custom checks auspex
-contributes upstream, and the risk-tier model auspex layers on top
-of signet's generic tier mechanism.
+signet's runtime is Python; its release cadence and contributor
+base are separate from auspex's.
 
-Where this document and upstream signet docs disagree on schema
-details, the upstream is authoritative. Schema syncs land here
-under `internal/policy/signet_types.go` (Go interop types) and the
-companion canonical-YAML / compile / sign paths.
+### What auspex takes from signet
+
+auspex adopts signet's *conceptual model* and *vocabulary*:
+
+- **Four-stage check pipeline:** `ADMISSION` â†’ `INSPECTION` â†’
+  `COMMITMENT` â†’ `RECORD`. Defined in
+  `signet/core/stage.py` upstream; mirrored under
+  `internal/gate/` in auspex.
+- **Check primitive:** the idea of named, ordered, fail-closed
+  checks each emitting allow / block / escalate / redact.
+- **Seven of signet's ten checks**, re-implemented in Go under
+  `internal/gate/` with matching semantics:
+  `ClassificationGateCheck`, `ContinuingConsentCheck`,
+  `OwnerResolutionCheck`, `PromptInjectionCheck`,
+  `RateLimitCheck`, `ScopeDriftCheck`,
+  `ToolCallInspectorCheck`.
+
+### What auspex adds on top
+
+The following are **auspex-specific** -- they are not upstream
+signet checks. They live in `internal/gate/` as Go
+implementations.
+
+- `OOSAddressCheck` -- engagement-scope IP/CIDR/domain
+  enforcement.
+- `EngagementWindowCheck` -- temporal scope with timezone,
+  blackouts, freezes.
+- `ROEViolationCheck` -- offensive-engagement red-line
+  enforcement.
+- `AmendmentAuthorityCheck` -- five-shape amendment validation
+  with pre-authorized-superset enforcement.
+- `AmendmentInFlightCheck` -- policy-version-aware tool-call
+  drain during amendment apply.
+- `BurnRiskCheck` -- opsec / burn-risk evaluation for
+  red-team operations.
+
+### What auspex did NOT take from signet
+
+These upstream signet checks do not have auspex counterparts:
+`LoopbackTrustCheck`, `RegexContentCheck`,
+`TokenBudgetCheck`.
+
+### The engagement-policy YAML format is auspex's
+
+Upstream signet does not have an `engagement.signet.yaml`
+schema. Signet configures the proxy via
+`signet.server.config.ServerConfig` (a Python dataclass) and
+`SIGNET_*` environment variables. The signed YAML policy format
+used by auspex (with `engagement_id`, `signature`,
+`pipeline`, `audit`, `amendment_receipts`) is auspex's
+invention, *using* signet's stage / check vocabulary.
+
+The Go types for that format live in
+`internal/policy/signet_types.go`. They are NOT a Go
+transliteration of a signet-emitted wire format -- they are
+auspex's own schema. The filename uses the prefix `signet_`
+because the types use signet-derived names; this is a
+naming-convention signal, not a wire-protocol claim.
+
+### Contributing back upstream
+
+A `signet.plugins.auspex` Python package -- carrying ports of
+the six auspex-specific checks plus hardenings of upstream
+`ToolCallInspectorCheck` and `ScopeDriftCheck` for the
+offensive-tool taxonomy -- is on the auspex roadmap.
+
+**It does not exist upstream today.** The Python plugin ABI is
+documented at `signet.core.check.CHECK_ABI_VERSION`; the
+Go-side auspex checks would be re-implemented in Python to ship
+through that ABI.
+
 
 ## Integration topology
 
