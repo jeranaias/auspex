@@ -115,11 +115,42 @@ In the event of a security incident affecting customer deployments:
 ## Internal security
 
 - **All commits signed.** No unsigned commits accepted to main.
+- **PR-based workflow enforced.** Branch protection on `main` rejects direct pushes (linear history, no force push, no deletions). See [`docs/PROCESS.md`](docs/PROCESS.md).
 - **Two-factor required.** Github, build infrastructure, customer-deployment access.
 - **Build pipeline access.** Hardware-token-protected; access logged.
 - **Code review.** All changes reviewed by at least one other engineer; security-relevant changes by two.
 - **Annual third-party penetration test.** Of auspex itself, scope including the build pipeline.
 - **Quarterly internal red team.** Auspex used to test Auspex's own deployment posture.
+
+## Architectural defenses against the AI-agent-platform CVE class
+
+The May 2026 wave of AI-agent-framework CVEs (CVE-2026-44338 PraisonAI,
+plus the Marimo / LMDeploy / Langflow class) target the standard
+shape: an HTTP endpoint that drives an agent's configured tools,
+exposed without authentication or with a broken auth bypass. Sysdig
+documented exploitation latencies of single-digit hours.
+
+auspex is structurally immune to this class by design:
+
+- **`--auth-tokens` and `--operator-pubkey` are MarkFlagRequired** at
+  `auspex-control` startup. There is no `auth_enabled: false` knob;
+  the server refuses to start without operator-supplied bearer tokens
+  and a signed-policy verifier key.
+- **The `/v1/engagements/{id}/run` endpoint** (auspex's equivalent of
+  PraisonAI's `/chat`) is gated by `authMiddleware` AND requires a
+  signed engagement policy + an active engagement state. Bypassing
+  auth still hits the 13-check gate which refuses out-of-scope
+  targets.
+- **`internal/control/auth_surface_test.go`** is a regression-pin
+  test that enumerates every privileged endpoint and verifies it
+  401s without a bearer token. A future refactor that drops
+  `authMiddleware` from any privileged path fails this test and CI
+  blocks the merge. CVE-class subtest names the PraisonAI case
+  explicitly.
+
+For the full architectural-distinction write-up keyed off
+CVE-2026-44338, see
+[`docs/SECURITY-POSTURE-vs-RAPID-EXPLOITATION.md`](docs/SECURITY-POSTURE-vs-RAPID-EXPLOITATION.md).
 
 ## What we don't do
 
