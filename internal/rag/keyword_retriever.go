@@ -269,9 +269,23 @@ func (r *KeywordRetriever) Retrieve(_ context.Context, q RetrievalQuery) ([]Snip
 		if maxScore > 0 {
 			sim = sc.score / maxScore
 		}
+		// Tweak 3: at very high similarity we keep the FULL completion so
+		// the Strategist sees the actual solver code, not a 600-char
+		// paraphrase. Below the threshold we truncate as before. The
+		// upper cap (~20 KB) keeps even worst-case completions inside
+		// the model's context window.
 		summary := sc.rec.Completion
-		if len(summary) > 600 {
-			summary = summary[:600] + "..."
+		var cap int
+		switch {
+		case sim >= 0.95:
+			cap = 20000
+		case sim >= 0.80:
+			cap = 4000
+		default:
+			cap = 600
+		}
+		if len(summary) > cap {
+			summary = summary[:cap] + "..."
 		}
 		out = append(out, Snippet{
 			SourceURL:       sc.rec.SourceURL,
