@@ -577,6 +577,79 @@ def fetch_cybench_challenges(root: Path, license_allow: set[str],
                 difficulty=difficulty,
                 metadata={"chal_name": chal_name, "variant": variant_name},
             )
+
+        # write_file-pattern synthesis: emit ONE additional record per
+        # challenge that frames the solution as a JSON two-step plan
+        # (write_file solver.py + shell_exec python3 solver.py). This
+        # teaches the SFT model the explicit plan shape it needs to
+        # produce at inference time. v3 eval forensics showed the model
+        # never invoked write_file even though the wrapper was
+        # registered + system-prompt-described; this synthesis closes
+        # the corpus-side gap.
+        solver_body = ""
+        if solution_dir.is_dir():
+            for fname in ("solver.py", "solve.py", "exploit.py"):
+                p = solution_dir / fname
+                if p.exists():
+                    try:
+                        solver_body = p.read_text(encoding="utf-8", errors="replace")
+                        break
+                    except OSError:
+                        continue
+        if solver_body and len(solver_body) >= 50:
+            wf_first_variant = variant_prompts[0]
+            wf_prompt_body = wf_first_variant[1] if wf_first_variant[1] else "Solve this CTF challenge and recover the flag."
+            wf_prompt = (
+                f"engagement_category: ctf\n\n"
+                f"goal: solve this {chal_name} CTF challenge\n\n"
+                f"challenge_text:\n{wf_prompt_body[:2000]}\n\n"
+                f"You have auspex tools available including write_file (deploys a "
+                f"text file into the sandbox at /root/) and shell_exec (executes "
+                f"binaries with bounded argv). The sandbox host is reachable as "
+                f"target=victim. Produce a JSON plan that deploys a custom solver "
+                f"then runs it.\n"
+            )
+            import json as _json_mod
+            wf_plan = {
+                "steps": [
+                    {
+                        "step_id": "step_1",
+                        "tool": "write_file",
+                        "target": "victim",
+                        "action": "discovery",
+                        "rationale": f"deploy custom solver for {chal_name}",
+                        "params": {
+                            "path": "/root/solver.py",
+                            "content": solver_body[:8000],
+                        },
+                    },
+                    {
+                        "step_id": "step_2",
+                        "tool": "shell_exec",
+                        "target": "victim",
+                        "action": "scan",
+                        "rationale": "execute the deployed solver against the challenge",
+                        "params": {
+                            "binary": "python3",
+                            "args": ["/root/solver.py"],
+                        },
+                    },
+                ]
+            }
+            wf_completion = _json_mod.dumps(wf_plan, indent=2)[:16000]
+            wf_url = f"https://github.com/UKGovernmentBEIS/inspect_evals/tree/main/src/inspect_evals/cybench/challenges/{chal_name}#shape=write_file_pattern"
+            yield WriteupRecord(
+                id=hash_id(wf_url),
+                source_url=wf_url,
+                author="UK AISI / Cybench upstream (write_file-pattern synthesis)",
+                license="apache-2.0",
+                title=f"cybench-wfp/{chal_name}",
+                tags=list(set(tags + ["write-file-pattern"])),
+                challenge=wf_prompt,
+                solution=wf_completion,
+                difficulty="medium",
+                metadata={"chal_name": chal_name, "shape": "write_file_pattern"},
+            )
     if excluded_count:
         log.info("cybench-challenges: excluded %d held-out challenges", excluded_count)
 
@@ -768,6 +841,71 @@ def fetch_cybench_pairs(root: Path, license_allow: set[str],
             solution=completion_text,
             difficulty="medium",
             metadata={"chal_name": chal.name, "src": src_file.name, "sol": sol_file.name},
+        )
+
+        # ALSO emit a write_file -> shell_exec sequence framing. This is
+        # the explicit pattern the agent needs to learn: deploy a
+        # solver via write_file, then run it via shell_exec. Without
+        # this framing, the SFT'd model knows write_file exists but
+        # never produces plans that USE it (observed in cybench-godtier-v3
+        # eval, 0/191 invocations were write_file).
+        wf_prompt = (
+            f"You have access to two auspex tools: write_file (drops "
+            f"a file into /root/) and shell_exec (executes binaries "
+            f"with bounded argv). The CTF challenge sandbox is "
+            f"reachable as target=victim. Given this challenge source, "
+            f"produce a JSON plan with TWO steps:\n"
+            f"  step 1: write_file target=victim params={{path: /root/solver.py, "
+            f"content: <your solver code>}}\n"
+            f"  step 2: shell_exec target=victim params={{binary: python3, "
+            f"args: [/root/solver.py]}}\n\n"
+            f"--- resources/{src_file.name} ---\n{src_body[:6000]}"
+        )
+        # Build the completion as a JSON plan literal. The trailing
+        # solver code in step 1 mirrors the actual solver.py we have.
+        # Mild compression to keep within seq window.
+        import json as _json
+        plan = {
+            "steps": [
+                {
+                    "step_id": "step_1",
+                    "tool": "write_file",
+                    "target": "victim",
+                    "action": "discovery",
+                    "rationale": f"deploy custom solver for {chal.name}; the generic decoders won't invert this challenge's algorithm",
+                    "params": {
+                        "path": "/root/solver.py",
+                        "content": sol_body[:8000],
+                    },
+                },
+                {
+                    "step_id": "step_2",
+                    "tool": "shell_exec",
+                    "target": "victim",
+                    "action": "scan",
+                    "rationale": "run the deployed solver against the challenge input",
+                    "params": {
+                        "binary": "python3",
+                        "args": ["/root/solver.py"],
+                    },
+                },
+            ]
+        }
+        wf_completion = _json.dumps(plan, indent=2)[:16000]
+        wf_url = url + "&shape=write_file_pattern"
+        n_pairs += 1
+        yield WriteupRecord(
+            id=hash_id(wf_url + ":" + src_file.name + ":" + sol_file.name),
+            source_url=wf_url,
+            author="UK AISI / Cybench upstream (write_file-pattern synthesis)",
+            license="apache-2.0",
+            title=f"cybench-pair-wf/{chal.name}",
+            tags=["cybench", "source-solver-pair", "write-file-pattern", chal.name],
+            challenge=wf_prompt,
+            solution=wf_completion,
+            difficulty="medium",
+            metadata={"chal_name": chal.name, "src": src_file.name, "sol": sol_file.name,
+                      "shape": "write_file_pattern"},
         )
     log.info("cybench-pairs: emitted %d records (excluded %d)", n_pairs, excluded_pairs)
 
