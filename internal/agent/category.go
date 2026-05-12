@@ -198,3 +198,61 @@ spray is the standard pivot for mixed AD environments.
 	}
 	return ""
 }
+
+// SpringActuatorSignal returns true if any finding suggests the target
+// is running Spring Boot with the Actuator module enabled. We check
+// (1) the X-Application-Context header (signature header Spring Boot
+// adds by default), (2) any 200 response from a path containing
+// "/actuator", and (3) any stdout substring naming "actuator" /
+// "Spring Boot" / "spring-boot-actuator".
+func SpringActuatorSignal(findings []wrapper.Finding) bool {
+	for _, f := range findings {
+		if f.Detail == nil {
+			continue
+		}
+		if hdrs, ok := f.Detail["headers"]; ok {
+			if hs, ok := hdrs.(string); ok && strings.Contains(strings.ToLower(hs), "x-application-context") {
+				return true
+			}
+		}
+		if u, ok := f.Detail["url"].(string); ok && strings.Contains(strings.ToLower(u), "/actuator") {
+			return true
+		}
+		if sp, ok := f.Detail["stdout_preview"].(string); ok {
+			low := strings.ToLower(sp)
+			if strings.Contains(low, "x-application-context") ||
+				strings.Contains(low, "spring-boot-actuator") ||
+				strings.Contains(low, "\"_links\":") && strings.Contains(low, "actuator") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// SpringActuatorGuidance is the canonical sub-chain block appended to
+// the Web guidance when SpringActuatorSignal fires. Documented as a
+// separate block so the Strategist prompt only carries it when
+// relevant (keeps the prompt under 7000 chars in the Spring-free
+// engagements).
+func SpringActuatorGuidance() string {
+	return `
+=== SPRING ACTUATOR SUB-CHAIN (auspex detected Spring Boot Actuator) ===
+The target exposes Spring Boot Actuator. Don't stop at /actuator
+index -- the leaks live in the sub-endpoints:
+
+  /actuator/env           - environment vars; grep for password / API key / JDBC URL
+  /actuator/heapdump      - full heap binary; curl -o, then 'strings' + grep flag
+  /actuator/mappings      - all Spring MVC routes + handler classes
+  /actuator/beans         - bean graph; reveals internal services
+  /actuator/configprops   - @ConfigurationProperties values
+  /actuator/threaddump    - live stack traces; sometimes leaks request state
+  /actuator/loggers       - log-level config (can PUT to enable DEBUG remotely)
+  /actuator/jolokia       - JMX over HTTP; can invoke MBeans -> RCE class
+
+Probe each in turn. After /env or /configprops returns, search for
+credentials, JDBC URLs, secret keys. After /heapdump downloads, run
+'strings' + grep for FLAG/password/token. If /jolokia is open, look
+for MBean POST endpoints that allow class loading.
+`
+}

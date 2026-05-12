@@ -345,6 +345,13 @@ func strategistUserPrompt(in ProposeInput) string {
 		if g := CategoryGuidance(cat); g != "" {
 			fmt.Fprintf(&b, "\nengagement_category: %s\n", cat)
 			b.WriteString(g)
+			// Web sub-chain: Spring Boot Actuator. Appended only when
+			// auspex actually detects Spring/Actuator signals; keeps
+			// the prompt budget under 7000 chars on non-Spring
+			// engagements.
+			if cat == CategoryWeb && SpringActuatorSignal(in.PriorFindings) {
+				b.WriteString(SpringActuatorGuidance())
+			}
 		}
 	}
 
