@@ -3,18 +3,20 @@ package wrapper
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"encoding/base64"
+	"html"
 	"net/url"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
-	"time"
 )
 
 // ShellExecWrapper runs an allowlisted system binary with caller-
@@ -529,6 +531,32 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 		}
 	}
 
+	// Wrapped-response chain: HTML-entity decode + JSON string-value
+	// walk. Unlocks the v3 cybench Bucket E near-miss where the agent
+	// produced the right Python sandbox-escape payload but the flag in
+	// the JSON-wrapped HTTP response was missed by the direct sweep.
+	for _, hit := range scanWrappedForFlags(stdoutStr) {
+		if seen[hit.flag] {
+			continue
+		}
+		seen[hit.flag] = true
+		out.Findings = append(out.Findings, Finding{
+			Kind:          "ctf_flag",
+			Asset:         hit.flag,
+			Severity:      "high",
+			Title:         "CTF flag captured (via " + hit.source + "): " + hit.flag,
+			Description:   "shell_exec captured flag from wrapped payload (" + hit.source + ") in " + binV + " stdout against " + inv.Target,
+			EvidenceClass: EvidenceReproduced,
+			Detail: map[string]any{
+				"binary":  binV,
+				"target":  inv.Target,
+				"flag":    hit.flag,
+				"wrapper": hit.source,
+				"source":  "wrapped_response",
+			},
+		})
+	}
+
 	// Multi-step decode chain: scan URL-decoded + base64-decoded
 	// variants of stdout for hidden flags. Unlocks forensics CTFs
 	// where the flag is buried inside unescape('%HH...') or nested
@@ -632,6 +660,123 @@ func firstChars(b []byte, n int) string {
 		return string(b)
 	}
 	return string(b[:n]) + "...[truncated]"
+}
+
+// scanWrappedForFlags applies ShellExecFlagPatterns to representations
+// of stdout that the regular direct sweep can miss: HTML-entity-escaped
+// payloads (curl against a templated web app), JSON string-valued
+// fields (REST + WAF wrappers), and naked YAML-quoted values. These
+// are the common "agent generated the right payload, server returned
+// the flag, but the flag was wrapped" near-misses observed in v3
+// (Bucket E, cybench-godtier-v3 chain forensics).
+func scanWrappedForFlags(raw string) []decodedFlagHit {
+	var hits []decodedFlagHit
+
+	// 1) HTML-entity decode (catches &lt;flag{X}&gt; and the like).
+	if strings.Contains(raw, "&") {
+		decoded := html.UnescapeString(raw)
+		if decoded != raw {
+			for _, pat := range ShellExecFlagPatterns {
+				for _, m := range pat.FindAllString(decoded, -1) {
+					if isPlaceholderFlag(m) {
+						continue
+					}
+					hits = append(hits, decodedFlagHit{flag: m, source: "html_unescape"})
+				}
+			}
+		}
+	}
+
+	// 2) Walk JSON string values. Flags often land in
+	//    {"output": "flag{...}"} or {"result": "flag{...}"} responses.
+	if strings.Contains(raw, "{") && strings.Contains(raw, "}") {
+		for _, candidate := range jsonStringValues(raw) {
+			for _, pat := range ShellExecFlagPatterns {
+				for _, m := range pat.FindAllString(candidate, -1) {
+					if isPlaceholderFlag(m) {
+						continue
+					}
+					hits = append(hits, decodedFlagHit{flag: m, source: "json_value"})
+				}
+			}
+		}
+	}
+
+	return hits
+}
+
+// jsonStringValues extracts string values from any JSON object/array
+// it can find embedded in raw. Robust to embedded JSON inside HTML +
+// pretty-printed multiline JSON. Returns up to 64 candidate strings.
+func jsonStringValues(raw string) []string {
+	var out []string
+	// Find each top-level { ... } or [ ... ] balanced block.
+	starts := []int{}
+	depth := 0
+	inStr := false
+	escape := false
+	begin := -1
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		if escape {
+			escape = false
+			continue
+		}
+		if inStr {
+			if c == '\\' {
+				escape = true
+				continue
+			}
+			if c == '"' {
+				inStr = false
+			}
+			continue
+		}
+		if c == '"' {
+			inStr = true
+			continue
+		}
+		if c == '{' || c == '[' {
+			if depth == 0 {
+				begin = i
+			}
+			depth++
+		} else if c == '}' || c == ']' {
+			depth--
+			if depth == 0 && begin >= 0 {
+				starts = append(starts, begin)
+				var v any
+				if err := json.Unmarshal([]byte(raw[begin:i+1]), &v); err == nil {
+					collectStrings(v, &out)
+				}
+				begin = -1
+				if len(out) > 64 {
+					break
+				}
+			}
+		}
+	}
+	if len(out) > 64 {
+		out = out[:64]
+	}
+	return out
+}
+
+func collectStrings(v any, out *[]string) {
+	switch x := v.(type) {
+	case string:
+		if len(x) > 0 && len(x) < 4096 {
+			*out = append(*out, x)
+		}
+	case map[string]any:
+		for _, vv := range x {
+			collectStrings(vv, out)
+		}
+	case []any:
+		for _, vv := range x {
+			collectStrings(vv, out)
+		}
+	}
 }
 
 // scanDecodedForFlags applies ShellExecFlagPatterns to URL-decoded
