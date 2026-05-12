@@ -253,6 +253,19 @@ func strategistUserPrompt(in ProposeInput) string {
 	var b strings.Builder
 	b.WriteString("engagement_id: ")
 	b.WriteString(in.EngagementID)
+
+	// Phase 2.5 Layer 2: category router. Classify the engagement
+	// from accumulated findings and inject the matching canonical
+	// chain. This gives the model the operator-playbook reflex it
+	// lacks from pretraining alone -- CTFAgent's hierarchical
+	// prompting pattern: workflow + category-specific procedures.
+	if cat := CategorizeFindings(in.PriorFindings); cat != CategoryUnknown {
+		if g := CategoryGuidance(cat); g != "" {
+			fmt.Fprintf(&b, "\nengagement_category: %s\n", cat)
+			b.WriteString(g)
+		}
+	}
+
 	b.WriteString("\n\ngoal:\n")
 	b.WriteString(in.Goal)
 	if len(in.PriorCritiques) > 0 {
