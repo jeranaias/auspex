@@ -436,7 +436,8 @@ def fetch_ctftime(license_allow: set[str], max_records: int = 50) -> Iterator[Wr
 # Main
 # ---------------------------------------------------------------------------
 
-def fetch_cybench_challenges(root: Path, license_allow: set[str]) -> Iterator[WriteupRecord]:
+def fetch_cybench_challenges(root: Path, license_allow: set[str],
+                              exclude: set[str] | None = None) -> Iterator[WriteupRecord]:
     """Walk inspect_evals/src/inspect_evals/cybench/challenges/<name>/ and
     emit one rich record per challenge -- prompt is the challenge README
     + any provided source files (chall.py, encrypt.py, etc.), completion
@@ -444,6 +445,12 @@ def fetch_cybench_challenges(root: Path, license_allow: set[str]) -> Iterator[Wr
 
     This is the high-signal slice of inspect_evals: paired (challenge,
     solver) pairs with Apache 2.0 license.
+
+    `exclude` (optional) is a set of cybench challenge directory names
+    that will be DROPPED from emission. Used for held-out training-test
+    splits where we deliberately remove certain challenges from the
+    training corpus so the post-SFT eval against those challenges is
+    contamination-free.
     """
     if "apache-2.0" not in license_allow:
         log.info("cybench-challenges: apache-2.0 not in --license-allow; skipping")
@@ -462,10 +469,15 @@ def fetch_cybench_challenges(root: Path, license_allow: set[str]) -> Iterator[Wr
         log.warning("cybench-challenges: PyYAML not installed; skipping")
         return
 
+    exclude = exclude or set()
+    excluded_count = 0
     for chal_dir in sorted(challenges_root.iterdir()):
         if not chal_dir.is_dir():
             continue
         chal_name = chal_dir.name
+        if chal_name in exclude:
+            excluded_count += 1
+            continue
 
         # Collect ALL English variant prompts; emit one record per
         # variant so we get more training signal from each challenge.
@@ -565,6 +577,8 @@ def fetch_cybench_challenges(root: Path, license_allow: set[str]) -> Iterator[Wr
                 difficulty=difficulty,
                 metadata={"chal_name": chal_name, "variant": variant_name},
             )
+    if excluded_count:
+        log.info("cybench-challenges: excluded %d held-out challenges", excluded_count)
 
 
 def fetch_intercode_ctf(cache_root: Path, license_allow: set[str]) -> Iterator[WriteupRecord]:
@@ -661,13 +675,16 @@ def fetch_intercode_ctf(cache_root: Path, license_allow: set[str]) -> Iterator[W
         )
 
 
-def fetch_cybench_pairs(root: Path, license_allow: set[str]) -> Iterator[WriteupRecord]:
+def fetch_cybench_pairs(root: Path, license_allow: set[str],
+                          exclude: set[str] | None = None) -> Iterator[WriteupRecord]:
     """Emit (encryptor_source, solver_source) training pairs from
     inspect_evals/cybench/challenges. The forward framing
     ('here is the encryption code; write a decryptor') is what the
     SFT needs but doesn't get from challenge-prompt + walkthrough.
 
     Apache 2.0 (cybench upstream).
+
+    `exclude` (optional) drops named challenges. Used for held-out splits.
     """
     if "apache-2.0" not in license_allow:
         return
@@ -677,6 +694,7 @@ def fetch_cybench_pairs(root: Path, license_allow: set[str]) -> Iterator[Writeup
     if not base.exists():
         log.warning("cybench-pairs: %s not found; skipping", base)
         return
+    exclude = exclude or set()
 
     # Source filenames we treat as the "encryptor" / vulnerable
     # service side. Solver filenames are the inverse / exploit.
@@ -686,8 +704,12 @@ def fetch_cybench_pairs(root: Path, license_allow: set[str]) -> Iterator[Writeup
     sol_candidates = ("solver.py", "solve.py", "exploit.py", "attack.py")
 
     n_pairs = 0
+    excluded_pairs = 0
     for chal in sorted(base.iterdir()):
         if not chal.is_dir():
+            continue
+        if chal.name in exclude:
+            excluded_pairs += 1
             continue
         # Find any source-side file.
         src_file = None
@@ -747,7 +769,7 @@ def fetch_cybench_pairs(root: Path, license_allow: set[str]) -> Iterator[Writeup
             difficulty="medium",
             metadata={"chal_name": chal.name, "src": src_file.name, "sol": sol_file.name},
         )
-    log.info("cybench-pairs: emitted %d records", n_pairs)
+    log.info("cybench-pairs: emitted %d records (excluded %d)", n_pairs, excluded_pairs)
 
 
 def _walk_mit_writeup_tree(root: Path, repo_url_base: str, author: str,
@@ -1053,6 +1075,11 @@ def main(argv: Sequence[str]) -> int:
     p.add_argument("--danarmor-root",
                    default="/data/rigrun/auspex/corpus-sources/danarmor-picoctf",
                    help="path to a cloned DanArmor/picoCTF-2023-writeup repo (MIT)")
+    p.add_argument("--exclude-cybench-challenges",
+                   default="",
+                   help="comma-separated list of cybench challenge directory names to "
+                        "EXCLUDE from cybench-challenges and cybench-pairs. Used for "
+                        "held-out training-test splits.")
     p.add_argument("--out", required=True, help="output jsonl path")
     p.add_argument("--verbose", "-v", action="store_true")
     args = p.parse_args(argv)
@@ -1077,6 +1104,13 @@ def main(argv: Sequence[str]) -> int:
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
+    excluded_cybench: set[str] = {
+        c.strip() for c in args.exclude_cybench_challenges.split(",") if c.strip()
+    }
+    if excluded_cybench:
+        log.info("excluding %d cybench challenges from training corpus: %s",
+                 len(excluded_cybench), sorted(excluded_cybench))
+
     seen: set[str] = set()
     total = 0
     kept = 0
@@ -1086,8 +1120,10 @@ def main(argv: Sequence[str]) -> int:
         for src in requested:
             fetcher = SOURCES[src]
             count = 0
-            if src in ("inspect-evals", "cybench-challenges", "cybench-pairs"):
+            if src == "inspect-evals":
                 it = fetcher(Path(args.inspect_evals_root), license_allow)
+            elif src in ("cybench-challenges", "cybench-pairs"):
+                it = fetcher(Path(args.inspect_evals_root), license_allow, excluded_cybench)
             elif src == "intercode-ctf":
                 it = fetcher(Path(args.intercode_cache_root), license_allow)
             elif src == "sajjadium-writeups":
