@@ -53,6 +53,7 @@ import (
 	"github.com/jeranaias/auspex/internal/evidence"
 	"github.com/jeranaias/auspex/internal/llm"
 	"github.com/jeranaias/auspex/internal/policy"
+	"github.com/jeranaias/auspex/internal/rag"
 	"github.com/jeranaias/auspex/internal/wrapper"
 )
 
@@ -130,6 +131,13 @@ func newServeCmd() *cobra.Command {
 		"Anthropic API key (or env ANTHROPIC_API_KEY). Enables Claude as agent LLM via internal/llm.AnthropicClient. Alternative to --vllm-url / --rigrun-url.")
 	anthropicModel := cmd.Flags().String("anthropic-model", "",
 		"Anthropic model id (defaults to claude-sonnet-4-6); only meaningful with --anthropic-key")
+	ragCorpus := cmd.Flags().String("rag-corpus", "",
+		"Phase 3 RAG corpus jsonl path; enables BM25 KeywordRetriever injection into "+
+			"the Strategist user prompt (similar past write-ups as historical precedent). "+
+			"Empty disables RAG.")
+	ragLicenseAllow := cmd.Flags().StringSlice("rag-license-allow", nil,
+		"License allowlist for RAG snippet ingestion into engagement chains "+
+			"(e.g. apache-2.0,cc-by,cc0,mit). Empty allows any.")
 
 	_ = cmd.MarkFlagRequired("operator-pubkey")
 	_ = cmd.MarkFlagRequired("auth-tokens")
@@ -246,6 +254,17 @@ func newServeCmd() *cobra.Command {
 			llmClient = llm.NewHTTPClient(*rigrunURL, tok)
 		}
 
+		// Phase 3 RAG retriever (optional).
+		var ragRetriever rag.Retriever
+		if *ragCorpus != "" {
+			kr, err := rag.LoadKeywordRetriever(*ragCorpus)
+			if err != nil {
+				return fmt.Errorf("rag corpus: %w", err)
+			}
+			ragRetriever = kr
+			fmt.Fprintf(os.Stderr, "  rag: %s\n", kr.Stats())
+		}
+
 		srv, err := control.New(control.ServerConfig{
 			EngagementStore:     store,
 			AuditRegistry:       auditReg,
@@ -258,6 +277,8 @@ func newServeCmd() *cobra.Command {
 			EvidenceKeyRegistry: evidenceKeys,
 			AmendmentStore:      amendStore,
 			LLMClient:           llmClient,
+			RAGRetriever:        ragRetriever,
+			RAGLicenseAllowlist: *ragLicenseAllow,
 			Logger:              log.New(os.Stderr, "auspex-control ", log.LstdFlags),
 		})
 		if err != nil {
