@@ -338,6 +338,27 @@ func strategistUserPrompt(in ProposeInput) string {
 						fmt.Fprintf(&b, "    %s: %v\n", k, v)
 					}
 				}
+				// Procedure-hint findings (Phase 2.5) carry a
+				// suggested_probes list: the canonical pentest
+				// next-actions for the detected service class.
+				// Surface this prominently so the model has the
+				// reflex it lacks from pretraining alone.
+				if v, ok := f.Detail["suggested_probes"]; ok {
+					switch probes := v.(type) {
+					case []string:
+						b.WriteString("    suggested_probes (canonical pentest next-actions for this service class):\n")
+						for _, p := range probes {
+							fmt.Fprintf(&b, "      * %s\n", p)
+						}
+					case []any:
+						b.WriteString("    suggested_probes (canonical pentest next-actions for this service class):\n")
+						for _, p := range probes {
+							if s, ok := p.(string); ok {
+								fmt.Fprintf(&b, "      * %s\n", s)
+							}
+						}
+					}
+				}
 				// auto-extracted flag finding\u00a0-- highlight\u00a0loudly
 				if v, ok := f.Detail["flag"]; ok {
 					fmt.Fprintf(&b, "    *** FLAG FOUND: %v *** (you may emit ctf_flag finding now and return empty steps)\n", v)
