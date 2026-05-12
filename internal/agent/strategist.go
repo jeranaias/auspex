@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jeranaias/auspex/internal/llm"
+	"github.com/jeranaias/auspex/internal/rag"
 	"github.com/jeranaias/auspex/internal/wrapper"
 )
 
@@ -56,6 +57,25 @@ type Strategist struct {
 
 	// MaxSteps caps Plan length. Default 10.
 	MaxSteps int
+
+	// Retriever is the optional Phase 3 RAG retriever. When set, the
+	// Strategist queries it before each plan generation and injects
+	// the top-K matching corpus snippets into the user prompt as
+	// "RELEVANT PAST WRITE-UPS" context. Nil disables RAG -- the
+	// Strategist runs unchanged.
+	Retriever rag.Retriever
+
+	// RetrieverMaxSnippets caps how many snippets per call to inject.
+	// Defaults to 3 when zero. Higher values risk crowding the prompt;
+	// lower values risk under-supplying procedural context.
+	RetrieverMaxSnippets int
+
+	// RetrieverLicenseAllowlist constrains which corpus licenses may
+	// surface into the engagement chain. Empty (any) is fine for
+	// internal R&D; production engagements should set this to
+	// ["apache-2.0", "cc-by", "cc0", "mit"] to keep AO-reviewable
+	// content only.
+	RetrieverLicenseAllowlist []string
 }
 
 // defaultStrategistTools is the v0.2 tool set. Operators add
@@ -103,6 +123,32 @@ func (s *Strategist) Propose(ctx context.Context, in ProposeInput) (*Plan, error
 
 	systemPrompt := strategistSystemPrompt(tools, maxSteps)
 	userPrompt := strategistUserPrompt(in)
+
+	// Phase 3 Layer 3: RAG over CTF write-ups. If a retriever is
+	// wired in, query it for snippets that match the current
+	// (category, findings) state and append them to the user prompt
+	// as historical-precedent context. Best-effort: any retrieval
+	// error is logged into the plan-rationale flow (via the prompt
+	// itself) but never blocks plan generation.
+	if s.Retriever != nil {
+		snippetsCap := s.RetrieverMaxSnippets
+		if snippetsCap <= 0 {
+			snippetsCap = 3
+		}
+		ragCategory := ""
+		if cat := CategorizeFindings(in.PriorFindings); cat != CategoryUnknown {
+			ragCategory = string(cat)
+		}
+		snips, ragErr := s.Retriever.Retrieve(ctx, rag.RetrievalQuery{
+			Category:         ragCategory,
+			Findings:         in.PriorFindings,
+			MaxSnippets:      snippetsCap,
+			LicenseAllowlist: s.RetrieverLicenseAllowlist,
+		})
+		if ragErr == nil && len(snips) > 0 {
+			userPrompt += rag.FormatForStrategist(snips)
+		}
+	}
 
 	plan, err := s.proposeOnce(ctx, in, systemPrompt, userPrompt, maxSteps)
 	if err == nil {

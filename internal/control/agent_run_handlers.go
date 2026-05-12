@@ -102,7 +102,11 @@ func (s *Server) handleRunEngagement(w http.ResponseWriter, r *http.Request) {
 		maxReplans = 3
 	}
 
-	strategist := &agent.Strategist{Client: s.llmClient}
+	strategist := &agent.Strategist{
+		Client:                    s.llmClient,
+		Retriever:                 s.ragRetriever,
+		RetrieverLicenseAllowlist: s.ragLicenseAllowlist,
+	}
 	mercury := &agent.Mercury{Client: s.llmClient}
 
 	eventsCh := make(chan agent.RunEvent, 64)

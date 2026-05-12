@@ -18,6 +18,7 @@ import (
 	"github.com/jeranaias/auspex/internal/evidence"
 	"github.com/jeranaias/auspex/internal/gate"
 	"github.com/jeranaias/auspex/internal/llm"
+	"github.com/jeranaias/auspex/internal/rag"
 	"github.com/jeranaias/auspex/internal/wrapper"
 )
 
@@ -76,6 +77,17 @@ type Server struct {
 	// isn't wired into this control plane instance.
 	llmClient llm.Client
 
+	// ragRetriever, when set, makes the Strategist consult a
+	// keyword/embedding-based corpus at plan time. Optional --
+	// nil disables Phase 3 RAG and the Strategist runs unchanged.
+	ragRetriever rag.Retriever
+
+	// ragLicenseAllowlist is the license filter applied to RAG
+	// snippets before they enter the engagement chain. Empty (any)
+	// is fine for R&D; production sets ["apache-2.0", "cc-by",
+	// "cc0", "mit"] to keep AO-reviewable provenance only.
+	ragLicenseAllowlist []string
+
 	logger *log.Logger
 }
 
@@ -128,6 +140,16 @@ type ServerConfig struct {
 	// (503). Stubs let CI exercise the agent path without rigrun.
 	LLMClient llm.Client
 
+	// RAGRetriever (optional) wires Phase 3 retrieval-augmented
+	// generation into the Strategist. When nil, the Strategist
+	// runs unchanged. Production deployments pass a
+	// rag.KeywordRetriever loaded from --rag-corpus.
+	RAGRetriever rag.Retriever
+
+	// RAGLicenseAllowlist (optional) constrains which corpus
+	// licenses may surface into the engagement chain. Empty (any).
+	RAGLicenseAllowlist []string
+
 	// Logger; defaults to stderr.
 	Logger *log.Logger
 }
@@ -159,8 +181,10 @@ func New(cfg ServerConfig) (*Server, error) {
 		cleanupStore:    cfg.CleanupStore,
 		evidenceKeys:    cfg.EvidenceKeyRegistry,
 		amendments:      cfg.AmendmentStore,
-		llmClient:       cfg.LLMClient,
-		logger:          cfg.Logger,
+		llmClient:           cfg.LLMClient,
+		ragRetriever:        cfg.RAGRetriever,
+		ragLicenseAllowlist: cfg.RAGLicenseAllowlist,
+		logger:              cfg.Logger,
 	}, nil
 }
 
