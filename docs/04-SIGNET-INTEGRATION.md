@@ -2,6 +2,26 @@
 
 > Auspex is the first first-class consumer of signet's full pipeline. This document is the contract.
 
+## Upstream signet
+
+signet is a separate Apache 2.0 project, not a subsystem of auspex:
+
+- **Source:** https://github.com/jeranaias/signet
+- **PyPI:** https://pypi.org/project/signet-sign/ (`pip install signet-sign`)
+- **Docs:** https://jeranaias.github.io/signet/
+
+signet has its own runtime (Python), release cadence, contributor
+base, and schema. auspex is the first first-class consumer of
+signet's full pipeline; this document describes how the auspex Go
+runtime maps to signet's stages, what custom checks auspex
+contributes upstream, and the risk-tier model auspex layers on top
+of signet's generic tier mechanism.
+
+Where this document and upstream signet docs disagree on schema
+details, the upstream is authoritative. Schema syncs land here
+under `internal/policy/signet_types.go` (Go interop types) and the
+companion canonical-YAML / compile / sign paths.
+
 ## Integration topology
 
 Auspex consumes signet two ways:
