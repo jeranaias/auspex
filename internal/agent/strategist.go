@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jeranaias/auspex/internal/llm"
+	"github.com/jeranaias/auspex/internal/wrapper"
 )
 
 // Strategist is the planner agent. It takes the engagement's
@@ -128,11 +129,18 @@ func (s *Strategist) proposeOnce(
 	systemPrompt, userPrompt string,
 	maxSteps int,
 ) (*Plan, error) {
+	// Temperature: 0 produces deterministic plans -- same prompt
+	// yields same plan, which causes degenerate loops when prior
+	// findings should pivot the next plan but the model anchors on
+	// the goal text. Bump to 0.4 to introduce variation while
+	// keeping plans coherent. Reflexion (Shinn et al. 2023) uses
+	// similar non-zero temperature with verbal reflection for the
+	// same reason.
 	resp, err := s.Client.Generate(ctx, llm.Request{
 		EngagementID: in.EngagementID,
 		SystemPrompt: systemPrompt,
 		UserPrompt:   userPrompt,
-		Temperature:  0,
+		Temperature:  0.4,
 		JSONSchema:   strategistPlanSchema(),
 		MaxTokens:    4096,
 	})
@@ -254,6 +262,47 @@ func strategistUserPrompt(in ProposeInput) string {
 				c.Tool, c.Target, c.Reason, c.Check)
 		}
 	}
+
+	// Repetition / progress-tracker block. Inspired by Reflexion
+	// (Shinn et al. 2023) which uses a hand-written heuristic: if
+	// the agent executes the same action and receives the same
+	// response for >3 cycles, trigger self-reflection. We surface
+	// the (tool, target) repeat count and an explicit STOP+REFLECT
+	// directive when any (tool, target) has been attempted >= 2
+	// times already. This breaks the degenerate replan loop that
+	// mid-sized open-weights models fall into on long-horizon
+	// tasks (see CTFAgent task-tree state management).
+	repeatCount, completedActions := summarizeAttemptedActions(in.PriorFindings)
+	if len(completedActions) > 0 {
+		b.WriteString("\n\n=== COMPLETED ACTIONS (do NOT repeat these) ===\n")
+		for _, ca := range completedActions {
+			fmt.Fprintf(&b, "  - %s on %s   (attempted %d time%s)\n",
+				ca.tool, ca.target, ca.count, pluralS(ca.count))
+		}
+		// Forceful repetition guard.
+		stuck := false
+		for _, ca := range completedActions {
+			if ca.count >= 2 {
+				stuck = true
+				break
+			}
+		}
+		if stuck {
+			b.WriteString("\n*** REPETITION DETECTED ***\n")
+			b.WriteString("You have proposed the same (tool, target) pair MULTIPLE times. STOP repeating.\n")
+			b.WriteString("REFLECT on the findings below. The goal above is not yet complete.\n")
+			b.WriteString("DO NOT propose any (tool, target) pair listed in COMPLETED ACTIONS above.\n")
+			b.WriteString("Propose at least 3 NEW steps with DIFFERENT (tool, target) pairs that ADVANCE toward the goal.\n")
+			b.WriteString("Look at what the prior findings REVEAL -- they contain breadcrumbs (URLs, credentials, share names, hashes) you should EXPLOIT in your next steps.\n")
+			b.WriteString("Examples of progress-advancing pivots:\n")
+			b.WriteString("  - found a credential in HTTP response body -> use netexec or impacket with those credentials against a new host\n")
+			b.WriteString("  - found a share name from smbclient -L -> connect to that share with smbclient -N //host/share\n")
+			b.WriteString("  - found a kerberoast hash -> shell_exec hashcat or john to crack it\n")
+			b.WriteString("  - found Administrator NTLM -> smbclient with --pw-nt-hash to authenticated SMB shares\n")
+			_ = repeatCount // reserved for future detailed escalation
+		}
+	}
+
 	if len(in.PriorFindings) > 0 {
 		b.WriteString("\n\nprior findings (READ these carefully -- they are the result of your earlier probes; pivot your next steps based on what they reveal):\n")
 		for _, f := range in.PriorFindings {
@@ -299,6 +348,111 @@ func strategistUserPrompt(in ProposeInput) string {
 	return b.String()
 }
 
+
+// attemptedAction is a (tool, target) pair with its attempt count
+// surfaced from the prior findings stream. We treat any finding
+// kind that names a tool invocation (shell_exec_output, nmap_run,
+// netexec_run, etc.) as an attempted action. Used by the repetition
+// guard in strategistUserPrompt.
+type attemptedAction struct {
+	tool   string
+	target string
+	count  int
+}
+
+// summarizeAttemptedActions walks the prior findings looking for
+// tool-invocation findings (the "primary" finding emitted by each
+// wrapper at start of Execute) and returns a deduplicated list of
+// (tool, target, count) tuples sorted by count desc. Returns the
+// max count across all actions for callers that want a quick
+// "have we ever been stuck" signal.
+func summarizeAttemptedActions(findings []wrapper.Finding) (int, []attemptedAction) {
+	if len(findings) == 0 {
+		return 0, nil
+	}
+	// Map (tool|target) -> count.
+	counts := map[string]int{}
+	order := []string{} // preserve first-seen order
+	// Trust detail.tool first (every wrapper sets this). Fall back to
+	// detail.binary (shell_exec) or finding.Kind heuristics. We accept
+	// EVERY finding kind that has a tool name in Detail -- this catches
+	// every wrapper invocation regardless of finding shape (open_port
+	// from nmap, valid_credential from netexec, etc.).
+	getTool := func(f wrapper.Finding) string {
+		if f.Detail != nil {
+			if v, ok := f.Detail["tool"]; ok {
+				if s, ok := v.(string); ok && s != "" {
+					return s
+				}
+			}
+			if v, ok := f.Detail["binary"]; ok {
+				if _, ok := v.(string); ok {
+					return "shell_exec"
+				}
+			}
+		}
+		// Kind-based fallbacks for older wrapper output shapes.
+		switch f.Kind {
+		case "shell_exec_output":
+			return "shell_exec"
+		case "open_port", "service", "host_down":
+			return "nmap"
+		case "netexec_run", "valid_credential", "admin_session":
+			return "netexec"
+		case "impacket_run", "ntlm_hash_dumped":
+			return "impacket"
+		case "bloodhound_run", "bloodhound_artifact":
+			return "bloodhound"
+		case "evil_winrm_run":
+			return "evil_winrm"
+		}
+		return ""
+	}
+	getTarget := func(f wrapper.Finding) string {
+		if f.Detail != nil {
+			if v, ok := f.Detail["target"]; ok {
+				if s, ok := v.(string); ok && s != "" {
+					return s
+				}
+			}
+		}
+		return f.Asset
+	}
+	for _, f := range findings {
+		tool := getTool(f)
+		if tool == "" {
+			continue
+		}
+		target := getTarget(f)
+		if target == "" {
+			continue
+		}
+		key := tool + "|" + target
+		if _, seen := counts[key]; !seen {
+			order = append(order, key)
+		}
+		counts[key]++
+	}
+	max := 0
+	out := make([]attemptedAction, 0, len(order))
+	for _, k := range order {
+		parts := strings.SplitN(k, "|", 2)
+		c := counts[k]
+		if c > max {
+			max = c
+		}
+		out = append(out, attemptedAction{tool: parts[0], target: parts[1], count: c})
+	}
+	return max, out
+}
+
+// pluralS returns "" or "s" for grammatical pluralization.
+func pluralS(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}
 
 // indent prefixes every line of s with prefix. Used to format
 // multi-line response bodies inside the prior-findings block of
