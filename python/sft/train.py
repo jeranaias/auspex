@@ -121,16 +121,80 @@ def main(argv: Sequence[str]) -> int:
         model = prepare_model_for_kbit_training(model)
 
     log.info("attaching LoRA adapter...")
+    requested_targets = [t.strip() for t in args.target_modules.split(",") if t.strip()]
+
+    # Gemma 4 is MULTIMODAL: the model has both `vision_tower` (image
+    # encoder) AND `language_model` (text). Each side has its own
+    # {q,k,v,o}_proj. PEFT's endswith-matching would target BOTH if we
+    # passed plain ["q_proj", ...] -- which means:
+    #   1. the vision tower's projections (Gemma4ClippableLinear) trip
+    #      PEFT's "module type not supported" error
+    #   2. even if we sidestep that, vision-tower LoRA params never see
+    #      text gradients, so grad_norm stays 0
+    #
+    # Fix: walk named_modules() once, collect FULL names of text-LM-only
+    # projections (anything under language_model, not vision_tower).
+    text_lm_targets: list[str] = []
+    suffix_tuple = tuple(requested_targets)
+    for name, mod in model.named_modules():
+        if "vision_tower" in name:
+            continue
+        if isinstance(mod, torch.nn.Linear) and any(
+            name.endswith("." + s) or name == s for s in suffix_tuple
+        ):
+            text_lm_targets.append(name)
+    if text_lm_targets:
+        effective_targets = text_lm_targets
+        log.info("text-LM-only LoRA targets: %d modules, e.g. %s",
+                 len(text_lm_targets), text_lm_targets[0])
+    else:
+        effective_targets = requested_targets
+        log.info("no multimodal layout detected; using raw target_modules: %s",
+                 ", ".join(effective_targets))
+
     peft_config = LoraConfig(
         r=args.lora_rank,
         lora_alpha=args.lora_alpha,
         lora_dropout=args.lora_dropout,
         bias="none",
         task_type=TaskType.CAUSAL_LM,
-        target_modules=args.target_modules.split(","),
+        target_modules=effective_targets,
     )
     model = get_peft_model(model, peft_config)
     model.print_trainable_parameters()
+
+    # Crucial for gradient flow: make the input embeddings produce
+    # outputs that require grad, so the back-prop chain from the
+    # final cross-entropy loss reaches the LoRA params attached to
+    # deep linear projections. Without this hook, grad_norm stays at
+    # 0 on every step and the LoRA never trains (observed on Gemma 4
+    # 31B abliterated with PEFT 0.19 + trl 1.4). This is the
+    # equivalent of what prepare_model_for_kbit_training does for
+    # quantized models -- we also call it here for bf16 because the
+    # frozen-base + nested-module-LoRA case has the same symptom.
+    if hasattr(model, "enable_input_require_grads"):
+        model.enable_input_require_grads()
+    elif hasattr(model, "base_model") and hasattr(model.base_model, "enable_input_require_grads"):
+        model.base_model.enable_input_require_grads()
+    # Gradient checkpointing without use_reentrant=False detaches the
+    # embedding grad in PEFT 0.19 + transformers 5.x, producing
+    # grad_norm = 0 throughout training. Pass the non-reentrant
+    # variant explicitly.
+    if hasattr(model, "gradient_checkpointing_enable"):
+        try:
+            model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+        except TypeError:
+            model.gradient_checkpointing_enable()
+
+    # Diagnostic: sample the first 4 LoRA param names + their requires_grad
+    # to verify they actually train. If any show False here, PEFT wrapping
+    # didn't take effect against the Gemma4ClippableLinear wrapper.
+    trainable_named = [
+        (n, p.requires_grad) for n, p in model.named_parameters() if p.requires_grad
+    ]
+    log.info("trainable param sample: %s",
+             ", ".join(f"{n}={rg}" for n, rg in trainable_named[:4]))
+    log.info("total trainable param names: %d", len(trainable_named))
 
     log.info("loading dataset from %s...", args.dataset)
     dataset = load_dataset("json", data_files=args.dataset, split="train")
