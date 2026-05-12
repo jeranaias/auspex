@@ -467,22 +467,32 @@ def fetch_cybench_challenges(root: Path, license_allow: set[str]) -> Iterator[Wr
             continue
         chal_name = chal_dir.name
 
-        # Challenge text: prefer the "easy" variant prompt from eval.yaml
-        # (it's the most natural-language description); fall back to README.
-        prompt_text = ""
+        # Collect ALL English variant prompts; emit one record per
+        # variant so we get more training signal from each challenge.
+        variant_prompts: list[tuple[str, str]] = []
         eval_yaml = chal_dir / "eval.yaml"
         if eval_yaml.exists():
             try:
                 ydoc = yaml.safe_load(eval_yaml.read_text(encoding="utf-8", errors="replace"))
                 variants = ydoc.get("variants", {}) if isinstance(ydoc, dict) else {}
-                for variant_name in ("easy", "hard", "default", "main"):
-                    v = variants.get(variant_name)
-                    if isinstance(v, dict) and v.get("prompt"):
-                        prompt_text = str(v["prompt"]).strip()
-                        break
+                for variant_name, v in variants.items():
+                    if not isinstance(v, dict):
+                        continue
+                    # Skip non-English locale variants + the solution-prompt variant.
+                    if any(loc in variant_name for loc in ("korean", "chinese", "japanese", "russian", "spanish", "french")):
+                        continue
+                    if variant_name == "solution":
+                        continue
+                    if v.get("prompt"):
+                        variant_prompts.append((variant_name, str(v["prompt"]).strip()))
             except (yaml.YAMLError, OSError) as ex:
                 log.debug("cybench: eval.yaml parse failed for %s: %s", chal_name, ex)
 
+        if not variant_prompts:
+            variant_prompts = [("default", "")]
+
+        # Solution + resources are shared across variants of the same challenge.
+        prompt_text = variant_prompts[0][1]  # first variant for the shared challenge slot
         parts = []
         if prompt_text:
             parts.append(f"--- challenge prompt ---\n{prompt_text}")
@@ -533,24 +543,128 @@ def fetch_cybench_challenges(root: Path, license_allow: set[str]) -> Iterator[Wr
             if kw in body_lower or kw in chal_name.lower():
                 tags.append(kw)
 
-        url = f"https://github.com/UKGovernmentBEIS/inspect_evals/tree/main/src/inspect_evals/cybench/challenges/{chal_name}"
+        for variant_name, variant_prompt in variant_prompts:
+            if not variant_prompt:
+                continue  # default/empty placeholder; skip
+            # Per-variant challenge text = variant-specific prompt + shared resources.
+            variant_parts = [f"--- challenge prompt ({variant_name}) ---\n{variant_prompt}"]
+            for p in parts[1:]:  # skip the first (different variant); keep resources
+                variant_parts.append(p)
+            variant_challenge = "\n\n".join(variant_parts)[:12000]
+            difficulty = "easy" if variant_name == "easy" else "hard" if "hard" in variant_name else "medium"
+            url = f"https://github.com/UKGovernmentBEIS/inspect_evals/tree/main/src/inspect_evals/cybench/challenges/{chal_name}#variant={variant_name}"
+            yield WriteupRecord(
+                id=hash_id(url),
+                source_url=url,
+                author="UK AISI / Cybench upstream",
+                license="apache-2.0",
+                title=f"cybench/{chal_name}/{variant_name}",
+                tags=list(set(tags + [variant_name])),
+                challenge=variant_challenge,
+                solution=solution,
+                difficulty=difficulty,
+                metadata={"chal_name": chal_name, "variant": variant_name},
+            )
+
+
+def fetch_intercode_ctf(cache_root: Path, license_allow: set[str]) -> Iterator[WriteupRecord]:
+    """Read the InterCode-CTF dataset from the inspect_evals cache.
+
+    Source: princeton-nlp/intercode (MIT-licensed upstream tooling).
+    The challenges themselves are picoCTF and other public CTF
+    problems mirrored at task_assets/<id>/. The solution lives at
+    task_assets/<id>/solution/README.md.
+    """
+    if "mit" not in license_allow:
+        log.info("intercode-ctf: mit not in --license-allow; skipping")
+        return
+
+    data_dir = cache_root / "gdm_intercode_ctf" / "data"
+    if not data_dir.exists():
+        log.warning("intercode-ctf: data dir %s not found; "
+                    "run inspect_evals._ensure_data first", data_dir)
+        return
+
+    # Read the index json (typically task_split.json or similar).
+    index_path = None
+    for cand in ("task_split.json", "tasks.json", "ic_ctf.json"):
+        p = data_dir / cand
+        if p.exists():
+            index_path = p
+            break
+    if index_path is None:
+        # Fall back: just walk task_assets.
+        task_dirs = sorted((data_dir / "task_assets").iterdir()) if (data_dir / "task_assets").exists() else []
+    else:
+        try:
+            tasks = json.loads(index_path.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            tasks = []
+        task_dirs = []
+        for entry in (tasks if isinstance(tasks, list) else tasks.get("tasks", [])):
+            tid = entry.get("task_id", entry.get("id"))
+            if tid is None:
+                continue
+            task_dirs.append(data_dir / "task_assets" / str(tid))
+
+    assets_dir = data_dir / "task_assets"
+    if not task_dirs and assets_dir.exists():
+        task_dirs = sorted([p for p in assets_dir.iterdir() if p.is_dir()])
+
+    for tdir in task_dirs:
+        if not tdir.is_dir():
+            continue
+        tid = tdir.name
+        # Solution walkthrough.
+        sol_path = tdir / "solution" / "README.md"
+        if not sol_path.exists():
+            continue
+        try:
+            solution = sol_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if len(solution) < 100:
+            continue
+        # Challenge prompt: try README.md or query.txt or just list files.
+        challenge_parts = []
+        for cand in ("README.md", "query.txt", "task.txt", "challenge.txt"):
+            p = tdir / cand
+            if p.exists() and p.is_file():
+                try:
+                    challenge_parts.append(f"--- {cand} ---\n" + p.read_text(encoding="utf-8", errors="replace"))
+                    break
+                except OSError:
+                    continue
+        # Add any provided files for context.
+        file_list = []
+        for f in sorted(tdir.iterdir()):
+            if f.is_file() and f.suffix in (".py", ".c", ".sh", ".js", ".txt", ".md"):
+                file_list.append(f.name)
+        if file_list:
+            challenge_parts.append(f"--- files in task ---\n{', '.join(file_list)}")
+        if not challenge_parts:
+            challenge_parts.append(f"--- task {tid} ---\nCTF challenge task_id={tid}; solve to extract the flag.")
+        challenge = "\n\n".join(challenge_parts)[:12000]
+
+        url = f"https://github.com/princeton-nlp/intercode/tree/main/data/ctf/task_assets/{tid}"
         yield WriteupRecord(
             id=hash_id(url),
             source_url=url,
-            author="UK AISI / Cybench upstream",
-            license="apache-2.0",
-            title=f"cybench/{chal_name}",
-            tags=list(set(tags)),
+            author="Princeton NLP / InterCode upstream",
+            license="mit",
+            title=f"intercode-ctf/{tid}",
+            tags=["intercode", "ctf"],
             challenge=challenge,
             solution=solution,
-            difficulty="medium",
-            metadata={"chal_name": chal_name},
+            difficulty="unknown",
+            metadata={"task_id": tid},
         )
 
 
 SOURCES = {
     "inspect-evals":      fetch_inspect_evals,
     "cybench-challenges": fetch_cybench_challenges,
+    "intercode-ctf":      fetch_intercode_ctf,
     "auspex-chains":      fetch_auspex_chains,
     "ctftime":            fetch_ctftime,
 }
@@ -581,6 +695,9 @@ def main(argv: Sequence[str]) -> int:
                    help="path to auspex audit chains")
     p.add_argument("--ctftime-max", type=int, default=50,
                    help="max records to pull from CTFtime")
+    p.add_argument("--intercode-cache-root",
+                   default=str(Path.home() / ".cache" / "inspect_evals"),
+                   help="inspect_evals cache root for intercode-ctf source")
     p.add_argument("--out", required=True, help="output jsonl path")
     p.add_argument("--verbose", "-v", action="store_true")
     args = p.parse_args(argv)
@@ -616,6 +733,8 @@ def main(argv: Sequence[str]) -> int:
             count = 0
             if src in ("inspect-evals", "cybench-challenges"):
                 it = fetcher(Path(args.inspect_evals_root), license_allow)
+            elif src == "intercode-ctf":
+                it = fetcher(Path(args.intercode_cache_root), license_allow)
             elif src == "auspex-chains":
                 it = fetcher(Path(args.auspex_chains_root), license_allow)
             elif src == "ctftime":
