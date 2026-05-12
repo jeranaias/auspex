@@ -1,31 +1,50 @@
-// Package policy contains auspex's Go-side interop types for the
-// signet engagement-policy schema.
+// Package policy contains auspex's engagement-policy types,
+// modeled on the conceptual primitives of upstream signet.
 //
-// The canonical implementation of signet is the Apache 2.0 Python
-// package signet-sign:
+// signet is the Apache 2.0 Python capability-gate framework that
+// auspex adopts the safety model from:
 //
 //	source: https://github.com/jeranaias/signet
 //	PyPI:   https://pypi.org/project/signet-sign/
 //	docs:   https://jeranaias.github.io/signet/
 //
 // signet is a separate project with its own runtime, release
-// cadence, and contributor base. auspex is the first first-class
-// consumer of signet's full pipeline; see
+// cadence, and contributor base. See
 // docs/04-SIGNET-INTEGRATION.md for the integration contract.
 //
-// Because signet is Python and auspex is Go, this package
-// re-declares signet's wire-format types in Go so the auspex
-// runtime can produce, sign, verify, and consume
-// signet-compatible engagement.signet.yaml artifacts without
-// invoking the Python runtime. Types here MUST track signet's
-// upstream schema. When signet's schema changes, sync this file
-// before depending on the new behavior.
+// What this file is:
 //
-// Custom checks auspex contributes (OOSAddressCheck,
-// EngagementWindowCheck, ROEViolationCheck,
-// AmendmentAuthorityCheck, AmendmentInFlightCheck, hardenings of
-// ToolCallInspectorCheck / ScopeDriftCheck) ship upstream as the
-// signet.plugins.auspex package.
+//   - Auspex's Go types for a signed engagement-policy YAML
+//     (engagement.signet.yaml) -- engagement_id, signature,
+//     pipeline of named checks, audit config, amendment receipts.
+//   - The check names used in Pipeline align with upstream
+//     signet's check classes where the semantics match
+//     (ClassificationGateCheck, OwnerResolutionCheck,
+//     PromptInjectionCheck, ContinuingConsentCheck, RateLimitCheck,
+//     ScopeDriftCheck, ToolCallInspectorCheck).
+//   - Auspex adds engagement-specific check names that do not
+//     exist upstream (OOSAddressCheck, EngagementWindowCheck,
+//     ROEViolationCheck, AmendmentAuthorityCheck,
+//     AmendmentInFlightCheck, BurnRiskCheck). These are
+//     implemented in internal/gate/ as Go-side parallel checks,
+//     not as signet plugins.
+//
+// What this file is NOT:
+//
+//   - It is NOT a Go transliteration of a signet-emitted wire
+//     format. Upstream signet has no engagement-policy YAML
+//     schema; its server config lives in signet.server.config
+//     (Python dataclass + SIGNET_* env vars). The YAML format
+//     here is auspex's.
+//   - It is NOT a Go signet plugin. Upstream signet's plugin ABI
+//     is Python (CHECK_ABI_VERSION = 1 in
+//     signet.core.check). Auspex's checks live in Go under
+//     internal/gate/ and run in-process inside the auspex
+//     control plane.
+//
+// Contributing auspex's engagement-specific checks back as a
+// Python signet.plugins.auspex package is on the roadmap; it
+// does not exist upstream today.
 package policy
 
 import "time"
