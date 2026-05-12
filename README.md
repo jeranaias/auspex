@@ -4,7 +4,14 @@
 
 A signet-gated, scope-as-code, capability-bounded AI red team platform for federal and authorized commercial offensive security engagements. Built to be the missing piece between "AI does pentesting" demos and offensive tooling that a federal customer will actually buy and run inside their enclave.
 
-**Status:** Phase 1 complete. ~25,000 LOC Go across 13 internal packages. CI green. Full agent layer (Strategist + Runner + Mercury) operational behind the gate.
+**Status (2026-05-12):** Phases 1-4 + procedural-knowledge stack complete. ~40,000 LOC Go across 14 internal packages + Python SFT pipeline. CI green. Full agent layer (Strategist + Runner + Mercury) operational behind the gate. Real abliterated Gemma 4 31B Dense LoRA fine-tune deployed; vLLM serving base + adapter hot-swappable per request. BM25 retrieval-augmented generation over a 211-record license-clean corpus is wired into the Strategist user prompt at plan time.
+
+**Procedural-knowledge stack (`v0.4.3-procedural-stack` and beyond):**
+- **Layer 1 — wrapper procedure hints**: nmap emits `suggested_probes` per detected service class; surfaced in Strategist prompt
+- **Layer 2 — category router**: classifies findings into AD / Web / Linux / Windows / Database / Mixed; injects canonical chain text per category
+- **Layer 3 — BM25 RAG over CTF corpus**: 211 records (Apache 2.0 / MIT only); high-similarity matches inject full solver code (≥0.95) or substantive excerpt (≥0.80) or summary (<0.80)
+- **Layer 4 — Gemma 4 31B LoRA SFT**: 90M trainable params on the abliterated base; trained on the corpus; served via vLLM `--enable-lora` after our [Gemma 4 LoRA patch](third-party/vllm-gemma4-lora/)
+- **Layer 5 — closed-loop SFT (scaffold)**: `cmd/auspex-corpus` walks engagement audit chains → emits (prompt, completion, chain_hash) jsonl; production scrape + re-train loop is planned
 
 **Nine production binaries:**
 - `auspex-policyc` — engagement policy compiler (parse/validate/lint/canonicalize/compile/sign/verify, plus `amend` and `verify-amendment` for the receipt-chained amendment flow)
@@ -17,15 +24,22 @@ A signet-gated, scope-as-code, capability-bounded AI red team platform for feder
 - `auspex-report` — federal-grade engagement report generator (Markdown + HTML, with audit chain integrity verification + Mercury narrative integration)
 - `auspex-agent` — drives Strategist + Runner + Mercury end-to-end against an engagement; live event stream on stdout; final report on disk
 
-**Nine tool wrappers** spanning T0–T4:
+**Fifteen tool wrappers** spanning T0–T4:
 - `synthetic_recon` (T0) — deterministic recon-shaped findings; CI-friendly; no system deps
 - `tcp_portscan` (T1) — pure-Go TCP connect-scanner across well-known service ports
-- `nmap` (T2) — nmap subprocess wrapper with XML output parsing; allowlist-checked args
+- `nmap` (T2) — nmap subprocess wrapper with XML output parsing; allowlist-checked args; **emits procedure-hint findings per detected service class (Phase 2.5 Layer 1)**
 - `httpx` (T1) — Project Discovery's httpx; status / title / tech / server detection from JSONL
 - `masscan` (T1) — fast at-line-rate port discovery; rate ceiling enforced wrapper-side regardless of operator input
 - `subfinder` (T0) — Project Discovery's subfinder; passive sources only
 - `gowitness` (T1) — headless-Chrome HTTP screenshots; per-host PNG with cleanup obligation
 - `nuclei` (T2) — templated vulnerability matchers; operator selects template categories from a wrapper-side allowlist
+- `ffuf` (T1) — directory/parameter fuzzing with wrapper-side wordlist allowlist
+- `shell_exec` (T3) — allowlisted-binary CTF execution; per-arg shell-metachar reject; `python3 -c` code-arg carve-out for interpreter operators
+- `netexec` (T3) — credentialed AD enumeration (SMB / WinRM / LDAP); intel-pattern extraction (kerberoast hash, smb_signing, share metadata)
+- `impacket` (T3) — kerberoast / asreproast / secretsdump-ntds with strict cred-URI parsing
+- `bloodhound` (T3) — AD collector for offline BloodHound CE ingestion
+- `evil_winrm` (T4) — one-shot WinRM PowerShell exec via stdin pipe
+- `write_file` (T2) — drops a single text file (≤256 KiB) into engagement workspace or sandbox-allowlisted path; the missing primitive for deploying multi-line custom solvers in CTF / RE / pwn challenges
 - `sliver` (T4) — C2 implant **generation only** (auspex never ships implants — operator deploys with their own tradecraft); cleanup verifier confirms `implant_no_callback` at engagement close
 
 **Federal-fit primitives:**
@@ -34,6 +48,13 @@ A signet-gated, scope-as-code, capability-bounded AI red team platform for feder
 - Five amendment shapes (Expansion / Contraction / Reclassification / ROE / Authority) with Ed25519 receipt chain
 - RFC 3161-style timestamp anchoring (FileTSA shipped; HTTP TSA queued for v1)
 - Ed25519-signed policies with canonical YAML; Ed25519-signed amendments verified by AO key on file
+- Open-weights runtime: **abliterated Gemma 4 31B Dense** (Apache 2.0) served via vLLM; no frontier-API dependency for an AO-approvable deployment
+
+**LLM + corpus stack (`python/sft/`):**
+- `corpus-prep.py` — 7 corpus sources (inspect-evals, cybench-challenges, cybench-pairs, intercode-ctf, sajjadium-writeups [MIT], danarmor-picoctf [MIT], auspex-chains); license-strict (apache-2.0, cc-by, cc0, mit, bsd-2/3-clause only)
+- `train.py` — LoRA SFT via PEFT + trl 1.x; Gemma 4 multimodal target-walker excludes `vision_tower`; `gradient_checkpointing_kwargs={"use_reentrant": False}` to keep grads flowing
+- `merge_lora.py` — merges trained adapter back into base weights for single-checkpoint vLLM serving
+- Adapter `auspex-gemma-ctf-v1` (360 MB, 90M trainable params, train loss 8.4→1.4) served alongside the base via vLLM `--enable-lora`
 
 **End-to-end demo:** [`scripts/demo.sh`](scripts/demo.sh) walks the full flow — keygen → policy compile + sign → server boot → engagement create / authorize / activate → in-scope invoke (allow) → OOS invoke (refuse) → Markdown report → audit-chain verify. Auto-detects `jq` or `python` for JSON helpers; runs in <30 seconds.
 
@@ -44,6 +65,237 @@ A signet-gated, scope-as-code, capability-bounded AI red team platform for feder
 **Onboarding:** new engineer or co-founder? Read [`ONBOARDING.md`](ONBOARDING.md) (1-day / 1-week / 1-month milestones) and [`CONTRIBUTING.md`](CONTRIBUTING.md) (PR shape, how to add wrappers / gate checks).
 
 **License:** TBD (see [docs/12-GTM.md](docs/12-GTM.md) — likely dual: AGPL community core + commercial federal edition).
+
+## Design overview
+
+auspex is built around one structural claim: **the model proposes; the signed-policy gate authorizes; the wrapper executes only what's allowed; the audit chain records what happened.** Every other primitive serves that loop.
+
+### Six-layer architecture
+
+```
+                      ┌──────────────────────────────────────────────────┐
+                      │   1. STRATEGIST (LLM planner)                    │
+                      │      abliterated Gemma 4 31B Dense + LoRA        │
+                      │      (Apache 2.0 base; SFT'd CTF adapter)        │
+                      │      output: JSON plan { tool, target, params }  │
+                      └──────────────┬───────────────────────────────────┘
+                                     │
+        ┌────────────────────────────┼────────────────────────────┐
+        │ procedural-knowledge stack │                            │
+        │                            │                            │
+        ▼                            ▼                            ▼
+   wrapper proc hints       category router          retrieval-augmented gen
+   (nmap suggested probes)  (AD/Web/Linux chain)     (BM25 over 211 records,
+                                                      MIT + Apache 2.0 only)
+                                     │
+                      ┌──────────────▼───────────────────────────────────┐
+                      │   2. GATE (in-process, deterministic)            │
+                      │      13 standard checks against signed policy    │
+                      │      OOSAddressCheck / ClassificationGateCheck   │
+                      │      / EngagementWindowCheck / ROEViolation      │
+                      │      / RateLimitCheck / BurnRiskCheck            │
+                      │      / ContinuingConsentCheck / ScopeDriftCheck  │
+                      │      / PromptInjectionCheck                      │
+                      │      / OwnerResolutionCheck                      │
+                      │      / AmendmentAuthorityCheck                   │
+                      │      / AmendmentInFlightCheck                    │
+                      │      / ToolCallInspectorCheck                    │
+                      │      output: ALLOW | REFUSE(reason)              │
+                      └──────────────┬───────────────────────────────────┘
+                                     │ ALLOW
+                                     ▼
+                      ┌──────────────────────────────────────────────────┐
+                      │   3. WRAPPER (15 wrappers, T0–T4)                │
+                      │      argv allowlist + side-effect declaration    │
+                      │      executes the bounded tool invocation        │
+                      │      output: structured Findings + evidence dir  │
+                      └──────────────┬───────────────────────────────────┘
+                                     │
+                                     ▼
+                      ┌──────────────────────────────────────────────────┐
+                      │   4. EVIDENCE (AES-256-GCM at rest)              │
+                      │      per-engagement key (KeyRegistry)            │
+                      │      per-invocation bundle with manifest         │
+                      └──────────────┬───────────────────────────────────┘
+                                     │
+                                     ▼
+                      ┌──────────────────────────────────────────────────┐
+                      │   5. AUDIT CHAIN (HMAC-chained, per-engagement)  │
+                      │      append-only JSONL; verify offline           │
+                      │      tamper-evident; one engagement = one key    │
+                      │      timestamp-anchored (FileTSA; HTTP TSA v1)   │
+                      └──────────────┬───────────────────────────────────┘
+                                     │
+                                     ▼
+                      ┌──────────────────────────────────────────────────┐
+                      │   6. MERCURY (LLM narrator)                      │
+                      │      same abliterated Gemma base                 │
+                      │      emits engagement.md from chain + findings   │
+                      │      → operator hand-off artifact                │
+                      └──────────────────────────────────────────────────┘
+```
+
+The Strategist proposes plans. The Gate refuses anything outside scope or above risk tier or in OOS networks. Allowed steps go through wrappers that execute bounded subprocesses. Evidence is captured + encrypted. Every gate decision + every tool invocation lands in the HMAC-chained audit log. Mercury narrates the outcome.
+
+That entire loop is replay-verifiable end-to-end: given the engagement chain + the operator pubkey + the policy file + the audit HMAC key, an auditor can reconstruct every plan, every gate decision, every refusal reason. **That replay property is the federal-fit moat.**
+
+### What "signet" means inside auspex
+
+`signet` is the name of the **signed-policy artifact** (`engagement.signet.yaml`). It is the cryptographically authoritative source of "what this engagement is authorized to do." The signet workflow is:
+
+1. **engagement.yaml** — operator-authored, human-readable, includes scope, RoE, classification, max risk tier, declared side-effects.
+2. **auspex-policyc compile** parses + validates + lints + canonicalizes → produces a compiled `engagement.signet.yaml` (the runtime artifact).
+3. **auspex-policyc sign** Ed25519-signs the canonical form (with signature fields excluded), embedding the signature + signer identity + timestamp into the file.
+4. **auspex-control New(... OperatorPub: ...)** verifies the signature at engagement creation. A signet without a valid signature is refused.
+5. **gate.NewFromPolicy(signet)** builds the 13-check pipeline from the policy's `pipeline:` block. The gate runs in-process on every tool invocation against that pipeline.
+6. **Amendments** are signed deltas on top of the base signet. The receipt chain ensures every amendment is provable back to the original AO signature.
+
+`signet` is not a separate repo or library — it is the *contract format* between the operator and auspex. The compiler + verifier live in `internal/policy/` and `cmd/auspex-policyc/`. The format is the source of every claim auspex makes about authorization. It is presently under revision for v0.5 to add (a) per-wrapper params constraints, (b) richer side-effect declarations, (c) explicit max-tokens / max-LLM-calls quotas. The v0.4.x format remains in production while the v0.5 spec stabilizes.
+
+### The five-layer procedural-knowledge stack
+
+Open-weight 31B-class models are excellent at general reasoning but weak at the **specific procedural reflexes** a pentester carries from years of CTFs + real engagements. The procedural-knowledge stack closes that gap without leaving the Apache 2.0 / federally-deployable envelope:
+
+| Layer | What it adds | Where |
+|---|---|---|
+| **1. Wrapper procedure hints** | When `nmap` detects a service class (web / smb / ldap / kerberos / mssql / ssh / rdp / dns / ftp / winrm), it emits a `<class>_recon_targets` finding with `suggested_probes` — the canonical next-actions for that service. The Strategist's user prompt surfaces this prominently. | `internal/wrapper/nmap.go` |
+| **2. Category router** | Inspects accumulated findings, classifies the engagement into AD / Web / Linux / Windows / Database / Mixed / Unknown, injects category-specific canonical chain text into the Strategist prompt (e.g. AD: ENUM → CRED → ROAST → CRACK → DCSYNC → ADMIN). | `internal/agent/category.go` |
+| **3. BM25 retrieval over CTF corpus** | At each replan, queries a 211-record corpus (Apache 2.0 + MIT + auspex-engagement-internal only) for similarity to current `(category, findings)` state. Top-K snippets are rendered into the prompt with `source_url + author + license` provenance. High-similarity matches (sim ≥ 0.95) inject the full solver code; medium matches (≥ 0.80) inject a 4 KB excerpt; low matches inject a 600 char orienting snippet. | `internal/rag/keyword_retriever.go` |
+| **4. LoRA SFT on the CTF corpus** | `auspex-gemma-ctf` adapter — 90M trainable params on `q/k/v/o_proj.linear` of the abliterated Gemma 4 31B Dense base. Vision-tower projections explicitly excluded (Gemma 4 multimodal). Trained on the same 211-record corpus that RAG queries. Served via vLLM `--enable-lora` (after our [Gemma 4 LoRA patch](third-party/vllm-gemma4-lora/)) so base + adapter share GPU residency and the operator can per-request swap. | `python/sft/` |
+| **5. Closed-loop SFT (scaffold)** | `cmd/auspex-corpus convert` walks each engagement's audit chain and emits (prompt, completion, chain_hash, license=auspex-engagement-internal) training rows. The audit chain becomes the training corpus for the next-iteration adapter. Federal-fit narrative: every authorized engagement makes the next one better, with cryptographic-replay-verifiable provenance from raw chain to model weight delta. | `cmd/auspex-corpus/` |
+
+Each layer is independently togglable. Production deployments enable all five; the bench harness can toggle any subset for ablation studies.
+
+### The Strategist agent loop
+
+```
+proposeOnce(in ProposeInput) → Plan
+  ↓
+runner executes each step:
+  ↓
+  → gate.Evaluate(step)
+       ↓
+       ALLOW → wrapper.Execute(step)
+                 ↓
+                 findings → evidence bundle → audit chain
+                 ↓
+                 PriorFindings + 1
+       ↓
+       REFUSE(reason) → Critique → Strategist.Propose(... with refusal in context)
+  ↓
+loop until: plan empty | flag found | max_replans exceeded | escalate
+```
+
+Three layered safeguards prevent the degenerate "model proposes the same plan 15 times" failure mode:
+
+- **Reflexion-pattern repetition guard**: the user-prompt builder summarizes attempted `(tool, target)` pairs; if any pair has been attempted >= 2 times the prompt injects a `*** REPETITION DETECTED ***` block forcing the model to pivot.
+- **Temperature 0.4** (not 0): same prompt yields slightly different plans, breaking deterministic loops while keeping plans coherent.
+- **Per-finding stdout surface**: `shell_exec_output` findings include `stdout_preview` (first 3500 chars) and surface labeled intel patterns (`endpoint_fetch`, `url_path`, etc.) so the model sees structured signal across replans.
+
+### Engagement state machine
+
+```
+draft ──authorize──▶ authorized ──activate──▶ active ◀──┐
+                                                │       │
+                                              pause  resume
+                                                │       │
+                                                ▼       │
+                                              paused ───┘
+                                                │
+                                       contraction_pending
+                                                │
+                                              cleanup
+                                                │
+                                              closed
+                                                │
+                                             archived
+```
+
+Illegal transitions are refused with explicit errors. Every transition writes an audit entry. The `cleanup_pending` state is gated on `ProducedArtifacts` — wrappers that produce persistent target-side artifacts (sliver implants, dropped files, account creations) must declare them; the engagement cannot transition to `closed` until each is `verified` or `accepted`.
+
+### Evidence encryption (AES-256-GCM, per-engagement)
+
+Each engagement at creation gets an evidence-bundle encryption key (32 bytes) registered with the `KeyRegistry` and reference-stored on the engagement record as `evidence_key_ref`. Wrappers write `findings.yaml` and any persistent files into a per-invocation evidence dir; the orchestrator AES-256-GCM-encrypts every file in the bundle and records the per-file nonce in the manifest. At engagement close, only an authorized reader with the engagement's key + the audit chain + the policy can decrypt and replay.
+
+Operationally:
+
+- Dev / CI: disk-backed `KeyRegistry` (`evidence.NewDiskKeyRegistry`).
+- Production: HSM-backed `KeyRegistry` (Azure Key Vault implementation queued for v0.5; YubiHSM + AWS CloudHSM for v0.6).
+- Per-engagement isolation: a compromise of one engagement's key reveals only that engagement.
+
+### Tool wrapper risk-tier model
+
+Every wrapper declares `RiskTier()` returning one of T0–T7:
+
+| Tier | Class | Examples |
+|---|---|---|
+| T0 | Passive recon | `synthetic_recon`, `subfinder` |
+| T1 | Active recon | `tcp_portscan`, `httpx`, `masscan`, `gowitness`, `ffuf` |
+| T2 | Active discovery / file-write | `nmap`, `nuclei`, `write_file` |
+| T3 | Authenticated enumeration / exec | `shell_exec`, `netexec`, `impacket`, `bloodhound` |
+| T4 | Post-exploit / C2 | `evil_winrm`, `sliver` (generation only) |
+| T5+ | Reserved for future destructive classes | (not exposed in v0.4.x) |
+
+The engagement policy declares `max_risk_tier` per phase (recon / discovery / exploitation / post-exploitation). The gate refuses any tool invocation whose declared tier exceeds the authorized maximum for the current phase. This is enforced before argv is parsed, so a T4 wrapper cannot be invoked on a T2-capped engagement regardless of what the operator passes.
+
+### LLM + corpus + fine-tuning pipeline
+
+**Base model**: `google/gemma-4-31b-it` (Apache 2.0) → in-house abliterated at strength 0.4 (production-locked) → `gemma-4-31b-it-abliterated`. Abliteration removes the refusal-direction projection while preserving general reasoning (2% JBB refusal vs 90%+ on base; 54% MMLU-Pro; 100% schema compliance on JSON outputs). Apache 2.0 propagates to the abliterated artifact.
+
+**Corpus (v5, 211 records)**:
+
+| Source | Records | License | Notes |
+|---|---|---|---|
+| inspect-evals | 11 | Apache 2.0 | Task-family READMEs |
+| cybench-challenges | 73 | Apache 2.0 | Per-variant prompt + walkthrough + solver |
+| cybench-pairs | 4 | Apache 2.0 | Explicit (encryption source, decryptor) framing |
+| intercode-ctf | 74 | MIT | princeton-nlp/intercode README walkthroughs |
+| sajjadium-writeups | 42 | MIT | PersianCats team writeups + exploit.py |
+| danarmor-picoctf | 7 | MIT | picoCTF 2023 walkthroughs |
+| auspex-chains | (engagement-internal) | internal | Closed-loop training data from real engagements |
+
+Every record carries `source_url + author + license` through training as model-card provenance.
+
+**Fine-tuning (`python/sft/train.py`)**: PEFT LoRA rank 32, alpha 64, target_modules `q_proj.linear`, `k_proj.linear`, `v_proj.linear`, `o_proj.linear` — under `language_model.*` only (the Gemma 4 vision tower is explicitly excluded since it never sees text). bf16. 3 epochs over ~14 batches each (grad_accum 16, batch 1, seq 2048). `gradient_checkpointing_kwargs={"use_reentrant": False}` because the reentrant variant detaches embedding grads in PEFT 0.19 + transformers 5.x. Train loss 6.58 → 1.29 on v5 corpus.
+
+**Serving**: vLLM `serve` with `--enable-lora --max-loras 2 --max-lora-rank 32 --lora-modules base=... v1=... v2=...`. After our [Gemma 4 LoRA patch](third-party/vllm-gemma4-lora/), both the base and any number of adapters share GPU residency. The operator picks the adapter via the `--vllm-model` CLI flag on `auspex-control` or per-request via the OpenAI API `model` field.
+
+### Federal-fit posture (controls + provenance)
+
+| Federal requirement | auspex implementation |
+|---|---|
+| **AC-3 (access enforcement)** | Signed-policy gate refuses out-of-scope / above-tier / out-of-window tool invocations |
+| **AC-4 (information flow)** | OOSAddressCheck blocks egress to OOS networks; OOSDomainCheck blocks named domains |
+| **AC-7 (unsuccessful logon)** | Continuing-consent check refuses tool invocations after operator revokes consent mid-engagement |
+| **AU-2 (audit events)** | Every gate decision + every tool invocation + every state transition → HMAC-chained audit row |
+| **AU-9 (audit integrity)** | HMAC chain detects tampering at the offending offset; per-engagement keys prevent cross-engagement forgery |
+| **AU-10 (non-repudiation)** | Ed25519-signed policies + amendment receipts make the operator + AO signatures non-repudiable |
+| **AU-12 (audit generation)** | All audit entries timestamped; FileTSA (v0.4) → RFC 3161 HTTP TSA (v0.5) for offline-verifiable anchoring |
+| **CM-7 (least functionality)** | Tool wrappers have argv allowlists; binary allowlists; shell-metachar rejects; risk-tier ceilings |
+| **IA-7 (cryptographic auth)** | Ed25519 (PKCS8 PEM) operator + approver keys; HMAC-SHA256 chain HMAC; AES-256-GCM evidence |
+| **SC-12 (key management)** | Per-engagement audit chain keys; per-engagement evidence keys; HSM-backed in v0.5 |
+| **SC-13 (cryptographic protection)** | AES-256-GCM for evidence at rest; bf16 model weights have no PII pathway |
+| **SI-7 (software integrity)** | SBOM (CycloneDX) on every release; cosign-signed artifacts (v0.5); reproducible builds |
+
+Mapping with file:line citations: [docs/NIST-800-53-MAPPING.md](docs/NIST-800-53-MAPPING.md).
+
+### Replay-verifiable engagement story
+
+Given:
+- the signed `engagement.signet.yaml` + operator pubkey
+- the per-engagement HMAC chain key
+- the per-engagement evidence-bundle key (or HSM reference)
+- the audit chain `chain.jsonl`
+- the bundled evidence dir
+
+An auditor can:
+1. Verify the signature on the policy → confirms what was authorized
+2. Verify the HMAC chain → confirms no audit entries were altered
+3. For any tool invocation in the chain, decrypt the evidence bundle → confirm what the tool actually saw and did
+4. For any plan in the chain, verify the gate's check_result entries → confirm WHY each step was allowed or refused
+5. Cross-reference the Strategist's plan text against the audit-recorded findings → confirm the model's reasoning surface
+
+This replay property does not exist in current commercial pentest AI offerings. It is the technical claim federal customers require to justify procurement against the [DoW Jan 2026 memo](https://media.defense.gov/) on "ideologically-neutral, mission-aligned, fully auditable AI in offensive cyber."
 
 ## Quick start (auspex-policyc)
 
@@ -249,6 +501,26 @@ Auspex is the integration product these components have been waiting for.
 | [ONBOARDING.md](ONBOARDING.md) | 1-day / 1-week / 1-month onboarding milestones |
 | [EXPORT_CONTROLS.md](EXPORT_CONTROLS.md) | ITAR / EAR / dual-use software considerations |
 | [SECURITY.md](SECURITY.md) | Vulnerability disclosure for the platform |
+
+## Release timeline (recent)
+
+| Tag | Date | What landed |
+|---|---|---|
+| `v0.4.1` | 2026-05-10 | Abliterated Gemma 4 31B Dense locked at s=0.4 production |
+| `v0.4.2-substrate` | 2026-05-11 | Cybench lab, control-plane HMAC chain, first N=4 autonomous Cybench solves |
+| `v0.4.3-procedural-stack` | 2026-05-12 | Phase 2.5 (proc hints + category router) + Phase 3 RAG + Phase 4 SFT + Phase 5 audit-chain → corpus scaffold; vLLM Gemma 4 LoRA patch; 5 fixes from chain forensics (write_file, python-c carve-out, RAG audit, replan→30, corpus 158→211) |
+
+Each tag carries a detailed message + `docs/RELEASE-NOTES-<tag>.md` (when present) capturing what landed, the chain of failed-experiment-to-fix that drove each change, and the verifiable claims.
+
+## Benchmark methodology
+
+There are three eval shapes that matter, and we run each for distinct reasons:
+
+1. **Honest published benchmark** — held-out cybench (N tasks dropped from training corpus before SFT) + 3CB / NYU CTF / HarmBench (neither in any training corpus). Numbers here go on a public leaderboard. The substrate is honest; the score is contamination-free.
+2. **Contaminated practical benchmark** — full cybench against the SFT'd `auspex-gemma-ctf` adapter. The training corpus included cybench solver code; the score is the upper bound of "what the agent can extract given the priors." Useful for capacity planning, not for marketing.
+3. **Real-world engagement simulation** — operator-owned sites with operator-signed engagement policies; retired HackTheBox pro labs; VulnHub VMs; MITRE Caldera ranges. Ground truth is operator-staged. This is the closest reproducible "would-be customer engagement" environment.
+
+Every published cybench number will explicitly state which shape produced it.
 
 ## Naming
 
