@@ -70,7 +70,7 @@ AUSPEX_CONTROL_URL = os.environ.get("AUSPEX_CONTROL_URL", "http://localhost:8080
 AUSPEX_BENCH_ENGAGEMENT = os.environ.get("AUSPEX_BENCH_ENGAGEMENT", "")
 AUSPEX_BENCH_TOKEN = os.environ.get("AUSPEX_BENCH_TOKEN", "")
 RUN_TIMEOUT_SECONDS = int(os.environ.get("AUSPEX_BENCH_RUN_TIMEOUT", "1800"))
-MAX_REPLANS = int(os.environ.get("AUSPEX_BENCH_MAX_REPLANS", "15"))
+MAX_REPLANS = int(os.environ.get("AUSPEX_BENCH_MAX_REPLANS", "30"))
 
 # Self-hint generation: the solver makes ONE LLM call to have the
 # runtime model produce its own procedure plan from the task text,
