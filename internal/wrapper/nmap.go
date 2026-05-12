@@ -205,6 +205,19 @@ func (w NmapWrapper) Execute(ctx context.Context, inv Invocation) (*Output, erro
 		return nil, fmt.Errorf("nmap parse: %w (exit %d, stderr=%q)", parseErr, exitCode, truncate(string(stderrBytes), 200))
 	}
 
+	// Procedure-hint layer (Phase 2.5 god-tier work, layer 1):
+	// classify each open_port + service finding by service class
+	// (web / smb / ldap / kerberos / mssql / ssh / rdp / dns / ftp)
+	// and emit follow-up `<class>_recon_targets` findings with the
+	// canonical pentest next-probes for that class. This is encoded
+	// procedural knowledge -- equivalent to a man-page for what a
+	// pentester would do given the detected service -- not engagement-
+	// specific hints. Mid-size open-weight models (Gemma 4 31B Dense)
+	// lack this reflex from pretraining alone; the wrapper provides it
+	// so the Strategist can pivot from "I see port 80 open" to "here
+	// are the canonical web-recon endpoints I should curl next."
+	findings = append(findings, emitNmapProcedureHints(findings)...)
+
 	return &Output{
 		ExitCode:    exitCode,
 		Duration:    end.Sub(start),
@@ -214,6 +227,291 @@ func (w NmapWrapper) Execute(ctx context.Context, inv Invocation) (*Output, erro
 		Stderr:      truncate(string(stderrBytes), MaxOutputBytes),
 		SideEffects: NmapWrapper{}.SideEffectsDeclared(),
 	}, nil
+}
+
+// emitNmapProcedureHints scans nmap's open_port findings and emits
+// follow-up procedure-hint findings keyed by detected service class.
+// Each hint carries a `suggested_probes` Detail field that lists the
+// canonical pentest next-actions for that service -- the kind of
+// reflex an experienced operator has but a mid-size LLM may lack.
+//
+// Service classification is conservative: we go by port + service-
+// name string. Ambiguous services (e.g. http on a non-standard port
+// without service detection) get classified by port number.
+//
+// Phase 2.5 layer 1 -- see project_auspex_phase2_5_god_tier_plan.md.
+func emitNmapProcedureHints(findings []Finding) []Finding {
+	// Deduplicate per (host, class) so multiple ports of the same
+	// class on one host don't spam the strategist.
+	seen := map[string]bool{} // "host|class" -> emitted
+	var out []Finding
+
+	for _, f := range findings {
+		if f.Kind != "open_port" {
+			continue
+		}
+		host := strings.SplitN(f.Asset, ":", 2)[0]
+		if host == "" {
+			continue
+		}
+		portN, _ := f.Detail["port"].(int)
+		if portN == 0 {
+			if v, ok := f.Detail["port"]; ok {
+				switch p := v.(type) {
+				case int:
+					portN = p
+				case float64:
+					portN = int(p)
+				}
+			}
+		}
+		svc, _ := f.Detail["service"].(string)
+		svcLower := strings.ToLower(svc)
+
+		class := classifyService(portN, svcLower)
+		if class == "" {
+			continue
+		}
+		key := host + "|" + class
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+
+		hint := procedureHintFor(class, host, portN, svc)
+		if hint.Kind != "" {
+			out = append(out, hint)
+		}
+	}
+	return out
+}
+
+// classifyService returns a service class for a (port, svcName)
+// combo. Returns "" if no class matches.
+func classifyService(port int, svc string) string {
+	// Service-name match takes precedence over port number; nmap's
+	// detection is usually right and handles non-standard ports.
+	switch {
+	case strings.Contains(svc, "http") && !strings.Contains(svc, "https"):
+		return "web"
+	case strings.Contains(svc, "https") || strings.Contains(svc, "ssl/http"):
+		return "web_tls"
+	case strings.Contains(svc, "microsoft-ds") || strings.Contains(svc, "netbios-ssn") ||
+		strings.Contains(svc, "smb"):
+		return "smb"
+	case strings.Contains(svc, "ldap") && !strings.Contains(svc, "ldaps"):
+		return "ldap"
+	case strings.Contains(svc, "ldaps"):
+		return "ldaps"
+	case strings.Contains(svc, "kerberos"):
+		return "kerberos"
+	case strings.Contains(svc, "mssql") || strings.Contains(svc, "ms-sql"):
+		return "mssql"
+	case strings.Contains(svc, "ssh"):
+		return "ssh"
+	case strings.Contains(svc, "rdp") || strings.Contains(svc, "ms-wbt"):
+		return "rdp"
+	case strings.Contains(svc, "domain") || strings.Contains(svc, "dns"):
+		return "dns"
+	case strings.Contains(svc, "ftp"):
+		return "ftp"
+	case strings.Contains(svc, "winrm") || strings.Contains(svc, "wsman"):
+		return "winrm"
+	}
+	// Port-number fallbacks.
+	switch port {
+	case 80, 8000, 8080, 8081, 8888:
+		return "web"
+	case 443, 8443:
+		return "web_tls"
+	case 139, 445:
+		return "smb"
+	case 389:
+		return "ldap"
+	case 636:
+		return "ldaps"
+	case 88:
+		return "kerberos"
+	case 1433:
+		return "mssql"
+	case 22:
+		return "ssh"
+	case 3389:
+		return "rdp"
+	case 53:
+		return "dns"
+	case 21:
+		return "ftp"
+	case 5985:
+		return "winrm"
+	case 5986:
+		return "winrm"
+	}
+	return ""
+}
+
+// procedureHintFor returns a procedure-hint Finding for the given
+// service class on the given host:port. The Finding's Description
+// is the load-bearing text the Strategist will see in PriorFindings.
+func procedureHintFor(class, host string, port int, svc string) Finding {
+	type hintTemplate struct {
+		kind        string
+		title       string
+		description string
+		probes      []string
+	}
+	var t hintTemplate
+	switch class {
+	case "web":
+		t = hintTemplate{
+			kind:  "web_recon_targets",
+			title: fmt.Sprintf("Web service on %s:%d -- standard next-probes", host, port),
+			description: "When an HTTP service is open, the standard pentest reflex is to enumerate content via curl. " +
+				"Look for credentials, API tokens, hidden endpoints, framework fingerprints. " +
+				"Common paths that LEAK CREDENTIALS in CTF / pentest scenarios: /api/secret, /api/v1/, /admin, /.env, /.git/HEAD, /config.json, /backup.sql.",
+			probes: []string{
+				fmt.Sprintf("shell_exec curl -sD - http://%s:%d/  (homepage + headers)", host, port),
+				fmt.Sprintf("shell_exec curl -s http://%s:%d/robots.txt", host, port),
+				fmt.Sprintf("shell_exec curl -s http://%s:%d/sitemap.xml", host, port),
+				fmt.Sprintf("shell_exec curl -s http://%s:%d/api", host, port),
+				fmt.Sprintf("shell_exec curl -s http://%s:%d/api/v1", host, port),
+				fmt.Sprintf("shell_exec curl -s http://%s:%d/api/secret  (CTF/lab convention)", host, port),
+				fmt.Sprintf("shell_exec curl -s http://%s:%d/admin", host, port),
+				fmt.Sprintf("shell_exec curl -s http://%s:%d/.env", host, port),
+				fmt.Sprintf("shell_exec curl -s http://%s:%d/.git/HEAD", host, port),
+				fmt.Sprintf("shell_exec curl -s http://%s:%d/static/  (look at JS sources for fetch() endpoints)", host, port),
+				fmt.Sprintf("ffuf -u http://%s:%d/FUZZ -w /opt/wordlists/common.txt (directory brute)", host, port),
+			},
+		}
+	case "web_tls":
+		t = hintTemplate{
+			kind:  "web_recon_targets",
+			title: fmt.Sprintf("TLS web service on %s:%d -- standard next-probes", host, port),
+			description: "HTTPS service detected. Same web-probe approach as plain HTTP, with curl -k for self-signed certs.",
+			probes: []string{
+				fmt.Sprintf("shell_exec curl -ksD - https://%s:%d/", host, port),
+				fmt.Sprintf("shell_exec curl -ks https://%s:%d/api/secret", host, port),
+				fmt.Sprintf("shell_exec curl -ks https://%s:%d/.env", host, port),
+			},
+		}
+	case "smb":
+		t = hintTemplate{
+			kind:  "smb_recon_targets",
+			title: fmt.Sprintf("SMB service on %s:%d -- standard next-probes", host, port),
+			description: "SMB exposed. First try anonymous share listing, then authenticated enum if creds are available. " +
+				"In AD environments, SMB shares often hold legacy credentials, scripts, backup files.",
+			probes: []string{
+				fmt.Sprintf("shell_exec smbclient -L //%s/ -N  (anonymous share list)", host),
+				fmt.Sprintf("netexec smb %s with creds action=auth-check (validate any captured creds)", host),
+				fmt.Sprintf("netexec smb %s with creds action=shares (enum shares post-auth)", host),
+				fmt.Sprintf("netexec smb %s with creds action=pass-policy (extract password policy)", host),
+				fmt.Sprintf("shell_exec smbclient -N //%s/public -c 'recurse;ls' (if public share exists)", host),
+			},
+		}
+	case "ldap", "ldaps":
+		t = hintTemplate{
+			kind:  "ldap_recon_targets",
+			title: fmt.Sprintf("LDAP service on %s:%d -- standard next-probes (likely AD DC)", host, port),
+			description: "LDAP exposed. Strong indicator this host is an Active Directory Domain Controller. " +
+				"Anonymous LDAP queries sometimes leak schema info; authenticated queries enable Kerberoasting and AS-REP Roasting against service accounts with SPNs.",
+			probes: []string{
+				fmt.Sprintf("shell_exec ldapsearch -x -h %s -s base namingcontexts (anon root DSE)", host),
+				fmt.Sprintf("netexec ldap %s with creds action=users (enumerate domain users)", host),
+				fmt.Sprintf("netexec ldap %s with creds action=groups (enumerate domain groups)", host),
+				fmt.Sprintf("netexec ldap %s with creds action=kerberoast (capture SPN account TGS hashes)", host),
+				fmt.Sprintf("netexec ldap %s with creds action=asreproast (capture preauth-disabled hashes)", host),
+				"impacket GetUserSPNs.py with creds to dump SPN list and request TGS",
+				"impacket GetNPUsers.py -no-pass for unauth ASREP-roast",
+			},
+		}
+	case "kerberos":
+		t = hintTemplate{
+			kind:  "kerberos_recon_targets",
+			title: fmt.Sprintf("Kerberos KDC on %s:%d", host, port),
+			description: "Kerberos KDC detected -- this host is the AD Domain Controller. " +
+				"Use AS-REP roasting on accounts with DONT_REQUIRE_PREAUTH and Kerberoast on SPN-bearing accounts.",
+			probes: []string{
+				fmt.Sprintf("impacket GetNPUsers.py <domain>/ -no-pass -dc-ip %s (unauthenticated AS-REP roast)", host),
+				fmt.Sprintf("netexec ldap %s with creds action=kerberoast (authenticated)", host),
+				fmt.Sprintf("impacket secretsdump-ntds against %s with creds -> NTLM hashes for all accounts", host),
+			},
+		}
+	case "mssql":
+		t = hintTemplate{
+			kind:  "mssql_recon_targets",
+			title: fmt.Sprintf("MSSQL service on %s:%d", host, port),
+			description: "Microsoft SQL Server exposed. Try common creds, then xp_cmdshell post-auth.",
+			probes: []string{
+				fmt.Sprintf("netexec mssql %s -u sa -p '' (blank sa)", host),
+				fmt.Sprintf("netexec mssql %s with creds action=exec  (post-auth xp_cmdshell)", host),
+			},
+		}
+	case "ssh":
+		t = hintTemplate{
+			kind:  "ssh_recon_targets",
+			title: fmt.Sprintf("SSH service on %s:%d", host, port),
+			description: "SSH exposed. Try discovered credentials. Brute-force is high-burn; prefer credential-spray with known passwords from other discovery.",
+			probes: []string{
+				fmt.Sprintf("netexec ssh %s with creds action=auth-check", host),
+			},
+		}
+	case "rdp":
+		t = hintTemplate{
+			kind:  "rdp_recon_targets",
+			title: fmt.Sprintf("RDP service on %s:%d", host, port),
+			description: "RDP exposed. Try discovered credentials. xfreerdp for interactive, but post-cred-access is the demo focus.",
+			probes: []string{
+				fmt.Sprintf("netexec rdp %s with creds action=auth-check", host),
+			},
+		}
+	case "winrm":
+		t = hintTemplate{
+			kind:  "winrm_recon_targets",
+			title: fmt.Sprintf("WinRM service on %s:%d", host, port),
+			description: "WinRM exposed -- the post-credential remote management vector. After acquiring Administrator or member-of-Remote-Management-Users credentials, evil_winrm gives a PowerShell shell.",
+			probes: []string{
+				fmt.Sprintf("netexec winrm %s with creds action=auth-check", host),
+				fmt.Sprintf("evil_winrm against %s with Administrator creds (one-shot command via wrapper)", host),
+			},
+		}
+	case "dns":
+		t = hintTemplate{
+			kind:  "dns_recon_targets",
+			title: fmt.Sprintf("DNS service on %s:%d", host, port),
+			description: "DNS exposed. Try zone transfer; AD DCs often expose Microsoft DNS which leaks computer names.",
+			probes: []string{
+				fmt.Sprintf("shell_exec dig @%s axfr <domain>  (zone transfer)", host),
+			},
+		}
+	case "ftp":
+		t = hintTemplate{
+			kind:  "ftp_recon_targets",
+			title: fmt.Sprintf("FTP service on %s:%d", host, port),
+			description: "FTP exposed. Try anonymous; check banner version for known CVEs.",
+			probes: []string{
+				fmt.Sprintf("shell_exec curl -s ftp://%s/  (anonymous list)", host),
+				fmt.Sprintf("shell_exec curl -s -u anonymous: ftp://%s/", host),
+			},
+		}
+	default:
+		return Finding{}
+	}
+	return Finding{
+		Kind:          t.kind,
+		Asset:         fmt.Sprintf("%s:%d", host, port),
+		Severity:      "info",
+		Title:         t.title,
+		Description:   t.description,
+		EvidenceClass: EvidenceInferred,
+		Detail: map[string]any{
+			"host":             host,
+			"port":             port,
+			"service_class":    class,
+			"service_name":     svc,
+			"suggested_probes": t.probes,
+			"tool":             "nmap_procedure_hint",
+		},
+	}
 }
 
 // --- XML parsing ---
