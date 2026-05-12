@@ -1,3 +1,31 @@
+// Package policy contains auspex's Go-side interop types for the
+// signet engagement-policy schema.
+//
+// The canonical implementation of signet is the Apache 2.0 Python
+// package signet-sign:
+//
+//	source: https://github.com/jeranaias/signet
+//	PyPI:   https://pypi.org/project/signet-sign/
+//	docs:   https://jeranaias.github.io/signet/
+//
+// signet is a separate project with its own runtime, release
+// cadence, and contributor base. auspex is the first first-class
+// consumer of signet's full pipeline; see
+// docs/04-SIGNET-INTEGRATION.md for the integration contract.
+//
+// Because signet is Python and auspex is Go, this package
+// re-declares signet's wire-format types in Go so the auspex
+// runtime can produce, sign, verify, and consume
+// signet-compatible engagement.signet.yaml artifacts without
+// invoking the Python runtime. Types here MUST track signet's
+// upstream schema. When signet's schema changes, sync this file
+// before depending on the new behavior.
+//
+// Custom checks auspex contributes (OOSAddressCheck,
+// EngagementWindowCheck, ROEViolationCheck,
+// AmendmentAuthorityCheck, AmendmentInFlightCheck, hardenings of
+// ToolCallInspectorCheck / ScopeDriftCheck) ship upstream as the
+// signet.plugins.auspex package.
 package policy
 
 import "time"

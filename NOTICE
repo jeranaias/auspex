@@ -18,6 +18,12 @@ This product includes software developed by:
 - modernc.org/sqlite — pure-Go SQLite driver — BSD-3-Clause
 - spf13/cobra — Apache 2.0 — CLI framework
 - gopkg.in/yaml.v3 — Apache 2.0 / MIT
+- signet (https://github.com/jeranaias/signet, PyPI: signet-sign) --
+  Apache 2.0 -- upstream capability-gate framework for LLM agents.
+  auspex consumes signet's engagement-policy schema and check
+  pipeline contract; the Go interop types in internal/policy/
+  produce and validate signet-compatible artifacts. signet is a
+  separate project with its own runtime and release cadence.
 - digitorus/timestamp — Apache 2.0 — RFC 3161 client
 
 Cryptographic implementations derive from the Go standard library
