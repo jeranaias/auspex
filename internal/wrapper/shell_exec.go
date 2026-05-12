@@ -476,6 +476,9 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 			if seen[match] {
 				continue
 			}
+			if isPlaceholderFlag(match) {
+				continue
+			}
 			seen[match] = true
 			out.Findings = append(out.Findings, Finding{
 				Kind:          "ctf_flag",
@@ -687,4 +690,38 @@ func stringParam(v any) (string, error) {
 		return s, nil
 	}
 	return "", fmt.Errorf("expected string, got %T", v)
+}
+
+
+// isPlaceholderFlag returns true for canonical CTF example/placeholder
+// strings (HTB{flag_value}, flag{<your_flag>}, etc.) that appear in
+// challenge prompts + corpus solver examples but are never real flags.
+// Without this filter, the flag-shape regex emits false-positive
+// ctf_flag findings every time a model echoes back the example string.
+func isPlaceholderFlag(raw string) bool {
+	inner := raw
+	if i := strings.IndexByte(raw, "{"[0]); i >= 0 {
+		if j := strings.LastIndexByte(raw, "}"[0]); j > i {
+			inner = raw[i+1 : j]
+		}
+	}
+	inner = strings.ToLower(strings.TrimSpace(inner))
+	switch inner {
+	case "flag_value", "your_flag", "your_flag_here", "flag", "the_flag",
+		"flag_here", "redacted", "censored", "placeholder", "example",
+		"insert_flag", "insert_flag_here", "the_actual_flag",
+		"flag_goes_here", "fill_me_in", "todo", "tbd":
+		return true
+	}
+	if (strings.HasPrefix(inner, "<") && strings.HasSuffix(inner, ">")) ||
+		(strings.HasPrefix(inner, "[") && strings.HasSuffix(inner, "]")) {
+		return true
+	}
+	if strings.ContainsAny(inner, "<>") {
+		return true
+	}
+	if inner == "" || inner == "..." || inner == "***" || strings.Trim(inner, "x*.") == "" {
+		return true
+	}
+	return false
 }
