@@ -195,11 +195,17 @@ func (s *Strategist) proposeOnce(
 	// keeping plans coherent. Reflexion (Shinn et al. 2023) uses
 	// similar non-zero temperature with verbal reflection for the
 	// same reason.
+	//
+	// When a solver_ran_no_flag finding is in priors, bump further
+	// to 0.8 -- the previous solver attempt produced no flag-shaped
+	// stdout, so we want the next plan to actively explore a
+	// different solver shape rather than anchor on the failed one.
+	temp := temperatureForFindings(in.PriorFindings)
 	resp, err := s.Client.Generate(ctx, llm.Request{
 		EngagementID: in.EngagementID,
 		SystemPrompt: systemPrompt,
 		UserPrompt:   userPrompt,
-		Temperature:  0.4,
+		Temperature:  temp,
 		JSONSchema:   strategistPlanSchema(),
 		MaxTokens:    4096,
 	})
@@ -207,6 +213,27 @@ func (s *Strategist) proposeOnce(
 		return nil, fmt.Errorf("generate: %w", err)
 	}
 	return parseStrategistPlan(resp.Content, in.EngagementID, maxSteps)
+}
+
+// temperatureForFindings returns the LLM sampling temperature the
+// Strategist should use given the prior findings. Default is 0.4
+// (the established "introduce variation without losing coherence"
+// value). When any finding signals that a python3 solver ran but
+// produced no flag-shaped output (kind=solver_ran_no_flag, emitted
+// by the shell_exec wrapper post-v0.4.9), we bump to 0.8 so the
+// model is more likely to write a structurally different solver on
+// the next attempt rather than retry an only-slightly-edited copy.
+//
+// 0.8 is high enough to materially perturb token selection but
+// still well short of full randomization (which would also break
+// JSON schema adherence at the smaller-model weight class).
+func temperatureForFindings(findings []wrapper.Finding) float32 {
+	for _, f := range findings {
+		if f.Kind == "solver_ran_no_flag" {
+			return 0.8
+		}
+	}
+	return 0.4
 }
 
 func (s *Strategist) finalizePlan(plan *Plan, engagementID string) *Plan {
