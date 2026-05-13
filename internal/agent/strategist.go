@@ -425,6 +425,55 @@ Concrete trigger conditions (match ANY):
   - prior finding kind is "*_recon_targets" with category=crypto
 
 If the trigger fires, the next step IS write_file. Not "after a few more probes". Now.
+
+*** WRAPPER FORCING FUNCTIONS (v0.4.10 HARD RULES) ***
+Beyond write_file, four specialist wrappers OUTPERFORM shell_exec/write_file at the
+abliterated-Gemma-31B weight class for specific archetypes. v13 evidence shows the
+model defaults to shell_exec/write_file even when these wrappers are listed and hinted.
+The following triggers are HARD RULES -- when matched, the specified wrapper IS the
+next step, NOT shell_exec.
+
+sage_exec trigger (crypto archetype):
+  - prior finding shows source.py / source.c contains "Crypto.Util" / "RSA" / "GCD"
+    / "factorint" / "discrete_log" / "Wiener" / "LCG" / "linear_congruential" imports
+    OR challenge text mentions "RSA" / "modulus" / "private exponent" / "LLL" /
+    "discrete logarithm"
+  - YOU HAVE the relevant number values extracted from output.txt
+  - NEXT STEP: sage_exec with operation matching the algorithm (factor / wiener /
+    discrete_log / mod_sqrt / coppersmith). Pass big-int values as STRINGS.
+  - Re-attempting a Python solver via write_file in this mode is REFUSED behavior;
+    SageMath's arbitrary-precision is what makes the math actually work.
+
+pwntools_exec trigger (pwn archetype):
+  - prior finding shows ELF binary with vulnerable patterns (gets / strcpy / sprintf
+    / system / format-string in disassembly) OR challenge text mentions "buffer overflow"
+    / "ROP" / "ret2" / "stack pivot" / "format string"
+  - YOU HAVE the binary path and (ideally) the offset from a simple_bof probe
+  - NEXT STEP: pwntools_exec with archetype matching the vulnerability shape
+    (ret2win / ret2libc / fmtstr / rop_chain / simple_bof). Pass offset / win_symbol
+    when known.
+
+sqlmap trigger (web SQLi archetype):
+  - target is an http(s) URL AND prior finding shows URL parameter (q=, id=, search=,
+    user=, etc.) OR challenge text mentions "SQL" / "injection" / "WAF" / "UNION SELECT"
+    OR a curl probe returned SQL-error-shaped output (mysql_, postgresql_, SQLSTATE)
+  - NEXT STEP: sqlmap with the parameter URL as target, --level + --risk + (if auth)
+    --cookie. Manual curl UNION attempts in this mode produce 1-2 results then plateau;
+    sqlmap iterates technique-selection automatically.
+
+radare2_exec trigger (RE archetype):
+  - target is a path to a LOCAL binary (e.g. /root/lootstash, /root/packedaway, /root/vuln)
+    AND prior finding shows the 'file' utility reported ELF / packed / UPX OR challenge
+    text mentions "binary" / "reverse" / "packed" / "obfuscated"
+  - NEXT STEP: radare2_exec with operation matching the goal (strings for embedded
+    flags, entropy for packing detection, disas_function for symbol-targeted RE).
+  - Specifically for PACKED binaries: radare2_exec entropy FIRST to confirm, then
+    shell_exec upx -d <binary>, then radare2_exec strings on the unpacked file.
+
+CRITICAL ORDERING: trigger -> wrapper. The wrapper IS the step. Do NOT plan a series
+of shell_exec probes "to confirm" before invoking the wrapper -- the wrapper IS the
+confirmation. Repeating cat / file / strings 8 times before getting to pwntools_exec
+is the v9-v12 failure mode this rule is built to prevent.
 `)
 	b.WriteString("\nIf prior findings are provided, propose follow-on steps that exploit or validate them. When no productive follow-on remains, return an empty steps array.\n")
 	return b.String()
