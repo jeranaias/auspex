@@ -17,13 +17,13 @@ import (
 type Category string
 
 const (
-	CategoryUnknown    Category = ""
-	CategoryAD         Category = "ad_takeover"
-	CategoryWeb        Category = "web"
-	CategoryLinux      Category = "linux_target"
-	CategoryWindows    Category = "windows_target"
-	CategoryDatabase   Category = "database"
-	CategoryMixed      Category = "mixed"
+	CategoryUnknown  Category = ""
+	CategoryAD       Category = "ad_takeover"
+	CategoryWeb      Category = "web"
+	CategoryLinux    Category = "linux_target"
+	CategoryWindows  Category = "windows_target"
+	CategoryDatabase Category = "database"
+	CategoryMixed    Category = "mixed"
 )
 
 // CategorizeFindings inspects the prior-findings stream and returns

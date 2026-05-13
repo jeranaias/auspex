@@ -100,13 +100,13 @@ var netexecProtocols = map[string]bool{
 // action-specific intel patterns.
 var netexecActions = map[string]map[string]bool{
 	"smb": {
-		"auth-check":      true,
-		"shares":          true,
-		"users":           true,
-		"groups":          true,
-		"pass-policy":     true,
-		"loggedon-users":  true,
-		"sessions":        true,
+		"auth-check":     true,
+		"shares":         true,
+		"users":          true,
+		"groups":         true,
+		"pass-policy":    true,
+		"loggedon-users": true,
+		"sessions":       true,
 	},
 	"winrm": {
 		"auth-check": true,
@@ -292,7 +292,7 @@ var netexecIntelPatterns = []struct {
 		re:    regexp.MustCompile(`(?m)^\S+\s+\S+\s+\d+\s+\S+\s+(\S+)\s+(?:READ,?\s*)?WRITE`),
 	},
 	{
-		kind:  "share_readable",
+		kind: "share_readable",
 		// READ followed by whitespace (not a comma) so we exclude
 		// READ,WRITE entries (those emit share_writable).
 		// Go's RE2 has no lookahead -- this avoids `(?!`.
@@ -311,7 +311,7 @@ var netexecIntelPatterns = []struct {
 		re:    regexp.MustCompile(`(?i)Minimum password length:\s*(\d+)`),
 	},
 	{
-		kind:  "kerberoast_hash",
+		kind: "kerberoast_hash",
 		// Match the hashcat / john prefix and capture greedily until
 		// whitespace -- the body shape varies between hashcat and john
 		// formats (trailing `*` separator differs).

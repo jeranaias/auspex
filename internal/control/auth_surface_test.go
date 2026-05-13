@@ -27,9 +27,9 @@ func TestAuthSurface_ProtectedEndpointsRequireToken(t *testing.T) {
 	// (method, path, expectStatusFamily)
 	// expect-status families: 401 for protected, 200 for public
 	cases := []struct {
-		name      string
-		method    string
-		path      string
+		name       string
+		method     string
+		path       string
 		mustReject bool
 	}{
 		// public surface

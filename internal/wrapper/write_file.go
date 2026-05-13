@@ -304,7 +304,7 @@ func (w WriteFileWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 
 // resolvePath enforces the path policy:
 //   - relative path -> joined to engagement workspace (host mode)
-//                     OR rejected (sandbox mode -- ambiguous semantics)
+//     OR rejected (sandbox mode -- ambiguous semantics)
 //   - absolute path -> must start with an allowed prefix, no `..`
 func (w WriteFileWrapper) resolvePath(inv Invocation) (string, error) {
 	pathV, ok := inv.Params["path"]
