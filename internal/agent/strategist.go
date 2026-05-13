@@ -102,6 +102,7 @@ var defaultStrategistTools = []string{
 	"bloodhound",
 	"evil_winrm",
 	"write_file",
+	"pwntools_exec",
 }
 
 // Name returns the agent identifier.
