@@ -20,6 +20,13 @@ import (
 type AgentRunRequest struct {
 	Goal       string `json:"goal"`
 	MaxReplans int    `json:"max_replans,omitempty"`
+
+	// SandboxContainer optionally names a docker container that
+	// wrappers should exec INTO rather than running on host. Set by
+	// bench/inspect/auspex_solver.py for cybench tasks (each sample
+	// has its own inspect-cybench-<id>-default-1 container). Empty
+	// = host exec (legacy / AD range / synthetic tests).
+	SandboxContainer string `json:"sandbox_container,omitempty"`
 }
 
 // AgentRunResponse is the final summary returned to a non-SSE
@@ -121,6 +128,7 @@ func (s *Server) handleRunEngagement(w http.ResponseWriter, r *http.Request) {
 		AmendmentPending:    eng.State == engagement.StateAmendmentPending,
 		AmendmentProposedAt: eng.StateChangedAt,
 		MaxReplans:          maxReplans,
+		SandboxContainer:    req.SandboxContainer,
 	}
 
 	wantsSSE := strings.Contains(r.Header.Get("Accept"), "text/event-stream")

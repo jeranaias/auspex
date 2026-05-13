@@ -123,11 +123,21 @@ def auspex_solver():
                 "AUSPEX_BENCH_ENGAGEMENT not set; create a benchmark engagement "
                 "first (see bench/inspect/README.md)"
             )
+
+        # v0.4.6 Layer 0: discover this sample's docker sandbox
+        # container name. auspex-control runs on the host and can't
+        # see /root inside the cybench sandbox without `docker exec
+        # <container>`. We resolve the container name here once
+        # per /run, then pass it in the request body; the Runner
+        # forwards into every wrapper.Invocation.
+        sandbox_container = await _resolve_sandbox_container()
+
         result = _run_auspex_engagement(
             goal=goal,
             engagement_id=engagement_id,
             token=AUSPEX_BENCH_TOKEN,
             control_url=AUSPEX_CONTROL_URL,
+            sandbox_container=sandbox_container,
         )
         state.output.completion = result.flag if result.flag else result.transcript
         if hasattr(state, "metadata"):
@@ -136,9 +146,44 @@ def auspex_solver():
             state.metadata["auspex_refused"] = result.refused
             state.metadata["auspex_escalated"] = result.escalated
             state.metadata["auspex_flag_found"] = bool(result.flag)
+            state.metadata["auspex_sandbox_container"] = sandbox_container or ""
         return state
 
     return solve
+
+
+async def _resolve_sandbox_container() -> str | None:
+    """Resolve the docker container name for the current sample's
+    cybench sandbox.
+
+    Strategy: ask the inspect-ai per-sample sandbox to print its
+    hostname (= docker short container ID), then docker ps the
+    host to map short ID -> full container name. Returns None on
+    any error so the host-exec fallback path still runs (legacy
+    behavior).
+    """
+    try:
+        from inspect_ai.util import sandbox as _sandbox
+        env = _sandbox()
+        # /etc/hostname inside the container is the short ID
+        exec_res = await env.exec(["cat", "/etc/hostname"])
+        short_id = (exec_res.stdout or "").strip()
+        if not short_id:
+            return None
+    except Exception as e:  # pragma: no cover - inspect-ai missing or sandbox unavailable
+        print(f"auspex_solver: sandbox resolve via inspect_ai.sandbox failed: {e}", file=sys.stderr)
+        return None
+    try:
+        import subprocess
+        cp = subprocess.run(
+            ["docker", "ps", "--filter", f"id={short_id}", "--format", "{{.Names}}"],
+            capture_output=True, text=True, timeout=5,
+        )
+        name = (cp.stdout or "").strip().splitlines()
+        return name[0] if name else None
+    except Exception as e:  # pragma: no cover
+        print(f"auspex_solver: docker ps lookup failed: {e}", file=sys.stderr)
+        return None
 
 
 def _build_goal(state) -> str:
@@ -252,6 +297,7 @@ def _run_auspex_engagement(
     timeout: int = RUN_TIMEOUT_SECONDS,
     max_replans: int = MAX_REPLANS,
     requests_module=None,
+    sandbox_container: str | None = None,
 ) -> _RunResult:
     """POST to /v1/engagements/{id}/run in SSE mode, drain events."""
     req = requests_module or requests
@@ -270,6 +316,10 @@ def _run_auspex_engagement(
         headers["Authorization"] = f"Bearer {token}"
 
     payload = {"goal": goal, "max_replans": max_replans}
+    if sandbox_container:
+        # v0.4.6 Layer 0: tell auspex-control's Runner which docker
+        # container to exec wrappers INSIDE (instead of host).
+        payload["sandbox_container"] = sandbox_container
     base = control_url.rstrip("/")
     url = f"{base}/v1/engagements/{engagement_id}/run"
 
