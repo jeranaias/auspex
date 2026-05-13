@@ -104,6 +104,7 @@ var defaultStrategistTools = []string{
 	"write_file",
 	"pwntools_exec",
 	"sage_exec",
+	"sqlmap",
 }
 
 // Name returns the agent identifier.
