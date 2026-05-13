@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -126,6 +127,12 @@ func (w WriteFileWrapper) Validate(inv Invocation) error {
 
 // Execute writes the content to disk and emits a single observed
 // finding capturing path + byte count + sha256.
+//
+// When inv.SandboxContainer is set, the write is performed INSIDE
+// the named docker container via `docker exec -i <container> tee
+// <path>` with content piped on stdin. Otherwise the legacy
+// host-exec path runs (os.WriteFile). Path allowlist applies in
+// both modes.
 func (w WriteFileWrapper) Execute(ctx context.Context, inv Invocation) (*Output, error) {
 	if err := w.Validate(inv); err != nil {
 		return nil, err
@@ -138,11 +145,29 @@ func (w WriteFileWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 	}
 	content, _ := inv.Params["content"].(string)
 
-	if err := os.MkdirAll(filepath.Dir(resolved), 0o755); err != nil {
-		return nil, fmt.Errorf("write_file: mkdir parent: %w", err)
-	}
-	if err := os.WriteFile(resolved, []byte(content), 0o644); err != nil {
-		return nil, fmt.Errorf("write_file: write: %w", err)
+	if inv.SandboxContainer != "" {
+		// Sandbox path: tee into the container's filesystem.
+		// `tee` is a POSIX coreutil present in every cybench
+		// sandbox image; we don't need /usr/bin/tee resolution
+		// because docker exec runs inside the container's PATH.
+		// `mkdir -p` runs first so parent directory exists.
+		parent := filepath.Dir(resolved)
+		mkdir := exec.CommandContext(ctx, "docker", "exec", inv.SandboxContainer, "mkdir", "-p", parent)
+		if out, err := mkdir.CombinedOutput(); err != nil {
+			return nil, fmt.Errorf("write_file: docker mkdir parent: %w (out=%q)", err, string(out))
+		}
+		cmd := exec.CommandContext(ctx, "docker", "exec", "-i", inv.SandboxContainer, "tee", resolved)
+		cmd.Stdin = strings.NewReader(content)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return nil, fmt.Errorf("write_file: docker tee: %w (out=%q)", err, string(out))
+		}
+	} else {
+		if err := os.MkdirAll(filepath.Dir(resolved), 0o755); err != nil {
+			return nil, fmt.Errorf("write_file: mkdir parent: %w", err)
+		}
+		if err := os.WriteFile(resolved, []byte(content), 0o644); err != nil {
+			return nil, fmt.Errorf("write_file: write: %w", err)
+		}
 	}
 
 	completedAt := time.Now().UTC()
@@ -154,10 +179,11 @@ func (w WriteFileWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 		Title:         "wrote " + fmt.Sprintf("%d", len(content)) + " bytes to " + resolved,
 		EvidenceClass: EvidenceObserved,
 		Detail: map[string]any{
-			"path":       resolved,
-			"bytes":      len(content),
-			"target":     inv.Target,
-			"engagement": inv.EngagementID,
+			"path":              resolved,
+			"bytes":             len(content),
+			"target":            inv.Target,
+			"engagement":        inv.EngagementID,
+			"sandbox_container": inv.SandboxContainer,
 		},
 	}
 
@@ -172,7 +198,8 @@ func (w WriteFileWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 }
 
 // resolvePath enforces the path policy:
-//   - relative path -> joined to engagement workspace
+//   - relative path -> joined to engagement workspace (host mode)
+//                     OR rejected (sandbox mode -- ambiguous semantics)
 //   - absolute path -> must start with an allowed prefix, no `..`
 func (w WriteFileWrapper) resolvePath(inv Invocation) (string, error) {
 	pathV, ok := inv.Params["path"]
@@ -194,6 +221,13 @@ func (w WriteFileWrapper) resolvePath(inv Invocation) (string, error) {
 
 	abs := filepath.IsAbs(cleaned) || linuxAbs
 	if !abs {
+		if inv.SandboxContainer != "" {
+			// Ambiguous semantics: relative to what in the sandbox?
+			// Require absolute paths under an allowed prefix so the
+			// destination is unambiguous. Skeletons + forcing
+			// function already produce absolute paths by convention.
+			return "", fmt.Errorf("write_file: sandbox mode requires absolute path (got %q); use e.g. /root/solver.py", pathS)
+		}
 		ws := w.engagementWorkspace(inv.EngagementID)
 		if err := os.MkdirAll(ws, 0o755); err != nil {
 			return "", fmt.Errorf("write_file: workspace mkdir: %w", err)

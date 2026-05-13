@@ -72,6 +72,14 @@ type Runner struct {
 	AmendmentPending    bool
 	AmendmentProposedAt time.Time
 
+	// SandboxContainer optionally names a docker container that
+	// wrappers should exec INTO rather than running on host. Used
+	// for cybench evals where the challenge filesystem lives inside
+	// per-sample inspect-cybench-<id>-default-1 containers. Empty
+	// preserves legacy host-exec for non-cybench engagements.
+	// Propagated into every wrapper.Invocation by executeStep.
+	SandboxContainer string
+
 	// MaxReplans caps re-plan attempts on refusal. Default 3.
 	MaxReplans int
 
@@ -359,12 +367,13 @@ func (r *Runner) executeStep(ctx context.Context, step Step, gateRes gate.Result
 		evidenceDir = "evidence/" + r.EngagementID + "/inv-" + step.StepID + "-" + time.Now().UTC().Format("150405.000000000")
 	}
 	inv := wrapper.Invocation{
-		EngagementID: r.EngagementID,
-		InvocationID: step.StepID,
-		Target:       step.Target,
-		Params:       step.Params,
-		Operator:     r.Caller,
-		EvidenceDir:  evidenceDir,
+		EngagementID:     r.EngagementID,
+		InvocationID:     step.StepID,
+		Target:           step.Target,
+		Params:           step.Params,
+		Operator:         r.Caller,
+		EvidenceDir:      evidenceDir,
+		SandboxContainer: r.SandboxContainer,
 	}
 	out, err := w.Execute(ctx, inv)
 	if err != nil {

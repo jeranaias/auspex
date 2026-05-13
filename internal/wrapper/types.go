@@ -52,6 +52,22 @@ type Invocation struct {
 	// nil, evidence is written unencrypted (back-compat for tests
 	// and demos that don't wire a key registry).
 	EncryptionKey []byte
+
+	// SandboxContainer optionally names a docker container to
+	// execute the wrapper INSIDE rather than on the host. When set,
+	// host-exec wrappers (shell_exec, write_file) prefix their
+	// command with `docker exec <SandboxContainer> ...` so the
+	// binary runs in the container's namespace + filesystem.
+	//
+	// Set by the bench/inspect/auspex_solver.py for per-sample
+	// cybench challenges (each sample gets its own sandbox container
+	// like inspect-cybench-<id>-default-1). Empty preserves legacy
+	// host-exec behavior for non-cybench engagements (AD range,
+	// synthetic tests, internal smokes).
+	//
+	// Allowlists on binaries / paths still apply to the inner
+	// command; only the exec namespace changes.
+	SandboxContainer string
 }
 
 // Output is the structured result of a wrapper invocation.
