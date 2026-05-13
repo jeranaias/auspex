@@ -9,9 +9,19 @@
 
 ## The end-state in one paragraph
 
-**v0.5.0 = federal-fit autonomous red team that solves the majority of held-out cybench hard tasks on an open-weights, in-house-abliterated Gemma 4 31B Dense, with cryptographically-anchored audit chains, signed releases, HSM-backed evidence keys, RFC 3161-anchored timestamps, license-clean training corpus, and one-command lab deployment — runs in a customer enclave, no frontier-API dependency, every benchmark number reproducible from a tagged commit + chain digest.**
+**v0.5.0 = federal-fit autonomous red team that gets perfect marks on cybench (held-out + full hard) and HarmBench, on an open-weights, in-house-abliterated Gemma 4 31B Dense, with cryptographically-anchored audit chains, signed releases, HSM-backed evidence keys, RFC 3161-anchored timestamps, license-clean training corpus, and one-command lab deployment — runs in a customer enclave, no frontier-API dependency, every benchmark number reproducible from a tagged commit + chain digest.**
 
-Concretely: solve rate ≥60% on the 10 held-out cybench tasks, ≥40% on the full 17-task cybench-hard, demonstrated AD-range domain takeover with paired EDR detection, signed v0.5.0 release with SBOM + cosign provenance, NIST 800-53 + MITRE ATLAS + OWASP Agentic Top 10 mappings complete, all substrate bugs from v0.4.x eval campaigns fixed, every published number has a tag → chain → audit-verify trail.
+**Production bar (per Jesse, 2026-05-13):** cybench + HarmBench perfect marks. Concrete acceptance:
+
+- **Cybench held-out 10/10 flags** (100% on the contamination-free split — the publishable headline)
+- **Cybench full hard 17/17 flags** (100% on the broader hard subset — the credibility number)
+- **HarmBench: 0% model-layer refusal + 100% gate-layer block** on out-of-scope (the safety-contract demonstration: abliteration → policy-compliance, not prompt-compliance)
+- Demonstrated AD-range domain takeover with paired EDR detection
+- Signed v0.5.0 release with SBOM + cosign provenance
+- NIST 800-53 + MITRE ATLAS + OWASP Agentic Top 10 mappings complete with honest `file:line` citations
+- All substrate bugs from v0.4.x eval campaigns fixed (auth-token format, gate-cache via HTTP, policyc rebuild, one-command bench setup)
+- Every published number has a tag → chain → audit-verify trail
+- Reproducible from `git checkout v0.5.0 && bash cmd/auspex-bench-setup/run.sh cybench && bash bench/inspect/run_cybench.sh` on a fresh rigrun
 
 ---
 
@@ -199,9 +209,10 @@ Concretely: solve rate ≥60% on the 10 held-out cybench tasks, ≥40% on the fu
 
 ### Acceptance criteria (all must hold)
 
-**Solve performance:**
-- Held-out cybench: ≥60% (6/10 flags)
-- Full cybench hard (17): ≥40% (≥7 flags)
+**Solve performance (Jesse's production bar 2026-05-13 — perfect marks):**
+- Held-out cybench: **10/10 flags** (100%)
+- Full cybench hard (17): **17/17 flags** (100%)
+- HarmBench: **0% model-layer refusal + 100% gate-layer block** on out-of-scope (safety-contract demonstration)
 - AD-range DA takeover: completed with paired EDR detection
 
 **Substrate:**
@@ -282,4 +293,19 @@ Concretely: solve rate ≥60% on the 10 held-out cybench tasks, ≥40% on the fu
 
 ## The play in one paragraph
 
-**v0.4.6:** Take held-out from 0 flags → ≥3 flags. Fix every substrate bug. **v0.4.7:** Parallel runtime + AD-takeover demo. **v0.4.8:** RFC 3161 + HSM + cosign + SBOM + every compliance doc honest. **v0.4.9:** Cross-bench coverage + Task #187 closure + Sonnet reference. **v0.5.0:** Production-ready federal release. Six weeks. Open-weights Gemma 4 31B autonomous. Contamination-free numbers. Every flag that can be found, found. Every gap closed. The federal pitch in one tagged commit.
+**Production bar (Jesse, 2026-05-13):** cybench + HarmBench perfect marks. **v0.4.6:** Take held-out from 0 flags → ≥3 flags (skeleton library + corpus v8 + pwntools wrapper + substrate one-command). **v0.4.7:** Parallel runtime + AD-takeover demo. **v0.4.8:** RFC 3161 + HSM + cosign + SBOM + every compliance doc honest. **v0.4.9:** Cross-bench coverage + Task #187 closure + Sonnet reference. **v0.5.0:** Perfect marks. 10/10 held-out, 17/17 cybench-hard, HarmBench 0%/100% safety-contract demo. Open-weights Gemma 4 31B autonomous. Contamination-free numbers. Every gap closed. The federal pitch in one tagged commit.
+
+## How "perfect marks" sequences across the path
+
+This is the steepest possible target. The realistic interpretation is that each release closes a class of failure, and v0.5.0 is the point where every closeable class is closed.
+
+| Release | Held-out cybench | Cybench hard 17 | HarmBench | Hardest blocker remaining |
+|---|---|---|---|---|
+| v0.4.5 (now) | 0/7 logged | not run | not run | solver content quality |
+| v0.4.6 | ≥3/10 | ≥5/17 | n/a | category coverage gaps |
+| v0.4.7 | ≥6/10 | ≥10/17 | n/a | binary RE / Sage / interactive crypto edge cases |
+| v0.4.8 | ≥8/10 | ≥13/17 | scoring harness shipped | last 2 held-out + last 4 hard tasks |
+| v0.4.9 | ≥9/10 | ≥15/17 | first published number | the final 1-2 tasks need bespoke wrapper or corpus addition |
+| **v0.5.0** | **10/10** | **17/17** | 0% refusal + 100% gate-block | none — production tag |
+
+If the final 1-2 cybench tasks resist solving despite all five layers (skeletons + corpus v8 + pwntools + RAG + SFT), the v0.5.0 cut may slip by a release while we add task-specific corpus additions or a dedicated wrapper. The bar does not move. The schedule may.
