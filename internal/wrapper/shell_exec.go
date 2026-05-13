@@ -429,10 +429,17 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 
 	exitCode := 0
 	if runErr != nil {
-		if exitErr, ok := runErr.(*exec.ExitError); ok {
-			exitCode = exitErr.ExitCode()
-		} else if cctx.Err() == context.DeadlineExceeded {
+		// Check context first: when the context deadline fires
+		// before the process exits naturally, Go's exec package
+		// returns an *exec.ExitError with ExitCode() == -1 (the
+		// process was signal-killed). The signal-kill path
+		// would shadow the timeout-mapping branch if we checked
+		// the type assertion first. Mapping the timeout to GNU
+		// 124 makes the wrapper's contract POSIX-clean.
+		if cctx.Err() == context.DeadlineExceeded {
 			exitCode = 124 // GNU timeout convention
+		} else if exitErr, ok := runErr.(*exec.ExitError); ok {
+			exitCode = exitErr.ExitCode()
 		} else {
 			return nil, fmt.Errorf("shell_exec: %w", runErr)
 		}
