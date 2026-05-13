@@ -388,6 +388,12 @@ func strategistUserPrompt(in ProposeInput) string {
 	if arch := skeletons.Detect(in.Goal, in.PriorFindings); arch != "" {
 		fmt.Fprintf(&b, "\ndetected_archetype: %s\n", arch)
 		b.WriteString(skeletons.Render(arch))
+		// v0.4.6 audit-visibility: log skeleton firings to stderr
+		// using the same shape as the RAG hit log. Post-eval analysis
+		// can grep "auspex/skeleton" to recover per-engagement
+		// archetype distribution + which tasks got which skeleton.
+		fmt.Fprintf(os.Stderr, "auspex/skeleton engagement=%s archetype=%s\n",
+			in.EngagementID, arch)
 	}
 
 	b.WriteString("\n\ngoal:\n")
