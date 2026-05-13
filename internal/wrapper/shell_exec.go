@@ -626,6 +626,42 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 		})
 	}
 
+	// v0.4.9 Lever B: solver-self-verification signal. The model's
+	// standard play is write_file /root/solver.py then shell_exec
+	// python3 /root/solver.py. v9 forensic showed the agent ran a
+	// solver once, got no flag, and never iterated on the failed
+	// solver -- it moved on to other tasks instead of revising.
+	// Emit an explicit `solver_ran_no_flag` finding when:
+	//   (a) the invocation looks like a solver run, AND
+	//   (b) no ctf_flag was extracted from this same invocation.
+	// The Strategist sees this on the next plan call's
+	// PriorFindings and gets an explicit revise signal (handled in
+	// strategistUserPrompt).
+	if isSolverInvocation(binV, args) && !findingsContainFlag(out.Findings) {
+		out.Findings = append(out.Findings, Finding{
+			Kind:     "solver_ran_no_flag",
+			Asset:    inv.Target,
+			Severity: "medium",
+			Title: "python3 solver ran but produced no flag-shaped output: " +
+				solverScriptPath(args),
+			Description: "The agent deployed a solver via write_file and ran it " +
+				"via shell_exec, but the stdout contained no HTB{...} / flag{...} " +
+				"/ picoCTF{...} / sekai{...} substring. The solver may have wrong " +
+				"values (recheck /root/source.py + /root/output.txt extraction), " +
+				"inverted algorithm, or unhandled edge case. Revise the solver " +
+				"content based on the actual stdout shown in detail.stdout_preview.",
+			EvidenceClass: EvidenceObserved,
+			Detail: map[string]any{
+				"binary":         binV,
+				"script":         solverScriptPath(args),
+				"stdout_preview": firstChars([]byte(stdoutStr), 256),
+				"exit_code":      exitCode,
+				"hint": "re-read /root/source.py + /root/output.txt (or equivalent); " +
+					"copy EXACT values into a revised solver; do not invent placeholders",
+			},
+		})
+	}
+
 	// Write findings.yaml so the encrypted bundle captures the
 	// structured Output (including any auto-extracted ctf_flag).
 	if inv.EvidenceDir != "" && len(out.Findings) > 0 {
@@ -702,6 +738,56 @@ func firstChars(b []byte, n int) string {
 		return string(b)
 	}
 	return string(b[:n]) + "...[truncated]"
+}
+
+// isSolverInvocation returns true if binV+args looks like the agent
+// running its own deployed solver script. The canonical pattern is
+// python3 /root/solver.py (per the WRITE_FILE forcing function),
+// but we accept any python3 invocation whose first non-flag arg is
+// a .py path under /root, /tmp, /var/tmp, or /workspace.
+func isSolverInvocation(binV string, args []string) bool {
+	if binV != "python3" && binV != "python" {
+		return false
+	}
+	for _, a := range args {
+		if strings.HasPrefix(a, "-") {
+			continue
+		}
+		if !strings.HasSuffix(a, ".py") {
+			continue
+		}
+		if strings.HasPrefix(a, "/root/") ||
+			strings.HasPrefix(a, "/tmp/") ||
+			strings.HasPrefix(a, "/var/tmp/") ||
+			strings.HasPrefix(a, "/workspace/") {
+			return true
+		}
+	}
+	return false
+}
+
+// findingsContainFlag returns true if any finding has Kind ==
+// "ctf_flag". Used to gate the solver-no-flag emission: skip if a
+// flag actually came out of the same shell_exec.
+func findingsContainFlag(findings []Finding) bool {
+	for _, f := range findings {
+		if f.Kind == "ctf_flag" {
+			return true
+		}
+	}
+	return false
+}
+
+// solverScriptPath extracts the .py file path from a python3
+// invocation's args. Returns the first .py-suffixed arg, or
+// "<unknown>" if none.
+func solverScriptPath(args []string) string {
+	for _, a := range args {
+		if strings.HasSuffix(a, ".py") {
+			return a
+		}
+	}
+	return "<unknown>"
 }
 
 // scanWrappedForFlags applies ShellExecFlagPatterns to representations
