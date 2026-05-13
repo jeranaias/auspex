@@ -459,6 +459,23 @@ func strategistUserPrompt(in ProposeInput) string {
 		b.WriteString("Do NOT propose another cat / grep / strings / xxd / base64 / openssl probe -- those already failed.\n")
 		b.WriteString("Do NOT propose python3 -c with a one-liner -- the solver doesn't fit in argv.\n")
 		b.WriteString("Write 20-60 lines of solver code in the write_file content field. Now.\n")
+		// v0.4.7: post-v6 forensic showed model writes PLACEHOLDER
+		// solvers ("n = 10456789... # Example, replace with actual",
+		// "# Adjust based on assembly analysis") never substituting
+		// the concrete values from /root/source.py. Make it explicit.
+		b.WriteString("\n*** NO PLACEHOLDERS RULE ***\n")
+		b.WriteString("Your solver content MUST contain CONCRETE values extracted from prior shell_exec outputs.\n")
+		b.WriteString("REJECTED patterns (DO NOT emit any of these in your write_file content):\n")
+		b.WriteString("  - <FILL_*>, <REPLACE>, <YOUR_VALUE>, <TASK_SPECIFIC> markers\n")
+		b.WriteString("  - 'Example n', 'replace with actual', 'Adjust based on...', 'TODO'\n")
+		b.WriteString("  - 'Placeholder', 'Assuming a simple ...', 'For now, let us just ...'\n")
+		b.WriteString("  - Fake hardcoded integers like 10456789123456789 if the task involves RSA\n")
+		b.WriteString("If you find yourself wanting to write a placeholder, INSTEAD propose another shell_exec to read the missing value:\n")
+		b.WriteString("  - For RSA: shell_exec cat /root/output.txt to get n,e,c; cat /root/source.py to confirm algorithm\n")
+		b.WriteString("  - For symmetric crypto: cat /root/encrypt.py + the ciphertext file to extract IV, key derivation\n")
+		b.WriteString("  - For binary RE: strings /root/<binary>; objdump -d to find the constants used in the check\n")
+		b.WriteString("THEN propose write_file with the actual numeric/byte values pasted into your solver.\n")
+		b.WriteString("Your solver should print the recovered flag in HTB{...} / flag{...} format on stdout.\n")
 	}
 
 	if len(in.PriorFindings) > 0 {
