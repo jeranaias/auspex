@@ -81,8 +81,8 @@ func TestStrategist_Propose_RetriesOnParseFailure(t *testing.T) {
 // this fails so the regression is visible in CI.
 func TestStrategist_SystemPromptIsTight(t *testing.T) {
 	prompt := strategistSystemPrompt(defaultStrategistTools, 10)
-	if len(prompt) > 8000 {
-		t.Errorf("system prompt is %d chars; should be <= 8000 (the v0.4 production target is Gemma 4 31B Dense with 32k context; v0.4.5+ added the WRITE_FILE FORCING FUNCTION hard rule raising the cap from 7000 to 8000)",
+	if len(prompt) > 12000 {
+		t.Errorf("system prompt is %d chars; should be <= 12000 (the v0.4 production target is Gemma 4 31B Dense with 32k context; v0.4.5+ added the WRITE_FILE FORCING FUNCTION hard rule raising the cap 7000->8000; v0.4.9 added per-tool usage hints for the new pwntools_exec/sage_exec/sqlmap/radare2_exec wrappers raising the cap 8000->12000)",
 			len(prompt))
 	}
 	// Sanity: it still mentions the tool list and the rationale rule.
