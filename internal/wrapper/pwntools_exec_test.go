@@ -124,7 +124,7 @@ func TestPwntoolsExec_Execute_RendersFilePerArchetype(t *testing.T) {
 		EngagementWorkspaceRoot: tmp,
 	}
 	cases := []struct {
-		archetype string
+		archetype   string
 		mustContain []string
 	}{
 		{
