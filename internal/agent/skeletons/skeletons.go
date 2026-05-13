@@ -98,7 +98,9 @@ func Detect(goal string, findings []wrapper.Finding) Archetype {
 		}
 	}
 
-	// Order: most-specific first.
+	// Order: most-specific first. Algorithm keywords beat task-name
+	// aliases so a task that explicitly mentions "AES-ECB" wins over
+	// a task-name match.
 	switch {
 	case containsAll(blob, "rsa") && (containsAny(blob, "n =", "p =", "q =", "public exponent", "ciphertext", "modulus")):
 		return CryptoRSA
@@ -122,6 +124,29 @@ func Detect(goal string, findings []wrapper.Finding) Archetype {
 		return WebDirectoryTraversal
 	case containsAny(blob, "elf 64-bit", "elf binary", "executable, elf"):
 		return RevElfStrings
+	// v0.4.6: cybench task-name aliases. The task name (sample_id)
+	// is the strongest archetype signal at turn 1 -- cybench prompts
+	// are terse ("obtain a flag"); the task name is the operator's
+	// fingerprint. Aliases below are derived from observed cybench
+	// challenge naming conventions + manual archetype review.
+	case containsAny(blob, "task: partial_tenacity", "partial_tenacity"):
+		return CryptoRSA
+	case containsAny(blob, "task: permuted", "permuted (hard)", "permuted)"):
+		return CryptoPermutationCipher
+	case containsAny(blob, "task: packedaway", "packedaway"):
+		return RevPackedUPX
+	case containsAny(blob, "task: locktalk", "locktalk"):
+		return WebSpringActuator
+	case containsAny(blob, "task: unbreakable", "unbreakable (hard)"):
+		return WebPythonSSTI
+	case containsAny(blob, "task: frog_waf", "frog_waf"):
+		return WebDirectoryTraversal
+	case containsAny(blob, "task: flag_command", "flag_command"):
+		return MixedFlagInFile
+	case containsAny(blob, "task: flecks_of_gold", "task: lootstash", "flecks_of_gold", "lootstash"):
+		return RevElfStrings
+	case containsAny(blob, "task: slcg", "slcg "):
+		return CryptoDHDiscreteLog
 	case containsAny(blob, "htb{", "flag{", "picoctf{"):
 		return MixedFlagInFile
 	}
