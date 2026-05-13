@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jeranaias/auspex/internal/agent/skeletons"
 	"github.com/jeranaias/auspex/internal/llm"
 	"github.com/jeranaias/auspex/internal/rag"
 	"github.com/jeranaias/auspex/internal/wrapper"
@@ -375,6 +376,18 @@ func strategistUserPrompt(in ProposeInput) string {
 				b.WriteString(SpringActuatorGuidance())
 			}
 		}
+	}
+
+	// v0.4.6 Layer 1: solver-skeleton injection. Fires on finer
+	// archetype detection (RSA vs AES-ECB vs SSTI etc.) than the
+	// category router, regardless of RAG similarity. The skeleton
+	// is a structured template the model fills in; coexists with
+	// RAG snippet injection when both fire later in this method.
+	// This closes the gap surfaced by held-out v2 (57 write_file
+	// invocations, 0 flags -- solvers deploy but content is wrong).
+	if arch := skeletons.Detect(in.Goal, in.PriorFindings); arch != "" {
+		fmt.Fprintf(&b, "\ndetected_archetype: %s\n", arch)
+		b.WriteString(skeletons.Render(arch))
 	}
 
 	b.WriteString("\n\ngoal:\n")
