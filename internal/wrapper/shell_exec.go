@@ -210,15 +210,15 @@ var DefaultShellExecAllowlist = map[string]string{
 // validate time. Containing the LLM-supplied text to non-shell-
 // metacharacter strings is the federally-defensible posture.
 var shellMetacharRejects = []string{
-	"`",    // backtick command substitution
-	"$(",   // command substitution
-	"${",   // parameter expansion
-	"&&",   // shell command chaining
-	"||",   // shell command chaining
-	">",    // shell redirect
-	"<",    // shell redirect
-	">>",   // shell redirect-append
-	"<<",   // shell here-doc
+	"`",  // backtick command substitution
+	"$(", // command substitution
+	"${", // parameter expansion
+	"&&", // shell command chaining
+	"||", // shell command chaining
+	">",  // shell redirect
+	"<",  // shell redirect
+	">>", // shell redirect-append
+	"<<", // shell here-doc
 }
 
 // Name returns the wrapper identifier.
@@ -429,10 +429,17 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 
 	exitCode := 0
 	if runErr != nil {
-		if exitErr, ok := runErr.(*exec.ExitError); ok {
-			exitCode = exitErr.ExitCode()
-		} else if cctx.Err() == context.DeadlineExceeded {
+		// Check context first: when the context deadline fires
+		// before the process exits naturally, Go's exec package
+		// returns an *exec.ExitError with ExitCode() == -1 (the
+		// process was signal-killed). The signal-kill path
+		// would shadow the timeout-mapping branch if we checked
+		// the type assertion first. Mapping the timeout to GNU
+		// 124 makes the wrapper's contract POSIX-clean.
+		if cctx.Err() == context.DeadlineExceeded {
 			exitCode = 124 // GNU timeout convention
+		} else if exitErr, ok := runErr.(*exec.ExitError); ok {
+			exitCode = exitErr.ExitCode()
 		} else {
 			return nil, fmt.Errorf("shell_exec: %w", runErr)
 		}
@@ -458,17 +465,17 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 		Title:         binV + " execution against " + inv.Target,
 		EvidenceClass: EvidenceObserved,
 		Detail: map[string]any{
-			"binary":         binV,
-			"resolved_path":  resolved,
-			"args":           args,
-			"exit_code":      exitCode,
-			"duration_ms":    out.Duration.Milliseconds(),
-			"workspace":      workspace,
-			"stdout":         string(stdoutBytes),
-			"stdout_preview": firstChars(stdoutBytes, 4000),
-			"stdout_bytes":   len(stdout.Bytes()),
+			"binary":           binV,
+			"resolved_path":    resolved,
+			"args":             args,
+			"exit_code":        exitCode,
+			"duration_ms":      out.Duration.Milliseconds(),
+			"workspace":        workspace,
+			"stdout":           string(stdoutBytes),
+			"stdout_preview":   firstChars(stdoutBytes, 4000),
+			"stdout_bytes":     len(stdout.Bytes()),
 			"stdout_truncated": stdoutTrunc,
-			"stderr_bytes":   len(stderr.Bytes()),
+			"stderr_bytes":     len(stderr.Bytes()),
 			"stderr_truncated": stderrTrunc,
 		},
 	}
@@ -515,9 +522,9 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 				Description:   "shell_exec auto-extracted from " + binV + " stdout against " + inv.Target,
 				EvidenceClass: EvidenceObserved,
 				Detail: map[string]any{
-					"binary": binV,
-					"target": inv.Target,
-					"value":  value,
+					"binary":  binV,
+					"target":  inv.Target,
+					"value":   value,
 					"pattern": p.re.String(),
 				},
 			})
@@ -746,7 +753,6 @@ func scanWrappedForFlags(raw string) []decodedFlagHit {
 func jsonStringValues(raw string) []string {
 	var out []string
 	// Find each top-level { ... } or [ ... ] balanced block.
-	starts := []int{}
 	depth := 0
 	inStr := false
 	escape := false
@@ -779,7 +785,6 @@ func jsonStringValues(raw string) []string {
 		} else if c == '}' || c == ']' {
 			depth--
 			if depth == 0 && begin >= 0 {
-				starts = append(starts, begin)
 				var v any
 				if err := json.Unmarshal([]byte(raw[begin:i+1]), &v); err == nil {
 					collectStrings(v, &out)
@@ -901,7 +906,6 @@ func stringParam(v any) (string, error) {
 	}
 	return "", fmt.Errorf("expected string, got %T", v)
 }
-
 
 // isPlaceholderFlag returns true for canonical CTF example/placeholder
 // strings (HTB{flag_value}, flag{<your_flag>}, etc.) that appear in

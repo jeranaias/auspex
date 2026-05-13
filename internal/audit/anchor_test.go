@@ -197,7 +197,7 @@ func TestHTTPTSA_RequiresURL(t *testing.T) {
 
 func TestHTTPTSA_Issuer(t *testing.T) {
 	cases := map[string]string{
-		"":                       "rfc3161:unconfigured",
+		"":                        "rfc3161:unconfigured",
 		"https://freetsa.org/tsr": "rfc3161:https://freetsa.org/tsr",
 	}
 	for url, want := range cases {

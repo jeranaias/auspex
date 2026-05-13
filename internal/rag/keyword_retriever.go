@@ -208,7 +208,7 @@ func (r *KeywordRetriever) score(rec *corpusRecord, qtoks map[string]int) float6
 		}
 		df := float64(r.docFreq[qt])
 		// BM25 IDF (Robertson-Sparck-Jones).
-		idf := math.Log((N - df + 0.5) / (df + 0.5) + 1.0)
+		idf := math.Log((N-df+0.5)/(df+0.5) + 1.0)
 		tfNum := float64(tf) * (r.k1 + 1.0)
 		tfDen := float64(tf) + r.k1*(1.0-r.b+r.b*dl/r.avgDocLen)
 		s += idf * tfNum / tfDen

@@ -11,29 +11,29 @@
 //
 // Architecture:
 //
-//   corpus/             curated write-ups in (challenge_description,
-//                       solution_walkthrough) jsonl format
-//   indexer/            embeds corpus entries with nomic-embed-text
-//                       (US-origin, Apache 2.0) and stores as
-//                       parquet + faiss / qdrant for nearest-neighbor
-//                       lookup
-//   retriever/          at runtime, embeds the current state
-//                       (findings + category) and pulls top-K
-//                       matches from the index
-//   formatter/          renders retrieved snippets as Strategist-
-//                       prompt-friendly bulleted hints
+//	corpus/             curated write-ups in (challenge_description,
+//	                    solution_walkthrough) jsonl format
+//	indexer/            embeds corpus entries with nomic-embed-text
+//	                    (US-origin, Apache 2.0) and stores as
+//	                    parquet + faiss / qdrant for nearest-neighbor
+//	                    lookup
+//	retriever/          at runtime, embeds the current state
+//	                    (findings + category) and pulls top-K
+//	                    matches from the index
+//	formatter/          renders retrieved snippets as Strategist-
+//	                    prompt-friendly bulleted hints
 //
 // Status: scaffold. The Retriever interface is defined; the
 // production implementations against nomic-embed-text + a real
 // corpus are Phase 3 Days 2-5 work (see god-tier roadmap).
 //
 // Federally-defensible properties:
-//   * corpus license: Apache 2.0 + CC-BY only (CTFtime archives, HTB
+//   - corpus license: Apache 2.0 + CC-BY only (CTFtime archives, HTB
 //     public, picoCTF, OSCP-style walkthroughs)
-//   * embedding model: nomic-embed-text (US-origin)
-//   * provenance per retrieval: each snippet carries its source URL +
+//   - embedding model: nomic-embed-text (US-origin)
+//   - provenance per retrieval: each snippet carries its source URL +
 //     write-up author so AOs can audit what knowledge was injected
-//   * retrievals are recorded in the audit chain as
+//   - retrievals are recorded in the audit chain as
 //     "rag_snippet_retrieved" findings -- same auditability as any
 //     other plan input
 package rag

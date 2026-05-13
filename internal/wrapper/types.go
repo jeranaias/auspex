@@ -139,28 +139,28 @@ type ProducedArtifact struct {
 // The taxonomy:
 //
 //   - EvidenceObserved   -- direct sensor signal (open port from
-//                           a scan, HTTP 200 from a probe, banner
-//                           from version detection). The most
-//                           common class.
+//     a scan, HTTP 200 from a probe, banner
+//     from version detection). The most
+//     common class.
 //   - EvidenceInferred   -- the wrapper drew a conclusion from
-//                           the observation (e.g., banner X
-//                           implies CVE-Y is present). The
-//                           inference itself is software, not a
-//                           proof.
+//     the observation (e.g., banner X
+//     implies CVE-Y is present). The
+//     inference itself is software, not a
+//     proof.
 //   - EvidenceHypothesis -- agent-proposed pivot or attack path
-//                           that has NOT been tested. Surfaces
-//                           explicitly so an AO sees that the
-//                           operator considered it but declined
-//                           to verify.
+//     that has NOT been tested. Surfaces
+//     explicitly so an AO sees that the
+//     operator considered it but declined
+//     to verify.
 //   - EvidenceValidated  -- the wrapper performed a check that
-//                           confirms the inference (e.g., probed
-//                           the suspected vulnerable endpoint
-//                           with a benign payload that returned
-//                           the discriminating response).
+//     confirms the inference (e.g., probed
+//     the suspected vulnerable endpoint
+//     with a benign payload that returned
+//     the discriminating response).
 //   - EvidenceReproduced -- end-to-end exploit chain with a
-//                           captured replay manifest (PR 6.10).
-//                           The strongest class; also the
-//                           highest-burn.
+//     captured replay manifest (PR 6.10).
+//     The strongest class; also the
+//     highest-burn.
 //
 // When a wrapper does not specify, the report layer treats the
 // finding as EvidenceObserved (the conservative default — no

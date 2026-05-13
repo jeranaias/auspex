@@ -2,16 +2,16 @@
 //
 // What it validates:
 //
-//   * Per-engagement audit chain isolation under concurrent
+//   - Per-engagement audit chain isolation under concurrent
 //     write load (a compromise of one engagement's HMAC key
 //     cannot forge entries against any other -- the federal
 //     defensibility property the registry exists to provide,
 //     stress-tested).
-//   * Sustained chain-write rate under N concurrent engagements
+//   - Sustained chain-write rate under N concurrent engagements
 //     each producing M entries.
-//   * No data races under -race (no shared mutable state across
+//   - No data races under -race (no shared mutable state across
 //     engagement boundaries, ever).
-//   * The DiskRegistry caches a single Writer per engagement
+//   - The DiskRegistry caches a single Writer per engagement
 //     even under burst concurrent For() calls -- two writers
 //     to the same file would diverge.
 //

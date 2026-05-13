@@ -2,28 +2,29 @@
 //
 // Wires every PR 7.x deliverable into a single recordable run:
 //
-//   1. Loads + compiles + signs the lab engagement policy.
-//   2. Stands up auspex against the synthetic vulnerable lab
-//      (PR 7.1 docker-compose: nginx 1.16 + juice-shop on
-//      127.0.0.1:8080 / :8081).
-//   3. Runs the agent loop with a deterministic stub
-//      Strategist that emits a 2-step plan: portscan recon ->
-//      httpx web probe.
-//   4. PR 7.2 plumbing: Runner emits KindToolInvocation +
-//      KindFindingRegistered audit entries with bundle hashes.
-//   5. PR 7.3 plumbing: findings-driven re-plan can fire if
-//      the stub Strategist signals follow-on work.
-//   6. PR 6.10 plumbing: builds a replay manifest from the
-//      audit chain and verifies the manifest against the
-//      chain.
-//   7. report.RenderMarkdown emits a Markdown report cross-
-//      referencing findings to invocations.
-//   8. Asserts every artifact: chain integrity, manifest
-//      verification, report non-empty, finding count > 0.
+//  1. Loads + compiles + signs the lab engagement policy.
+//  2. Stands up auspex against the synthetic vulnerable lab
+//     (PR 7.1 docker-compose: nginx 1.16 + juice-shop on
+//     127.0.0.1:8080 / :8081).
+//  3. Runs the agent loop with a deterministic stub
+//     Strategist that emits a 2-step plan: portscan recon ->
+//     httpx web probe.
+//  4. PR 7.2 plumbing: Runner emits KindToolInvocation +
+//     KindFindingRegistered audit entries with bundle hashes.
+//  5. PR 7.3 plumbing: findings-driven re-plan can fire if
+//     the stub Strategist signals follow-on work.
+//  6. PR 6.10 plumbing: builds a replay manifest from the
+//     audit chain and verifies the manifest against the
+//     chain.
+//  7. report.RenderMarkdown emits a Markdown report cross-
+//     referencing findings to invocations.
+//  8. Asserts every artifact: chain integrity, manifest
+//     verification, report non-empty, finding count > 0.
 //
 // Output lands in demos/v0.3/output/<run-timestamp>/ with:
-//   policy.signed.yaml, audit chain dir, replay-manifest.json,
-//   report.md, summary.json.
+//
+//	policy.signed.yaml, audit chain dir, replay-manifest.json,
+//	report.md, summary.json.
 //
 // Status: v0.3 release-gate proof. Mercury (LLM-narrated
 // report) is intentionally bypassed -- v0.4 wires rigrun and
