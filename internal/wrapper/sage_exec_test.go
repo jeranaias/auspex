@@ -101,10 +101,10 @@ func TestSageExec_ValidateAcceptsAllOperations(t *testing.T) {
 
 func TestRenderSageScript_PerOperation(t *testing.T) {
 	cases := []struct {
-		op           string
-		params       map[string]any
-		mustContain  []string
-		mustEndIn    string
+		op          string
+		params      map[string]any
+		mustContain []string
+		mustEndIn   string
 	}{
 		{
 			"factor",
