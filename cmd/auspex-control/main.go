@@ -200,6 +200,7 @@ func newServeCmd() *cobra.Command {
 		_ = registry.Register(wrapper.PwntoolsExecWrapper{})
 		_ = registry.Register(wrapper.SageExecWrapper{})
 		_ = registry.Register(wrapper.SqlmapWrapper{})
+		_ = registry.Register(wrapper.Radare2ExecWrapper{})
 
 		var evidenceKeys evidence.KeyRegistry
 		if *evidenceKeyDir != "" {

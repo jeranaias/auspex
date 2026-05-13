@@ -105,6 +105,7 @@ var defaultStrategistTools = []string{
 	"pwntools_exec",
 	"sage_exec",
 	"sqlmap",
+	"radare2_exec",
 }
 
 // Name returns the agent identifier.
