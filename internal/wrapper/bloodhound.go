@@ -29,7 +29,7 @@ import (
 // v1 wrapper scope:
 //
 //   - Collection methods allowlist:
-//       Default, ACL, Group, Container, Trusts, ObjectProps, Session
+//     Default, ACL, Group, Container, Trusts, ObjectProps, Session
 //     Excludes: LoggedOn (requires admin), LocalGroup (requires admin
 //     on each member), All (lumps in admin-required collectors).
 //

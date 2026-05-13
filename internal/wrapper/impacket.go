@@ -24,20 +24,20 @@ import (
 // v1 supports three actions:
 //
 //   - kerberoast         (GetUserSPNs.py -request)
-//                        Requests TGS tickets for accounts with SPNs;
-//                        captures Kerberoast hashes for offline crack.
+//     Requests TGS tickets for accounts with SPNs;
+//     captures Kerberoast hashes for offline crack.
 //
 //   - asreproast         (GetNPUsers.py -request -no-pass)
-//                        Requests AS-REP for accounts with Kerberos
-//                        pre-auth disabled; captures AS-REP hashes
-//                        for offline crack.
+//     Requests AS-REP for accounts with Kerberos
+//     pre-auth disabled; captures AS-REP hashes
+//     for offline crack.
 //
 //   - secretsdump-ntds   (secretsdump.py -just-dc-ntlm)
-//                        DCSync against a domain controller to dump
-//                        NTLM hashes for every domain account.
-//                        Highest-impact, highest-burn action; the
-//                        engagement policy must explicitly authorize
-//                        post_exploitation T3 against the DC.
+//     DCSync against a domain controller to dump
+//     NTLM hashes for every domain account.
+//     Highest-impact, highest-burn action; the
+//     engagement policy must explicitly authorize
+//     post_exploitation T3 against the DC.
 //
 // What this wrapper does NOT do:
 //

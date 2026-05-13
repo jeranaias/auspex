@@ -260,9 +260,9 @@ func (t *HTTPTSA) Issuer() string {
 //
 // Errors fall into three classes:
 //
-//   * Network/HTTP: connection refused, non-2xx status, etc.
-//   * Marshal/unmarshal: malformed response from a misconfigured TSA.
-//   * TSA-side rejection: the timestamp.Response has Status.Status
+//   - Network/HTTP: connection refused, non-2xx status, etc.
+//   - Marshal/unmarshal: malformed response from a misconfigured TSA.
+//   - TSA-side rejection: the timestamp.Response has Status.Status
 //     != Granted; surface the FailInfo so an investigator can
 //     diagnose (e.g., bad-data-format, time-not-available).
 func (t *HTTPTSA) Sign(digest []byte) ([]byte, error) {

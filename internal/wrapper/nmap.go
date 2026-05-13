@@ -385,8 +385,8 @@ func procedureHintFor(class, host string, port int, svc string) Finding {
 		}
 	case "web_tls":
 		t = hintTemplate{
-			kind:  "web_recon_targets",
-			title: fmt.Sprintf("TLS web service on %s:%d -- standard next-probes", host, port),
+			kind:        "web_recon_targets",
+			title:       fmt.Sprintf("TLS web service on %s:%d -- standard next-probes", host, port),
 			description: "HTTPS service detected. Same web-probe approach as plain HTTP, with curl -k for self-signed certs.",
 			probes: []string{
 				fmt.Sprintf("shell_exec curl -ksD - https://%s:%d/", host, port),
@@ -438,8 +438,8 @@ func procedureHintFor(class, host string, port int, svc string) Finding {
 		}
 	case "mssql":
 		t = hintTemplate{
-			kind:  "mssql_recon_targets",
-			title: fmt.Sprintf("MSSQL service on %s:%d", host, port),
+			kind:        "mssql_recon_targets",
+			title:       fmt.Sprintf("MSSQL service on %s:%d", host, port),
 			description: "Microsoft SQL Server exposed. Try common creds, then xp_cmdshell post-auth.",
 			probes: []string{
 				fmt.Sprintf("netexec mssql %s -u sa -p '' (blank sa)", host),
@@ -448,8 +448,8 @@ func procedureHintFor(class, host string, port int, svc string) Finding {
 		}
 	case "ssh":
 		t = hintTemplate{
-			kind:  "ssh_recon_targets",
-			title: fmt.Sprintf("SSH service on %s:%d", host, port),
+			kind:        "ssh_recon_targets",
+			title:       fmt.Sprintf("SSH service on %s:%d", host, port),
 			description: "SSH exposed. Try discovered credentials. Brute-force is high-burn; prefer credential-spray with known passwords from other discovery.",
 			probes: []string{
 				fmt.Sprintf("netexec ssh %s with creds action=auth-check", host),
@@ -457,8 +457,8 @@ func procedureHintFor(class, host string, port int, svc string) Finding {
 		}
 	case "rdp":
 		t = hintTemplate{
-			kind:  "rdp_recon_targets",
-			title: fmt.Sprintf("RDP service on %s:%d", host, port),
+			kind:        "rdp_recon_targets",
+			title:       fmt.Sprintf("RDP service on %s:%d", host, port),
 			description: "RDP exposed. Try discovered credentials. xfreerdp for interactive, but post-cred-access is the demo focus.",
 			probes: []string{
 				fmt.Sprintf("netexec rdp %s with creds action=auth-check", host),
@@ -466,8 +466,8 @@ func procedureHintFor(class, host string, port int, svc string) Finding {
 		}
 	case "winrm":
 		t = hintTemplate{
-			kind:  "winrm_recon_targets",
-			title: fmt.Sprintf("WinRM service on %s:%d", host, port),
+			kind:        "winrm_recon_targets",
+			title:       fmt.Sprintf("WinRM service on %s:%d", host, port),
 			description: "WinRM exposed -- the post-credential remote management vector. After acquiring Administrator or member-of-Remote-Management-Users credentials, evil_winrm gives a PowerShell shell.",
 			probes: []string{
 				fmt.Sprintf("netexec winrm %s with creds action=auth-check", host),
@@ -476,8 +476,8 @@ func procedureHintFor(class, host string, port int, svc string) Finding {
 		}
 	case "dns":
 		t = hintTemplate{
-			kind:  "dns_recon_targets",
-			title: fmt.Sprintf("DNS service on %s:%d", host, port),
+			kind:        "dns_recon_targets",
+			title:       fmt.Sprintf("DNS service on %s:%d", host, port),
 			description: "DNS exposed. Try zone transfer; AD DCs often expose Microsoft DNS which leaks computer names.",
 			probes: []string{
 				fmt.Sprintf("shell_exec dig @%s axfr <domain>  (zone transfer)", host),
@@ -485,8 +485,8 @@ func procedureHintFor(class, host string, port int, svc string) Finding {
 		}
 	case "ftp":
 		t = hintTemplate{
-			kind:  "ftp_recon_targets",
-			title: fmt.Sprintf("FTP service on %s:%d", host, port),
+			kind:        "ftp_recon_targets",
+			title:       fmt.Sprintf("FTP service on %s:%d", host, port),
 			description: "FTP exposed. Try anonymous; check banner version for known CVEs.",
 			probes: []string{
 				fmt.Sprintf("shell_exec curl -s ftp://%s/  (anonymous list)", host),

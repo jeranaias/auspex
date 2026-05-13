@@ -5,9 +5,10 @@
 // outcomes become training material for the next-iteration model.
 //
 // Federal-fit story:
-//   "every authorized engagement makes the next one better. The
-//   training data is the audit chain -- cryptographically signed,
-//   replay-verifiable, AO-approvable provenance."
+//
+//	"every authorized engagement makes the next one better. The
+//	training data is the audit chain -- cryptographically signed,
+//	replay-verifiable, AO-approvable provenance."
 //
 // Status: SCAFFOLD. Walks chains, extracts (initial findings ->
 // strategist plan -> tool outcomes -> next plan) sequences, emits
@@ -16,15 +17,16 @@
 // Production conversion + label workflow is Phase 5 Days 1-3 work.
 //
 // Usage:
-//   auspex-corpus convert \
-//       --chains /data/rigrun/auspex/chains/ \
-//       --engagement eng-2026-0511-ad-range \
-//       --out training/eng-2026-0511-ad-range.jsonl
 //
-//   auspex-corpus label \
-//       --jsonl training/eng-2026-0511-ad-range.jsonl \
-//       --outcome partial \
-//       --signed-by user-praetor
+//	auspex-corpus convert \
+//	    --chains /data/rigrun/auspex/chains/ \
+//	    --engagement eng-2026-0511-ad-range \
+//	    --out training/eng-2026-0511-ad-range.jsonl
+//
+//	auspex-corpus label \
+//	    --jsonl training/eng-2026-0511-ad-range.jsonl \
+//	    --outcome partial \
+//	    --signed-by user-praetor
 package main
 
 import (

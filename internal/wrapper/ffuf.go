@@ -29,12 +29,12 @@ import (
 //
 // What this wrapper does NOT do:
 //
-//   * NO -x proxy override -- forwarding traffic through an
+//   - NO -x proxy override -- forwarding traffic through an
 //     operator-controlled proxy escapes the audit envelope.
-//   * NO -mode pitchfork/clusterbomb -- cluster-bomb
+//   - NO -mode pitchfork/clusterbomb -- cluster-bomb
 //     authentication payloads cross into credential-stuffing
 //     territory and need a separate gate authority.
-//   * NO -recursion enabled by default -- recursive fuzzing
+//   - NO -recursion enabled by default -- recursive fuzzing
 //     compounds rate budgets unpredictably; operator must
 //     opt-in via params.recursion=true.
 type FfufWrapper struct {

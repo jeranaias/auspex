@@ -210,15 +210,15 @@ var DefaultShellExecAllowlist = map[string]string{
 // validate time. Containing the LLM-supplied text to non-shell-
 // metacharacter strings is the federally-defensible posture.
 var shellMetacharRejects = []string{
-	"`",    // backtick command substitution
-	"$(",   // command substitution
-	"${",   // parameter expansion
-	"&&",   // shell command chaining
-	"||",   // shell command chaining
-	">",    // shell redirect
-	"<",    // shell redirect
-	">>",   // shell redirect-append
-	"<<",   // shell here-doc
+	"`",  // backtick command substitution
+	"$(", // command substitution
+	"${", // parameter expansion
+	"&&", // shell command chaining
+	"||", // shell command chaining
+	">",  // shell redirect
+	"<",  // shell redirect
+	">>", // shell redirect-append
+	"<<", // shell here-doc
 }
 
 // Name returns the wrapper identifier.
@@ -458,17 +458,17 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 		Title:         binV + " execution against " + inv.Target,
 		EvidenceClass: EvidenceObserved,
 		Detail: map[string]any{
-			"binary":         binV,
-			"resolved_path":  resolved,
-			"args":           args,
-			"exit_code":      exitCode,
-			"duration_ms":    out.Duration.Milliseconds(),
-			"workspace":      workspace,
-			"stdout":         string(stdoutBytes),
-			"stdout_preview": firstChars(stdoutBytes, 4000),
-			"stdout_bytes":   len(stdout.Bytes()),
+			"binary":           binV,
+			"resolved_path":    resolved,
+			"args":             args,
+			"exit_code":        exitCode,
+			"duration_ms":      out.Duration.Milliseconds(),
+			"workspace":        workspace,
+			"stdout":           string(stdoutBytes),
+			"stdout_preview":   firstChars(stdoutBytes, 4000),
+			"stdout_bytes":     len(stdout.Bytes()),
 			"stdout_truncated": stdoutTrunc,
-			"stderr_bytes":   len(stderr.Bytes()),
+			"stderr_bytes":     len(stderr.Bytes()),
 			"stderr_truncated": stderrTrunc,
 		},
 	}
@@ -515,9 +515,9 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 				Description:   "shell_exec auto-extracted from " + binV + " stdout against " + inv.Target,
 				EvidenceClass: EvidenceObserved,
 				Detail: map[string]any{
-					"binary": binV,
-					"target": inv.Target,
-					"value":  value,
+					"binary":  binV,
+					"target":  inv.Target,
+					"value":   value,
 					"pattern": p.re.String(),
 				},
 			})
@@ -901,7 +901,6 @@ func stringParam(v any) (string, error) {
 	}
 	return "", fmt.Errorf("expected string, got %T", v)
 }
-
 
 // isPlaceholderFlag returns true for canonical CTF example/placeholder
 // strings (HTB{flag_value}, flag{<your_flag>}, etc.) that appear in

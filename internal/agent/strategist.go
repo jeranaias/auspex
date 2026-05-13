@@ -544,7 +544,6 @@ func strategistUserPrompt(in ProposeInput) string {
 	return b.String()
 }
 
-
 // attemptedAction is a (tool, target) pair with its attempt count
 // surfaced from the prior findings stream. We treat any finding
 // kind that names a tool invocation (shell_exec_output, nmap_run,

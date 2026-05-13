@@ -203,10 +203,10 @@ func (c *AmendmentAuthorityCheck) compute(receipts []policy.AmendmentReceipt, re
 				Reason:   "AMENDMENT_ID_MISMATCH",
 				Check:    c.Name(),
 				Detail: map[string]any{
-					"receipt_index":   i,
-					"amendment_id":    r.AmendmentID,
-					"resolved_id":     amendment.AmendmentID,
-					"message":         "stored amendment ID does not match receipt's amendment_id",
+					"receipt_index": i,
+					"amendment_id":  r.AmendmentID,
+					"resolved_id":   amendment.AmendmentID,
+					"message":       "stored amendment ID does not match receipt's amendment_id",
 				},
 			}
 		}

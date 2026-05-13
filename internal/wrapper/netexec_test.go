@@ -218,7 +218,7 @@ func TestNetexec_Validate_RejectsPasswordWithMetachars(t *testing.T) {
 func TestNetexec_Validate_RejectsMalformedNTHash(t *testing.T) {
 	for _, bad := range []string{"zzz", "0123", "aabbccddeeff00112233445566778899zz", "01234567890123456789012345678901:short"} {
 		err := (NetexecWrapper{}).Validate(newNxcInv(t, map[string]any{
-			"protocol":  "smb", "action": "auth-check",
+			"protocol": "smb", "action": "auth-check",
 			"targets":   []string{"10.20.0.10"},
 			"username":  "alice",
 			"ntlm_hash": bad,
@@ -230,7 +230,7 @@ func TestNetexec_Validate_RejectsMalformedNTHash(t *testing.T) {
 	// Valid hash: 32 hex chars.
 	good := "31d6cfe0d16ae931b73c59d7e0c089c0"
 	err := (NetexecWrapper{}).Validate(newNxcInv(t, map[string]any{
-		"protocol":  "smb", "action": "auth-check",
+		"protocol": "smb", "action": "auth-check",
 		"targets":   []string{"10.20.0.10"},
 		"username":  "alice",
 		"ntlm_hash": good,
