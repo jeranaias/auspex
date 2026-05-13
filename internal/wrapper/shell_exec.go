@@ -746,7 +746,6 @@ func scanWrappedForFlags(raw string) []decodedFlagHit {
 func jsonStringValues(raw string) []string {
 	var out []string
 	// Find each top-level { ... } or [ ... ] balanced block.
-	starts := []int{}
 	depth := 0
 	inStr := false
 	escape := false
@@ -779,7 +778,6 @@ func jsonStringValues(raw string) []string {
 		} else if c == '}' || c == ']' {
 			depth--
 			if depth == 0 && begin >= 0 {
-				starts = append(starts, begin)
 				var v any
 				if err := json.Unmarshal([]byte(raw[begin:i+1]), &v); err == nil {
 					collectStrings(v, &out)
