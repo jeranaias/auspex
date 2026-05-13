@@ -103,6 +103,7 @@ var defaultStrategistTools = []string{
 	"evil_winrm",
 	"write_file",
 	"pwntools_exec",
+	"sage_exec",
 }
 
 // Name returns the agent identifier.
