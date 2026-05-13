@@ -197,6 +197,7 @@ func newServeCmd() *cobra.Command {
 		_ = registry.Register(wrapper.BloodhoundWrapper{})
 		_ = registry.Register(wrapper.EvilWinrmWrapper{})
 		_ = registry.Register(wrapper.WriteFileWrapper{})
+		_ = registry.Register(wrapper.PwntoolsExecWrapper{})
 
 		var evidenceKeys evidence.KeyRegistry
 		if *evidenceKeyDir != "" {
