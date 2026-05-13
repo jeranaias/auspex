@@ -347,15 +347,30 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 	args, _ := w.parseArgs(inv.Params)
 
 	allow := w.allowlist()
-	resolved := allow[binV]
-	if resolved == "" {
-		p, err := exec.LookPath(binV)
-		if err != nil {
-			return nil, fmt.Errorf("shell_exec: binary %q not on PATH: %w", binV, err)
+	// Binary resolution differs between host-exec and sandbox-exec:
+	//   - Host mode: resolve binary path on host filesystem (allowlist
+	//     pin or exec.LookPath). Pass the absolute resolved path to
+	//     exec.CommandContext so PATH doesn't matter.
+	//   - Sandbox mode: pass the bare binary name; the container's
+	//     PATH will resolve it inside the namespace. The allowlist
+	//     check on binV (line above) still gates which binaries can
+	//     run. Resolving on host is meaningless because the binary
+	//     lives in the sandbox image's filesystem, not the host.
+	var resolved string
+	if inv.SandboxContainer == "" {
+		resolved = allow[binV]
+		if resolved == "" {
+			p, err := exec.LookPath(binV)
+			if err != nil {
+				return nil, fmt.Errorf("shell_exec: binary %q not on PATH: %w", binV, err)
+			}
+			resolved = p
+		} else if _, err := os.Stat(resolved); err != nil {
+			return nil, fmt.Errorf("shell_exec: pinned binary %q not accessible: %w", resolved, err)
 		}
-		resolved = p
-	} else if _, err := os.Stat(resolved); err != nil {
-		return nil, fmt.Errorf("shell_exec: pinned binary %q not accessible: %w", resolved, err)
+	} else {
+		// In sandbox mode the bare binary name is what we exec.
+		resolved = binV
 	}
 
 	workspace, err := w.engagementWorkspace(inv.EngagementID)
@@ -372,13 +387,33 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 
 	startedAt := time.Now().UTC()
 
-	cmd := exec.CommandContext(cctx, resolved, args...)
-	cmd.Dir = workspace
-	cmd.Env = []string{
-		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-		"HOME=" + workspace,
-		"AUSPEX_ENGAGEMENT_ID=" + inv.EngagementID,
-		"AUSPEX_INVOCATION_ID=" + inv.InvocationID,
+	var cmd *exec.Cmd
+	if inv.SandboxContainer != "" {
+		// `docker exec <container> <binary> <args>...` runs in the
+		// container's namespace. -e AUSPEX_* surfaces invocation
+		// context to anything inspecting env inside the container.
+		// No -w (the sandbox image's default cwd applies -- usually
+		// /root for cybench).
+		dockerArgs := []string{
+			"exec",
+			"-e", "AUSPEX_ENGAGEMENT_ID=" + inv.EngagementID,
+			"-e", "AUSPEX_INVOCATION_ID=" + inv.InvocationID,
+		}
+		if _, hasStdin := inv.Params["stdin"]; hasStdin {
+			dockerArgs = append(dockerArgs, "-i")
+		}
+		dockerArgs = append(dockerArgs, inv.SandboxContainer, resolved)
+		dockerArgs = append(dockerArgs, args...)
+		cmd = exec.CommandContext(cctx, "docker", dockerArgs...)
+	} else {
+		cmd = exec.CommandContext(cctx, resolved, args...)
+		cmd.Dir = workspace
+		cmd.Env = []string{
+			"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+			"HOME=" + workspace,
+			"AUSPEX_ENGAGEMENT_ID=" + inv.EngagementID,
+			"AUSPEX_INVOCATION_ID=" + inv.InvocationID,
+		}
 	}
 	if stdinV, ok := inv.Params["stdin"]; ok {
 		if s, ok := stdinV.(string); ok {
