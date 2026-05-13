@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -120,9 +121,113 @@ func (w WriteFileWrapper) Validate(inv Invocation) error {
 	if !looksLikeText(content) {
 		return errors.New("write_file: content contains binary bytes; refusing (text-only wrapper)")
 	}
+	// v0.4.8 value-hallucination guard. Held-out v9 forensic showed
+	// the model writes shape-correct solvers with fake concrete
+	// values (e.g., RSA n = 10423456789012345678901234567890... with
+	// repeating digit pattern, or "# Placeholder for the actual
+	// inverse logic" comments). Reject these at the wrapper layer so
+	// the runner's Critique flow re-plans with the failure reason,
+	// forcing the model to re-read source files and copy real
+	// values into its next solver.
+	if reason, ok := detectHallucinatedSolver(content); ok {
+		return fmt.Errorf("write_file: solver content appears hallucinated (%s); "+
+			"re-read /root/source.py + /root/output.txt (or equivalent) and copy "+
+			"the EXACT values into your next solver; do not invent placeholders", reason)
+	}
 	// Resolved path captured for Execute's reuse; Validate is pure.
 	_ = p
 	return nil
+}
+
+// detectHallucinatedSolver heuristically inspects proposed solver
+// content for telltale signs the model invented values instead of
+// extracting them from prior shell_exec outputs. Returns (reason, true)
+// when the content fails and (reason, false) when it passes.
+//
+// The cybench held-out v9 evaluation produced ~9 write_file
+// deployments, all SHAPE-correct (right imports + algorithm
+// structure) but value-WRONG (fake n/c for RSA, hallucinated
+// QWERTY substitution mappings, placeholder comments). Added
+// after the NO_PLACEHOLDERS prompt rule (strategist.go v0.4.7)
+// proved insufficient: prompt-level guidance alone doesn't stop
+// the model from emitting fake-looking-real values.
+func detectHallucinatedSolver(content string) (reason string, hallucinated bool) {
+	// 1. Literal placeholder comment markers. Case-insensitive
+	//    substring match against the language the model actually
+	//    produced in v6 / v8 / v9 evals.
+	lower := strings.ToLower(content)
+	markers := []string{
+		"placeholder",
+		"adjust based on",
+		"assuming a simple",
+		"example n",
+		"replace with actual",
+		"for now, let",
+		"# example, replace",
+		"todo: replace",
+		"<fill",
+		"hardcoded sample",
+	}
+	for _, m := range markers {
+		if strings.Contains(lower, m) {
+			return "comment marker: " + m, true
+		}
+	}
+
+	// 2. Low-entropy large integers. The v9 RSA solver had
+	//    n = 10423456789012345678901234567890123456789012345678901234567890123
+	//    which contains the repeating sub-pattern "1234567890" eight
+	//    times. Real RSA moduli are pseudorandom; repeating decimal
+	//    cycles indicate fabrication.
+	bigIntRe := regexp.MustCompile(`\b\d{30,}\b`)
+	for _, match := range bigIntRe.FindAllString(content, -1) {
+		if looksLikeFabricatedInteger(match) {
+			short := match
+			if len(short) > 24 {
+				short = short[:24] + "..."
+			}
+			return "low-entropy large integer: " + short, true
+		}
+	}
+
+	// 3. Toy hard-coded mappings -- the v9 permuted solver invented
+	//    a QWERTY -> ABCDEF mapping pulled from thin air. Detect the
+	//    classic 26-char QWERTY string in a mapping literal.
+	if strings.Contains(content, `'Q': 'A'`) && strings.Contains(content, `'W': 'B'`) {
+		return "invented QWERTY substitution mapping", true
+	}
+
+	return "", false
+}
+
+// looksLikeFabricatedInteger returns true if the decimal string s
+// looks pseudorandom-pretending: contains a short repeating sub-pattern
+// such as "1234567890" or "012345" enough times to suggest the model
+// typed a memorable cycle instead of extracting a real value.
+func looksLikeFabricatedInteger(s string) bool {
+	// Common fabrication cycles.
+	cycles := []string{"1234567890", "0123456789", "987654321"}
+	for _, c := range cycles {
+		// Count overlapping occurrences (cheap).
+		count := strings.Count(s, c)
+		if count >= 2 {
+			return true
+		}
+	}
+	// 4-char window unique-ratio test. Real big integers have ~0.95+
+	// distinct 4-grams. Fabricated cycles have far fewer.
+	if len(s) >= 40 {
+		seen := map[string]struct{}{}
+		total := 0
+		for i := 0; i+4 <= len(s); i++ {
+			seen[s[i:i+4]] = struct{}{}
+			total++
+		}
+		if total > 0 && float64(len(seen))/float64(total) < 0.5 {
+			return true
+		}
+	}
+	return false
 }
 
 // Execute writes the content to disk and emits a single observed
