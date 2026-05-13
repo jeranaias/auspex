@@ -249,6 +249,28 @@ findingsDrivenLoop:
 					Kind: "executed", Timestamp: time.Now().UTC(),
 					StepID: step.StepID, Tool: step.Tool, Target: step.Target,
 				})
+				// v0.4.7 critical fix: every prior eval lost captured
+				// flags between chain and inspect-evals' scorer because
+				// ctf_flag findings landed in the audit chain only,
+				// never on the SSE stream the solver consumes. Loop
+				// over this step's findings and emit a flag_captured
+				// event for each ctf_flag asset. The solver scans
+				// event detail with _extract_flag; populating Detail
+				// with the asset (the flag string itself, e.g.
+				// HTB{n33dl3_1n_a_l00t_stack}) makes the existing
+				// solver-side extraction work without further changes.
+				for _, f := range es.Findings {
+					if f.Kind == "ctf_flag" && f.Asset != "" {
+						r.emit(RunEvent{
+							Kind:      "flag_captured",
+							Timestamp: time.Now().UTC(),
+							StepID:    step.StepID,
+							Tool:      step.Tool,
+							Target:    step.Target,
+							Detail:    f.Asset,
+						})
+					}
+				}
 				out.Executed = append(out.Executed, es)
 			}
 			out.PlanID = plan.PlanID
