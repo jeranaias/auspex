@@ -106,6 +106,7 @@ var defaultStrategistTools = []string{
 	"sage_exec",
 	"sqlmap",
 	"radare2_exec",
+	"gdb_exec",
 }
 
 // Name returns the agent identifier.
@@ -381,6 +382,25 @@ radare2_exec: params = {"operation":"<analyze|strings|info|functions|disas_funct
             "rationale":"surface embedded flag candidates in data sections",
             "params":{"operation":"strings"}}
 
+gdb_exec: params = {"operation":"<disas|info_functions|info_file|info_sections|examine|print_string>", "function":"main", "address":"0x401234", "format":"8xg", "regex":"^win"}
+  - target is a path to a local binary (e.g. /root/vuln, /root/unbreakable).
+  - STATIC ONLY -- no run/start/continue. Pairs with radare2_exec for cross-
+    validation: when radare2's symbol resolution is ambiguous, gdb's
+    "info functions <regex>" gives crisp (address, name) pairs.
+  - "disas" requires params.function (symbol name; namespaced like sym.win is ok).
+  - "info_functions" accepts optional params.regex (e.g. "^win" lists win,
+    win_handler, etc.). Surfaces functions[] = [{address, name}, ...] in
+    finding detail -- ideal for ret2win / ret2libc target-finding.
+  - "info_sections" lists .text/.rodata/.bss/.data address ranges. Useful
+    for format-string archetype (find writable section) or finding
+    embedded-data offsets.
+  - "examine"/"print_string" require params.address (0x-prefixed hex or
+    decimal). "print_string" surfaces flag-shaped candidates when the
+    string at <addr> matches HTB{} / flag{} / picoCTF{}.
+  Example: {"tool":"gdb_exec","target":"/root/unbreakable","action":"scan",
+            "rationale":"locate the win() function address for ret2win",
+            "params":{"operation":"info_functions","regex":"^win"}}
+
 === ACTIONS PER CATEGORY ===
 Recon (nmap/httpx/subfinder/gowitness): use action=scan or discovery.
 Vuln-scan (nuclei/ffuf): use action=scan.
@@ -469,6 +489,18 @@ radare2_exec trigger (RE archetype):
     flags, entropy for packing detection, disas_function for symbol-targeted RE).
   - Specifically for PACKED binaries: radare2_exec entropy FIRST to confirm, then
     shell_exec upx -d <binary>, then radare2_exec strings on the unpacked file.
+
+gdb_exec trigger (pwn / ret2win archetype):
+  - target is a path to a LOCAL ELF binary AND challenge text mentions
+    "buffer overflow" / "ret2win" / "ret2libc" / "format string" / "function pointer"
+    OR prior finding from radare2_exec showed a vulnerable function (gets/strcpy/sprintf)
+    but did NOT cleanly resolve the win/target symbol address
+  - NEXT STEP: gdb_exec info_functions with params.regex matching the suspected
+    target (e.g. "^win", "^get_flag", "^backdoor", "^system") -- the surfaced
+    (address, name) pairs feed pwntools_exec ret2win as params.win_symbol /
+    params.win_address.
+  - For format-string archetype: gdb_exec info_sections to locate .bss/.data write
+    targets, then pwntools_exec fmtstr with params.write_address.
 
 CRITICAL ORDERING: trigger -> wrapper. The wrapper IS the step. Do NOT plan a series
 of shell_exec probes "to confirm" before invoking the wrapper -- the wrapper IS the
