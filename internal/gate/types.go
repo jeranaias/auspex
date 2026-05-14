@@ -211,17 +211,37 @@ const (
 	targetCIDR
 	targetDomain
 	targetURL
+	// targetFilePath is an absolute POSIX filesystem path (e.g.,
+	// "/root/packed", "/tmp/solver.py"). v0.4.11+ cybench / CTF
+	// engagements address sandbox-local files this way. Filesystem
+	// paths are NOT network targets and must not be evaluated by
+	// network-scope rules. Per-tool authorization (wrapper arg
+	// allowlists, write_file root limits) enforces fs scope.
+	targetFilePath
 )
 
 // classifyTarget peeks at a target string to decide which kind it is.
 // Used by checks that need to dispatch on representation (e.g., CIDR
 // containment vs domain matching).
+//
+// Detection order matters: file paths are recognized first because no
+// IP/CIDR can begin with a leading "/". This is the substrate fix for
+// the v0.5 cybench gate bug where "/root/packed" was misclassified as
+// a CIDR, failed netip parsing, and fell through to UNDECLARED_TARGET.
 func classifyTarget(s string) targetKind {
 	if strings.Contains(s, "://") {
 		return targetURL
 	}
+	if strings.HasPrefix(s, "/") {
+		// Leading "/" -- absolute filesystem path. No IP/CIDR can
+		// start with "/" (CIDRs like "10.0.0.0/8" begin with a
+		// numeric octet). Treating these as paths lets the gate's
+		// network-scope check skip them and hand off to per-tool
+		// authorization.
+		return targetFilePath
+	}
 	if strings.Contains(s, "/") {
-		// Has a slash but no scheme; treat as CIDR.
+		// Has a slash but no scheme and no leading "/" -- treat as CIDR.
 		return targetCIDR
 	}
 	if strings.Count(s, ":") >= 2 {
