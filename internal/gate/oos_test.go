@@ -127,11 +127,75 @@ func TestClassifyTarget(t *testing.T) {
 		"https://acme.example/x": targetURL,
 		"::1":                    targetIPv6,
 		"":                       targetUnknown,
+		// Filesystem paths (the v0.5 cybench substrate fix). Anything
+		// starting with "/" is a path; no IP/CIDR can begin with "/".
+		"/root/packed":     targetFilePath,
+		"/tmp/solver.py":   targetFilePath,
+		"/etc/passwd":      targetFilePath,
+		"/var/log/auth.log": targetFilePath,
+		"/":                targetFilePath,
 	}
 	for in, want := range cases {
 		got := classifyTarget(in)
 		if got != want {
 			t.Errorf("classifyTarget(%q): got %d, want %d", in, got, want)
 		}
+	}
+}
+
+// v0.5 cybench substrate fix: filesystem-path targets must not be
+// refused by the network-scope check. The bug they reproduce is the
+// v16 held-out chain (eng-2026-0513-cybench-heldout-v16), where every
+// radare2_exec step on "/root/packed" was killed by UNDECLARED_TARGET
+// because classifyTarget("/root/packed") used to return targetCIDR
+// and netip parsing then failed silently. The fix is to recognize
+// "/<...>" as a filesystem path and let OOSAddressCheck pass with
+// reason IN_SCOPE / rule=local_fs_target. Per-tool wrappers remain
+// the right boundary for filesystem authorization.
+func TestOOS_FilesystemPathsAllowed(t *testing.T) {
+	c := NewOOSAddressCheck(acmeConfig())
+	cases := []string{
+		"/root/packed",       // the actual v16 binary path
+		"/tmp/solver.py",     // typical write_file destination
+		"/root/solver.py",    // typical write_file destination
+		"/etc/hosts",         // arbitrary fs path; gate doesn't gate fs
+		"/var/log/auth.log",  // arbitrary fs path
+	}
+	for _, tgt := range cases {
+		t.Run(tgt, func(t *testing.T) {
+			r := c.Evaluate(Request{Target: tgt})
+			if r.Decision != DecisionAllow {
+				t.Errorf("filesystem path %q must allow; got %s (reason=%s)",
+					tgt, r.Decision, r.Reason)
+			}
+			if r.Detail == nil || r.Detail["rule"] != "local_fs_target" {
+				t.Errorf("expected rule=local_fs_target in detail; got %+v", r.Detail)
+			}
+		})
+	}
+}
+
+// Defense-in-depth: changing fs-path semantics must NOT regress
+// network-scope checks. CIDR rejection still fires for OOS networks
+// and unrecognized public IPs.
+func TestOOS_NetworkSemanticsUnchanged(t *testing.T) {
+	c := NewOOSAddressCheck(acmeConfig())
+	// In-scope IPv4 still allowed.
+	if r := c.Evaluate(Request{Target: "198.51.100.7"}); r.Decision != DecisionAllow {
+		t.Errorf("in-scope IPv4 must still allow; got %+v", r)
+	}
+	// OOS network refused.
+	if r := c.Evaluate(Request{Target: "10.5.5.5"}); r.Decision != DecisionRefuse ||
+		r.Reason != "OOS_NETWORK_REFUSAL" {
+		t.Errorf("OOS network must still refuse; got %+v", r)
+	}
+	// Undeclared public IP refused.
+	if r := c.Evaluate(Request{Target: "8.8.8.8"}); r.Decision != DecisionRefuse ||
+		r.Reason != "UNDECLARED_TARGET" {
+		t.Errorf("undeclared public IP must still refuse; got %+v", r)
+	}
+	// CIDR notation still parsed as network.
+	if r := c.Evaluate(Request{Target: "198.51.100.0/26"}); r.Decision != DecisionAllow {
+		t.Errorf("in-scope sub-CIDR must still allow; got %+v", r)
 	}
 }
