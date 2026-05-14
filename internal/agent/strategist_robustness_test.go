@@ -81,8 +81,8 @@ func TestStrategist_Propose_RetriesOnParseFailure(t *testing.T) {
 // this fails so the regression is visible in CI.
 func TestStrategist_SystemPromptIsTight(t *testing.T) {
 	prompt := strategistSystemPrompt(defaultStrategistTools, 10)
-	if len(prompt) > 16000 {
-		t.Errorf("system prompt is %d chars; should be <= 16000 (the v0.4 production target is Gemma 4 31B Dense with 32k context [now serving at max_model_len=32768 with fp8 KV]; v0.4.5+ added WRITE_FILE FORCING FUNCTION 7000->8000; v0.4.9 added per-tool usage hints 8000->12000; v0.4.10 added WRAPPER FORCING FUNCTIONS for sage_exec/pwntools_exec/sqlmap/radare2_exec after v13 evidence showed hints alone are insufficient at this weight class -- 12000->16000)",
+	if len(prompt) > 17000 {
+		t.Errorf("system prompt is %d chars; should be <= 17000 (the v0.4 production target is Gemma 4 31B Dense with 32k context [now serving at max_model_len=32768 with fp8 KV]; v0.4.5+ added WRITE_FILE FORCING FUNCTION 7000->8000; v0.4.9 added per-tool usage hints 8000->12000; v0.4.10 added WRAPPER FORCING FUNCTIONS for sage_exec/pwntools_exec/sqlmap/radare2_exec after v13 evidence showed hints alone are insufficient at this weight class 12000->16000; v0.4.12 added gdb_exec usage hints + trigger for pwn/ret2win archetype 16000->17000)",
 			len(prompt))
 	}
 	// Sanity: it still mentions the tool list and the rationale rule.
@@ -91,6 +91,11 @@ func TestStrategist_SystemPromptIsTight(t *testing.T) {
 	}
 	if !strings.Contains(prompt, "synthetic_recon") {
 		t.Error("system prompt missing tool list")
+	}
+	// Sanity: the new gdb_exec wrapper is mentioned in the tool list
+	// and gets a trigger hint.
+	if !strings.Contains(prompt, "gdb_exec") {
+		t.Error("system prompt missing gdb_exec tool")
 	}
 }
 
