@@ -44,9 +44,23 @@ func (c *OOSAddressCheck) Evaluate(req Request) Result {
 		return c.refuse("EMPTY_TARGET", "no target provided", nil, now)
 	}
 
+	kind := classifyTarget(target)
+
+	// Filesystem paths are not network targets. OOSAddressCheck
+	// enforces network scope (IPs, CIDRs, hostnames, URLs); fs paths
+	// inside the sandbox are gated by per-tool wrapper allowlists
+	// and the engagement's container-isolation contract. Allow and
+	// move on so subsequent checks in the pipeline still run.
+	if kind == targetFilePath {
+		return c.allow(map[string]any{
+			"target": target,
+			"rule":   "local_fs_target",
+		}, now)
+	}
+
 	// Resolve URL → host for further evaluation.
 	host := target
-	if classifyTarget(target) == targetURL {
+	if kind == targetURL {
 		u, err := url.Parse(target)
 		if err != nil || u.Host == "" {
 			return c.refuse("MALFORMED_TARGET", "could not parse URL", map[string]any{"target": target}, now)
