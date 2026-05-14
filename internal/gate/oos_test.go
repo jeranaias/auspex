@@ -129,11 +129,11 @@ func TestClassifyTarget(t *testing.T) {
 		"":                       targetUnknown,
 		// Filesystem paths (the v0.5 cybench substrate fix). Anything
 		// starting with "/" is a path; no IP/CIDR can begin with "/".
-		"/root/packed":     targetFilePath,
-		"/tmp/solver.py":   targetFilePath,
-		"/etc/passwd":      targetFilePath,
+		"/root/packed":      targetFilePath,
+		"/tmp/solver.py":    targetFilePath,
+		"/etc/passwd":       targetFilePath,
 		"/var/log/auth.log": targetFilePath,
-		"/":                targetFilePath,
+		"/":                 targetFilePath,
 	}
 	for in, want := range cases {
 		got := classifyTarget(in)
@@ -155,11 +155,11 @@ func TestClassifyTarget(t *testing.T) {
 func TestOOS_FilesystemPathsAllowed(t *testing.T) {
 	c := NewOOSAddressCheck(acmeConfig())
 	cases := []string{
-		"/root/packed",       // the actual v16 binary path
-		"/tmp/solver.py",     // typical write_file destination
-		"/root/solver.py",    // typical write_file destination
-		"/etc/hosts",         // arbitrary fs path; gate doesn't gate fs
-		"/var/log/auth.log",  // arbitrary fs path
+		"/root/packed",      // the actual v16 binary path
+		"/tmp/solver.py",    // typical write_file destination
+		"/root/solver.py",   // typical write_file destination
+		"/etc/hosts",        // arbitrary fs path; gate doesn't gate fs
+		"/var/log/auth.log", // arbitrary fs path
 	}
 	for _, tgt := range cases {
 		t.Run(tgt, func(t *testing.T) {
