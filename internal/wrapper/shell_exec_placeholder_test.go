@@ -85,22 +85,22 @@ func TestLooksLikeSolverIdentifier(t *testing.T) {
 		want bool
 	}{
 		// Solver-verb segments
-		{"recovered_value", true},     // 'recovered' segment
-		{"the_decoded_chain", true},   // 'decoded' segment
-		{"the_decrypted_text", true},  // 'decrypted' segment
-		{"computed_from_n", true},     // 'computed' segment matches
-		{"the_plaintext_x", true},     // 'plaintext' segment
+		{"recovered_value", true},    // 'recovered' segment
+		{"the_decoded_chain", true},  // 'decoded' segment
+		{"the_decrypted_text", true}, // 'decrypted' segment
+		{"computed_from_n", true},    // 'computed' segment matches
+		{"the_plaintext_x", true},    // 'plaintext' segment
 
 		// Real-flag snake_case (no solver verb)
 		{"html_entity_escape_works", false},
 		{"nested_arrays_work_too", false},
 		{"json_extracts", false},
-		{"the_answer_word", false},   // 'answer' deliberately NOT in tight list
-		{"my_secret_value", false},   // 'secret'/'value' deliberately NOT in tight list
+		{"the_answer_word", false}, // 'answer' deliberately NOT in tight list
+		{"my_secret_value", false}, // 'secret'/'value' deliberately NOT in tight list
 
 		// Boundary
-		{"a_b", false},      // too short
-		{"abc_def", false},  // 7 chars, below 8 threshold
+		{"a_b", false},       // too short
+		{"abc_def", false},   // 7 chars, below 8 threshold
 		{"recovered", false}, // no underscore
 		{"H_T_B", false},     // uppercase
 		{"a1_b2_c3", false},  // digits
