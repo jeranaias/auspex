@@ -271,7 +271,19 @@ func (o *Orchestrator) Run(ctx context.Context, engagementID, goal string) (*Orc
 			sub.Budget = 15
 		}
 
-		res, err := o.Executor.Execute(runCtx, sub, engagementID)
+		// Anti-hallucination: prepend the engagement-level goal to
+		// the subtask goal so the executor's strategist sees the
+		// real targets / scope, not just the decomposed step. v22
+		// chain forensics showed the executor's strategist
+		// hallucinating target IPs ("bob", "10.10.10.5") when only
+		// the subtask micro-goal was passed.
+		executorGoal := sub
+		executorGoal.Goal = "ENGAGEMENT GOAL (read carefully -- use the explicit hosts/IPs/users mentioned here):\n" +
+			goal +
+			"\n\nCURRENT SUBTASK (work on this specific objective; targets and scope come from the engagement goal above):\n" +
+			sub.Goal
+
+		res, err := o.Executor.Execute(runCtx, executorGoal, engagementID)
 		if err != nil {
 			// Executor errors are non-fatal -- record + let planner retry.
 			res = &SubtaskResult{
