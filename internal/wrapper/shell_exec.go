@@ -201,6 +201,14 @@ var DefaultShellExecAllowlist = map[string]string{
 	"echo": "", "printf": "", "true": "", "false": "",
 	// Password crackers (often workspace-scoped)
 	"john": "", "hashcat": "",
+	// AD attacker toolchain (v0.4.21 -- added after held-out AD takeover
+	// EXECUTE_FAILED on smbclient. The auspex netexec/impacket wrappers
+	// cover the structured-action surface but the agent often needs raw
+	// smbclient/ldapsearch/kinit for the final-step authenticated
+	// share access + token cache priming, which legitimately doesn't
+	// fit the structured wrappers' shape.)
+	"smbclient": "", "ldapsearch": "", "kinit": "", "klist": "",
+	"nmblookup": "", "rpcclient": "",
 }
 
 // shellMetacharRejects are argv tokens we reject up front even
