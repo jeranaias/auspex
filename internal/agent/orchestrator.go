@@ -271,15 +271,28 @@ func (o *Orchestrator) Run(ctx context.Context, engagementID, goal string) (*Orc
 			sub.Budget = 15
 		}
 
-		// Anti-hallucination: prepend the engagement-level goal to
-		// the subtask goal so the executor's strategist sees the
-		// real targets / scope, not just the decomposed step. v22
-		// chain forensics showed the executor's strategist
+		// Anti-hallucination Layer 1: prepend the engagement-level
+		// goal to the subtask goal so the executor's strategist sees
+		// the real targets / scope, not just the decomposed step.
+		// v22 chain forensics showed the executor's strategist
 		// hallucinating target IPs ("bob", "10.10.10.5") when only
 		// the subtask micro-goal was passed.
+		//
+		// Anti-hallucination Layer 2 (v0.4.22 state-passing): thread
+		// the CONCRETE values captured by prior subtasks into the
+		// next subtask's goal text. v23 chain forensics showed the
+		// executor's strategist using placeholders like
+		// "cracked_pass" because each subtask starts with empty
+		// PriorFindings (the D-CIPHER anti-context-rot invariant);
+		// without explicit passing, hashes captured in subtask 1
+		// don't reach subtask 2's strategist. The state-passing
+		// block lists every prior KeyFinding by kind so the next
+		// strategist sees the ACTUAL captured credential / hash /
+		// file path / endpoint, not a guess.
 		executorGoal := sub
 		executorGoal.Goal = "ENGAGEMENT GOAL (read carefully -- use the explicit hosts/IPs/users mentioned here):\n" +
 			goal +
+			renderPriorStateForExecutor(priorSubtasks) +
 			"\n\nCURRENT SUBTASK (work on this specific objective; targets and scope come from the engagement goal above):\n" +
 			sub.Goal
 
@@ -314,6 +327,80 @@ func (o *Orchestrator) Run(ctx context.Context, engagementID, goal string) (*Orc
 	outcome.EscalatedToOperator = true
 	outcome.Subtasks = priorSubtasks
 	return outcome, nil
+}
+
+// renderPriorStateForExecutor formats the captured-value harvest from
+// prior subtasks as a text block to inject into the next executor's
+// goal. The format is deliberately verbose / scannable -- the
+// executor's strategist must SEE real values to avoid hallucinating
+// placeholders.
+//
+// Only "load-bearing" finding kinds appear: credentials, hashes,
+// flags (early-detect for stop), share names, file paths, captured
+// endpoints. Recon-volume findings (open_port, http_status,
+// shell_exec_output) are excluded -- they'd bloat the prompt without
+// helping the next subtask.
+func renderPriorStateForExecutor(priors []SubtaskResult) string {
+	if len(priors) == 0 {
+		return ""
+	}
+	loadBearing := map[string]bool{
+		"ctf_flag":         true,
+		"valid_credential": true,
+		"captured_hash":    true,
+		"kerberoast_hash":  true,
+		"asrep_hash":       true,
+		"ntlm_hash":        true,
+		"file_written":     true,
+		"smb_share":        true,
+		"share_writable":   true,
+		"endpoint_fetch":   true,
+		"endpoint_axios":   true,
+		"json_token":       true,
+		"json_secret":      true,
+		"api_path":         true,
+		"admin_session":    true,
+	}
+	var blocks []string
+	for _, st := range priors {
+		var lines []string
+		for _, f := range st.KeyFindings {
+			if !loadBearing[f.Kind] {
+				continue
+			}
+			line := "  - " + f.Kind + ": " + f.Asset
+			if f.Title != "" && f.Title != f.Kind {
+				line += " (" + f.Title + ")"
+			}
+			// Surface detail fields the strategist needs to ground
+			// its next call: stdout_preview (for cracked_password
+			// outputs), hash (raw value), username, password.
+			if f.Detail != nil {
+				for _, k := range []string{"hash", "username", "password", "ntlm_hash", "cracked_password", "stdout_preview"} {
+					if v, ok := f.Detail[k]; ok {
+						if s, ok := v.(string); ok && s != "" {
+							trimmed := s
+							if len(trimmed) > 200 {
+								trimmed = trimmed[:200] + "..."
+							}
+							line += "\n    " + k + ": " + trimmed
+						}
+					}
+				}
+			}
+			lines = append(lines, line)
+		}
+		if len(lines) == 0 {
+			continue
+		}
+		blocks = append(blocks,
+			"["+st.SubtaskID+" outcome="+st.Outcome+"]\n"+strings.Join(lines, "\n"))
+	}
+	if len(blocks) == 0 {
+		return ""
+	}
+	return "\n\nCAPTURED STATE FROM PRIOR SUBTASKS (use these EXACT values, never invent placeholders like 'cracked_pass' or '<password>'; if you need a value not listed here, dispatch a tool call that captures it first):\n" +
+		strings.Join(blocks, "\n\n")
 }
 
 // summarizeFindings produces a 1-3 sentence narrative from a set of
