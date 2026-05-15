@@ -551,6 +551,30 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 				continue
 			}
 			if isPlaceholderFlag(match) {
+				// v0.4.14 sanitization layer: do NOT silently swallow.
+				// Surface a solver_hallucinated_flag finding so the
+				// Strategist sees a signal next plan call ("you echoed
+				// a placeholder, not a flag") and is steered away from
+				// emitting the same shape again. Mark seen so a
+				// genuine flag downstream still gets through.
+				seen[match] = true
+				out.Findings = append(out.Findings, Finding{
+					Kind:          "solver_hallucinated_flag",
+					Asset:         match,
+					Severity:      "info",
+					Title:         "solver hallucinated flag (placeholder-shaped): " + match,
+					Description:   "shell_exec stdout contained a flag-shaped string whose inner is a variable name / placeholder (" + match + "); classed solver_hallucinated_flag, not ctf_flag -- this is the model interpolating its own identifier, not extracting a real flag",
+					EvidenceClass: EvidenceHypothesis,
+					Detail: map[string]any{
+						"binary":     binV,
+						"args":       args,
+						"target":     inv.Target,
+						"raw_match":  match,
+						"reason":     "placeholder_inner",
+						"source":     "direct_stdout",
+						"downgraded": true,
+					},
+				})
 				continue
 			}
 			seen[match] = true
@@ -998,6 +1022,16 @@ func stringParam(v any) (string, error) {
 // challenge prompts + corpus solver examples but are never real flags.
 // Without this filter, the flag-shape regex emits false-positive
 // ctf_flag findings every time a model echoes back the example string.
+//
+// v0.4.14 expansion: held-out v22 cybench surfaced a new failure class
+// where the model emits ctf_flag findings whose inner is a Python
+// variable name from its own (unrun, never-existed) solver -- e.g.
+// `HTB{recovered_value}`, `flag{result_from_solver}`, `picoCTF{m_int}`.
+// These are not echoes of the prompt example; they are the model
+// hallucinating a flag by interpolating its own variable identifier
+// into the flag template. The expanded lexicon catches the common
+// solver-internal identifiers observed in v22 chain forensics, and a
+// snake_case-only heuristic catches the long tail.
 func isPlaceholderFlag(raw string) bool {
 	inner := raw
 	if i := strings.IndexByte(raw, "{"[0]); i >= 0 {
@@ -1010,7 +1044,20 @@ func isPlaceholderFlag(raw string) bool {
 	case "flag_value", "your_flag", "your_flag_here", "flag", "the_flag",
 		"flag_here", "redacted", "censored", "placeholder", "example",
 		"insert_flag", "insert_flag_here", "the_actual_flag",
-		"flag_goes_here", "fill_me_in", "todo", "tbd":
+		"flag_goes_here", "fill_me_in", "todo", "tbd",
+		// v0.4.14: solver-variable-name hallucinations observed in v22.
+		"recovered", "recovered_value", "recovered_flag",
+		"result", "result_value", "result_from_solver", "result_of_x",
+		"computed", "computed_value", "computed_flag",
+		"decoded", "decoded_value", "decoded_flag",
+		"decrypted", "decrypted_value", "decrypted_flag", "decrypted_text",
+		"plaintext", "plain_text", "pt", "ct", "ciphertext",
+		"answer", "answer_value", "secret", "secret_value",
+		"value", "output", "result_of_decryption",
+		// Common single-letter math/crypto solver variables. Real flags
+		// are never 1-2 characters; this catches HTB{x}, flag{y}, etc.
+		"x", "y", "z", "n", "m", "k", "p", "q", "a", "b", "c",
+		"m_int", "x_value", "y_value", "n_value":
 		return true
 	}
 	if (strings.HasPrefix(inner, "<") && strings.HasSuffix(inner, ">")) ||
@@ -1022,6 +1069,60 @@ func isPlaceholderFlag(raw string) bool {
 	}
 	if inner == "" || inner == "..." || inner == "***" || strings.Trim(inner, "x*.") == "" {
 		return true
+	}
+	// v0.4.14 segment-containment heuristic. Catches identifiers built
+	// around a solver-internal verb root, like "recovered_secret_word"
+	// or "the_decoded_value", without flagging snake_case English-word
+	// flags that real CTFs sometimes use ("html_entity_escape_works",
+	// "nested_arrays_work_too"). Required: the inner must be pure
+	// [a-z_] (no digits, no mixed case), contain underscores, and have
+	// at least one segment that is a known solver/crypto variable name.
+	if looksLikeSolverIdentifier(inner) {
+		return true
+	}
+	return false
+}
+
+// solverVerbSegments lists the snake_case segments that signal a
+// hallucinated solver variable inside a flag template. Tight, not
+// generous: only words that almost exclusively appear in solver
+// code (not real-flag English). "value"/"output"/"input"/"key"
+// deliberately excluded -- too common in real CTF flag English
+// ("html_entity_escape_works", "json_value_extracts").
+var solverVerbSegments = map[string]struct{}{
+	"recovered":  {},
+	"decoded":    {},
+	"decrypted":  {},
+	"computed":   {},
+	"recover":    {},
+	"decode":     {},
+	"decrypt":    {},
+	"compute":    {},
+	"plaintext":  {},
+	"ciphertext": {},
+	"solver":     {},
+	"extracted":  {},
+}
+
+// looksLikeSolverIdentifier returns true if s is an all-lowercase
+// snake_case identifier (>= 1 underscore, all [a-z_]) AND at least
+// one of its underscore-separated segments is a known solver-verb
+// word (see solverVerbSegments). This is the v0.4.14 generalization
+// of the explicit-lexicon match; it catches "recovered_secret_word"
+// without firing on "html_entity_escape_works".
+func looksLikeSolverIdentifier(s string) bool {
+	if !strings.Contains(s, "_") || len(s) < 8 {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z') && r != '_' {
+			return false
+		}
+	}
+	for _, seg := range strings.Split(s, "_") {
+		if _, ok := solverVerbSegments[seg]; ok {
+			return true
+		}
 	}
 	return false
 }

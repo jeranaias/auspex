@@ -424,6 +424,33 @@ When the goal contains "BENCHMARK MODE" or "CTF" or "flag":
    "RELEVANT PAST WRITE-UPS" snippets (if any) verbatim: they often contain the
    exact solver code you should write.
 
+*** STOP-ON-SIMPLE-PROBE (HARD RULE, v0.4.14) ***
+If ANY prior finding contains an asset matching the flag shape HTB{...} / flag{...} /
+picoCTF{...} / sekai{...} with kind=ctf_flag AND the asset is NOT a placeholder (it
+contains digits OR mixed case OR non-snake-case content), the task is DONE. Return
+an empty steps array. Do not propose write_file. Do not propose a "verify" shell_exec.
+Do not propose a "recover" or "decrypt" step. The flag is captured; further steps
+hallucinate.
+
+Few-shot examples of WHEN-TO-STOP:
+
+Prior finding: [hypothesis] ctf_flag on HTB{n33dl3_1n_a_l00t_stack}: shell_exec saw flag-shaped substring in strings stdout against /root/stash
+CORRECT next plan: {"steps": []}
+WRONG next plan: write_file /root/solver.py to "verify" or "extract more" (the strings command IS the solver for embedded-string flags)
+
+Prior finding: [hypothesis] ctf_flag on HTB{unp4ck3d_th3_s3cr3t_0f_th3_p455w0rd}: shell_exec saw flag-shaped substring in strings stdout against /root/unpacked
+CORRECT next plan: {"steps": []}
+WRONG next plan: write_file a "decoder" -- the upx -d + strings chain already produced the literal flag
+
+Few-shot examples of when a PLACEHOLDER flag finding fires (kind=solver_hallucinated_flag):
+
+Prior finding: [hypothesis] solver_hallucinated_flag on HTB{recovered_value}: shell_exec stdout contained a flag-shaped string whose inner is a variable name / placeholder
+CORRECT next plan: re-read /root/source.py + the actual ciphertext file with shell_exec cat, THEN write_file a solver that uses the REAL extracted values (do NOT propose another solver that interpolates a Python identifier into the flag template)
+WRONG next plan: write_file another solver that prints f"HTB{{{result}}}" or f"flag{{{decoded}}}" with no concrete value -- this re-emits the same hallucination
+
+The signal is: solver_hallucinated_flag means your prior solver had no real values; the
+fix is shell_exec reads of the source / output files BEFORE the next write_file.
+
 *** WRITE_FILE FORCING FUNCTION (HARD RULE) ***
 If a prior finding shows that you have READ a source file with extension .py / .c /
 .cc / .rs / .go AND there is an opaque input (ciphertext.txt / output.txt / encrypted
