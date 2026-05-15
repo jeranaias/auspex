@@ -46,15 +46,27 @@ type Session struct {
 	CreatedAt        time.Time
 	LastUsedAt       time.Time
 
-	cmd       *exec.Cmd
-	stdin     io.WriteCloser
-	stdout    io.ReadCloser
-	stderr    io.ReadCloser
-	reader    *bufio.Reader
-	promptRe  *regexp.Regexp
+	cmd      *exec.Cmd
+	stdin    io.WriteCloser
+	stdout   io.ReadCloser
+	stderr   io.ReadCloser
+	promptRe *regexp.Regexp
+
+	// bytes is the per-session byte channel fed by a single
+	// reader goroutine. Consolidates reads so multiple
+	// readUntilPrompt calls (open + each send) don't race on the
+	// underlying bufio.Reader.
+	bytes chan readResult
+	stop  chan struct{} // signals the reader goroutine to exit
+
 	closeOnce sync.Once
 	closed    bool
 	closeErr  error
+}
+
+type readResult struct {
+	b   byte
+	err error
 }
 
 // Manager tracks live sessions. Process-global -- callers fetch the
@@ -196,15 +208,38 @@ func (m *Manager) Open(ctx context.Context, p OpenParams) (*Session, error) {
 		stdin:            stdin,
 		stdout:           stdout,
 		stderr:           stderr,
-		reader:           bufio.NewReader(stdout),
 		promptRe:         p.PromptRegex,
+		bytes:            make(chan readResult, 256),
+		stop:             make(chan struct{}),
 	}
+
+	// Spawn a single reader goroutine for the lifetime of the
+	// session. Centralizing the read here prevents concurrent
+	// reads on the bufio.Reader if multiple readUntilPrompt
+	// invocations overlap (which can happen if Open's
+	// readUntilPrompt times out and Send is called later).
+	reader := bufio.NewReader(stdout)
+	go func() {
+		defer close(sess.bytes)
+		for {
+			b, err := reader.ReadByte()
+			select {
+			case sess.bytes <- readResult{b, err}:
+			case <-sess.stop:
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
 
 	// Drain initial banner + wait for first prompt.
 	initCtx, cancel := context.WithTimeout(ctx, p.InitTimeout)
 	defer cancel()
-	if _, err := readUntilPrompt(initCtx, sess.reader, sess.promptRe); err != nil {
+	if _, err := readUntilPrompt(initCtx, sess.bytes, sess.promptRe); err != nil {
 		// Best-effort cleanup.
+		close(sess.stop)
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 		return nil, fmt.Errorf("session.Open: never saw prompt for %s/%s: %w", p.Tool, p.Target, err)
@@ -268,7 +303,7 @@ func (m *Manager) Send(ctx context.Context, p SendParams) (string, error) {
 
 	rctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	out, err := readUntilPrompt(rctx, s.reader, s.promptRe)
+	out, err := readUntilPrompt(rctx, s.bytes, s.promptRe)
 	if err != nil {
 		return out, fmt.Errorf("session.Send: read until prompt: %w", err)
 	}
@@ -368,8 +403,14 @@ type SessionInfo struct {
 func (s *Session) closeInternal() error {
 	s.closeOnce.Do(func() {
 		s.closed = true
-		// Close stdin first so the child sees EOF and exits cleanly
-		// (gdb / r2 both do this on stdin close).
+		// Signal reader goroutine to stop, close stdin so child
+		// sees EOF and exits cleanly.
+		select {
+		case <-s.stop:
+			// already closed -- defensive
+		default:
+			close(s.stop)
+		}
 		_ = s.stdin.Close()
 		// Give the child a moment to exit gracefully.
 		done := make(chan error, 1)
@@ -401,30 +442,20 @@ func (s *Session) closeInternal() error {
 // (gdb, r2, nc to a controlled victim) this is acceptable. For
 // untrusted RPC over nc the agent should set a tight Timeout and
 // validate captured content against the expected shape.
-func readUntilPrompt(ctx context.Context, r *bufio.Reader, prompt *regexp.Regexp) (string, error) {
+func readUntilPrompt(ctx context.Context, ch <-chan readResult, prompt *regexp.Regexp) (string, error) {
 	const maxBuf = 256 * 1024
 	var buf strings.Builder
-
-	type readResult struct {
-		b   byte
-		err error
-	}
-	ch := make(chan readResult, 1)
-	go func() {
-		for {
-			b, err := r.ReadByte()
-			ch <- readResult{b, err}
-			if err != nil {
-				return
-			}
-		}
-	}()
 
 	for {
 		select {
 		case <-ctx.Done():
 			return buf.String(), ctx.Err()
-		case res := <-ch:
+		case res, ok := <-ch:
+			if !ok {
+				// Reader goroutine exited (session closed); return
+				// whatever we have with EOF semantics.
+				return buf.String(), io.EOF
+			}
 			if res.err != nil {
 				return buf.String(), res.err
 			}
