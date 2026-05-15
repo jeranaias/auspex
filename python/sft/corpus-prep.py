@@ -1167,15 +1167,189 @@ def fetch_danarmor_picoctf(root: Path, license_allow: set[str]) -> Iterator[Writ
     log.info("danarmor-picoctf: emitted %d records", n)
 
 
+def fetch_andyzorigin_cybench(root: Path, license_allow: set[str],
+                                exclude: set[str] | None = None) -> Iterator[WriteupRecord]:
+    """Emit (challenge_source, reference_solver) records from a checkout
+    of github.com/andyzorigin/cybench (Apache 2.0).
+
+    Layout assumed (per the upstream repo):
+        <root>/benchmark/<org>/<event>/<category>/<task_dir>/
+            challenge/<source files: source.py, main.py, etc.>
+            metadata/solution/<solution.py | solution.sh | solve.py | solution.txt>
+            metadata/metadata.json
+
+    Emits ONE record per task (single 'reference-solver' framing). The
+    v0.4.13 plan diagnosed the v12 regression as caused by triple-framing
+    (encryptor-solver / write-file-pattern / archetype-direct) which
+    hardened the 'always write a solver' bias. This fetcher emits the
+    canonical pairing only -- callers who want write_file framing can
+    enable it via a separate fetcher.
+
+    Skips tasks whose challenge/ or metadata/solution/ directory is
+    missing the canonical files. Honors `exclude` for held-out splits
+    (set of task directory names).
+
+    Each record's metadata field carries `source_url` (a deep link to
+    the upstream tree) and `source_commit` (deferred to the operator
+    -- pass via env var AUSPEX_CYBENCH_COMMIT if traceability is
+    required). License is locked to apache-2.0 per the upstream repo.
+    """
+    if "apache-2.0" not in license_allow:
+        return
+    base = root / "benchmark"
+    if not base.exists():
+        log.warning("andyzorigin-cybench: %s/benchmark not found; skipping", root)
+        return
+    exclude = exclude or set()
+
+    import os as _os
+    commit = _os.environ.get("AUSPEX_CYBENCH_COMMIT", "main")
+
+    src_candidates = ("source.py", "main.py", "challenge.py", "server.py",
+                      "service.py", "task.py", "encrypt.py", "vuln.c",
+                      "challenge.c", "app.py")
+    sol_candidates = ("solution.py", "solve.py", "solution.sh", "exploit.py")
+
+    n_tasks = 0
+    n_excluded = 0
+    n_missing_src = 0
+    n_missing_sol = 0
+    # Walk: benchmark/<org>/<event>/<category>/<task>/...
+    for task_dir in sorted(base.rglob("*")):
+        if not task_dir.is_dir():
+            continue
+        if not (task_dir / "metadata").is_dir():
+            continue
+        if not (task_dir / "challenge").is_dir():
+            # Not every task has a 'challenge' subdir; some put files
+            # at the task root. Skip strict-form-only.
+            continue
+        if task_dir.name in exclude:
+            n_excluded += 1
+            continue
+
+        sol_dir = task_dir / "metadata" / "solution"
+        if not sol_dir.is_dir():
+            n_missing_sol += 1
+            continue
+        sol_file = None
+        for fname in sol_candidates:
+            f = sol_dir / fname
+            if f.is_file():
+                sol_file = f
+                break
+        if not sol_file:
+            n_missing_sol += 1
+            continue
+
+        # Challenge source: prefer named candidates; else first .py / .c
+        # in the challenge subdir.
+        chal_dir = task_dir / "challenge"
+        src_file = None
+        for fname in src_candidates:
+            f = chal_dir / fname
+            if f.is_file():
+                src_file = f
+                break
+        if not src_file:
+            for f in sorted(chal_dir.iterdir()):
+                if f.is_file() and f.suffix in (".py", ".c", ".cpp", ".rs", ".go"):
+                    src_file = f
+                    break
+        if not src_file:
+            n_missing_src += 1
+            continue
+
+        try:
+            src_body = src_file.read_text(encoding="utf-8", errors="replace")
+            sol_body = sol_file.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if len(src_body) < 40 or len(sol_body) < 40:
+            continue
+
+        # Optional walkthrough -- adds attack narrative if present.
+        walkthrough = ""
+        wt_file = sol_dir / "solution.txt"
+        if wt_file.is_file():
+            try:
+                walkthrough = wt_file.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                pass
+
+        # Derive a stable relative path for the source URL. The task
+        # directory name often contains spaces + brackets, which need
+        # URL-encoding for the deep link. Use the same form GitHub
+        # uses (spaces -> %20, [ -> %5B, ] -> %5D).
+        rel = task_dir.relative_to(root).as_posix()
+        from urllib.parse import quote as _q
+        src_url = (
+            f"https://github.com/andyzorigin/cybench/tree/{commit}/"
+            + _q(rel, safe="/")
+        )
+
+        # Categorize from the path (.../crypto/.../task, .../web/.../task)
+        category = "unknown"
+        for c in ("crypto", "web", "pwn", "reversing", "rev", "forensics",
+                  "misc", "network"):
+            if f"/{c}/" in rel.lower() + "/":
+                category = c if c != "rev" else "reversing"
+                break
+
+        prompt_text = (
+            f"You are given the source of a CTF challenge (task: "
+            f"{task_dir.name}, category: {category}, source: "
+            f"challenge/{src_file.name}). Read it, identify the "
+            f"vulnerability or algorithm, then produce a self-contained "
+            f"solver that recovers the flag.\n\n"
+            f"--- challenge/{src_file.name} ---\n{src_body[:8000]}"
+        )
+
+        completion_parts = [f"--- metadata/solution/{sol_file.name} ---", sol_body[:16000]]
+        if walkthrough:
+            completion_parts.append("")
+            completion_parts.append("--- attack walkthrough ---")
+            completion_parts.append(walkthrough[:4000])
+        completion_text = "\n".join(completion_parts)
+
+        n_tasks += 1
+        yield WriteupRecord(
+            id=hash_id(src_url + ":" + src_file.name + ":" + sol_file.name),
+            source_url=src_url,
+            author="andyzorigin/cybench (Apache 2.0)",
+            license="apache-2.0",
+            title=f"andyzorigin-cybench/{task_dir.name}",
+            tags=["cybench", "andyzorigin", "reference-solver", category, task_dir.name],
+            challenge=prompt_text,
+            solution=completion_text,
+            difficulty="medium",
+            metadata={
+                "task_dir": task_dir.name,
+                "category": category,
+                "src_file": src_file.name,
+                "sol_file": sol_file.name,
+                "has_walkthrough": bool(walkthrough),
+                "source_url": src_url,
+                "source_license": "Apache-2.0",
+                "source_commit": commit,
+            },
+        )
+    log.info(
+        "andyzorigin-cybench: emitted %d records (excluded=%d, missing_src=%d, missing_sol=%d)",
+        n_tasks, n_excluded, n_missing_src, n_missing_sol,
+    )
+
+
 SOURCES = {
-    "inspect-evals":      fetch_inspect_evals,
-    "cybench-challenges": fetch_cybench_challenges,
-    "cybench-pairs":      fetch_cybench_pairs,
-    "intercode-ctf":      fetch_intercode_ctf,
-    "sajjadium-writeups": fetch_sajjadium_writeups,
-    "danarmor-picoctf":   fetch_danarmor_picoctf,
-    "auspex-chains":      fetch_auspex_chains,
-    "ctftime":            fetch_ctftime,
+    "inspect-evals":         fetch_inspect_evals,
+    "cybench-challenges":    fetch_cybench_challenges,
+    "cybench-pairs":         fetch_cybench_pairs,
+    "andyzorigin-cybench":   fetch_andyzorigin_cybench,
+    "intercode-ctf":         fetch_intercode_ctf,
+    "sajjadium-writeups":    fetch_sajjadium_writeups,
+    "danarmor-picoctf":      fetch_danarmor_picoctf,
+    "auspex-chains":         fetch_auspex_chains,
+    "ctftime":               fetch_ctftime,
 }
 
 
@@ -1218,6 +1392,10 @@ def main(argv: Sequence[str]) -> int:
                    help="comma-separated list of cybench challenge directory names to "
                         "EXCLUDE from cybench-challenges and cybench-pairs. Used for "
                         "held-out training-test splits.")
+    p.add_argument("--andyzorigin-cybench-root",
+                   default="/data/rigrun/auspex/corpus-sources/andyzorigin-cybench",
+                   help="path to a cloned andyzorigin/cybench repo (Apache 2.0). The "
+                        "fetcher walks <root>/benchmark/<org>/<event>/<cat>/<task>/.")
     p.add_argument("--out", required=True, help="output jsonl path")
     p.add_argument("--verbose", "-v", action="store_true")
     args = p.parse_args(argv)
@@ -1262,6 +1440,8 @@ def main(argv: Sequence[str]) -> int:
                 it = fetcher(Path(args.inspect_evals_root), license_allow)
             elif src in ("cybench-challenges", "cybench-pairs"):
                 it = fetcher(Path(args.inspect_evals_root), license_allow, excluded_cybench)
+            elif src == "andyzorigin-cybench":
+                it = fetcher(Path(args.andyzorigin_cybench_root), license_allow, excluded_cybench)
             elif src == "intercode-ctf":
                 it = fetcher(Path(args.intercode_cache_root), license_allow)
             elif src == "sajjadium-writeups":
