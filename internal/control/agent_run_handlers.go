@@ -149,15 +149,15 @@ func (s *Server) handleRunEngagement(w http.ResponseWriter, r *http.Request) {
 	// (SSE vs JSON) is unchanged; only the inner loop differs.
 	if req.Mode == "orchestrated" {
 		s.runEngagementOrchestrated(w, r, &runEngagementCtx{
-			eng:        eng,
-			gate:       g,
-			caller:     caller,
-			goal:       req.Goal,
-			sandbox:    req.SandboxContainer,
-			maxReplans: maxReplans,
+			eng:         eng,
+			gate:        g,
+			caller:      caller,
+			goal:        req.Goal,
+			sandbox:     req.SandboxContainer,
+			maxReplans:  maxReplans,
 			maxSubtasks: req.MaxSubtasks,
-			mercury:    mercury,
-			wantsSSE:   wantsSSE,
+			mercury:     mercury,
+			wantsSSE:    wantsSSE,
 		})
 		// The orchestrator path manages its own runner lifecycle;
 		// the runner variable we built above is unused. Close its
@@ -324,15 +324,15 @@ func (s *Server) runOrchestratorJSON(w http.ResponseWriter, r *http.Request, orc
 	}
 
 	type orchestratorResp struct {
-		Subtasks       int      `json:"subtasks"`
-		FlagCaptured   bool     `json:"flag_captured"`
-		FlagAsset      string   `json:"flag_asset,omitempty"`
-		FinalReason    string   `json:"final_reason"`
-		PlanCalls      int      `json:"planner_calls"`
-		Escalated      bool     `json:"escalated_to_operator"`
-		Events         []string `json:"events"`
-		StartedAt      string   `json:"started_at"`
-		CompletedAt    string   `json:"completed_at"`
+		Subtasks     int      `json:"subtasks"`
+		FlagCaptured bool     `json:"flag_captured"`
+		FlagAsset    string   `json:"flag_asset,omitempty"`
+		FinalReason  string   `json:"final_reason"`
+		PlanCalls    int      `json:"planner_calls"`
+		Escalated    bool     `json:"escalated_to_operator"`
+		Events       []string `json:"events"`
+		StartedAt    string   `json:"started_at"`
+		CompletedAt  string   `json:"completed_at"`
 	}
 	resp := orchestratorResp{
 		Subtasks:     len(outcome.Subtasks),
