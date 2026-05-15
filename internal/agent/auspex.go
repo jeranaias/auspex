@@ -236,7 +236,20 @@ findingsDrivenLoop:
 						Reason: "EXECUTE_FAILED", Check: "Runner",
 						Detail: err.Error(), CreatedAt: time.Now().UTC(),
 					}
+					// v0.4.19 audit-debug fix: write the execute failure
+					// to the audit chain. Without this, operators see
+					// "gate allowed" entries with no follow-up, and the
+					// real failure reason (e.g. "wrapper binary not on
+					// PATH", "Validate refused") is lost. The chain
+					// should always show why a step didn't produce a
+					// tool_invocation.
+					r.appendExecuteFailedAudit(step, err)
 					out.Refused = append(out.Refused, crit)
+					r.emit(RunEvent{
+						Kind: "step_failed", Timestamp: time.Now().UTC(),
+						StepID: step.StepID, Tool: step.Tool, Target: step.Target,
+						Reason: "EXECUTE_FAILED", Detail: err.Error(),
+					})
 					refusedStep = step
 					refusedGateResult = res
 					refused = &crit
@@ -543,6 +556,38 @@ func dominantEvidenceClass(findings []wrapper.Finding) string {
 		}
 	}
 	return string(best)
+}
+
+// appendExecuteFailedAudit writes a check_result entry with
+// Reason=EXECUTE_FAILED so operators can see WHY a step that the gate
+// allowed never produced a tool_invocation. Without this entry, the
+// audit chain shows only the gate's allow decision and silence
+// afterward, hiding wrapper-side failures (missing PATH, Validate
+// rejection, sandbox bug).
+func (r *Runner) appendExecuteFailedAudit(step Step, execErr error) {
+	if r.AuditRegistry == nil || r.EngagementID == "" {
+		return
+	}
+	w, err := r.AuditRegistry.For(r.EngagementID)
+	if err != nil {
+		return
+	}
+	_, _ = w.Append(audit.Entry{
+		EngagementID: r.EngagementID,
+		Kind:         audit.KindCheckResult,
+		Stage:        audit.StageAdmission,
+		Check:        "Runner",
+		Outcome:      audit.OutcomeRefuse,
+		Detail: map[string]any{
+			"agent":   "auspex",
+			"phase":   "executed",
+			"step_id": step.StepID,
+			"tool":    step.Tool,
+			"target":  step.Target,
+			"reason":  "EXECUTE_FAILED",
+			"error":   execErr.Error(),
+		},
+	})
 }
 
 func (r *Runner) appendAudit(step Step, res gate.Result, phase string) {
