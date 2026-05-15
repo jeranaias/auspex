@@ -107,6 +107,7 @@ var defaultStrategistTools = []string{
 	"sqlmap",
 	"radare2_exec",
 	"gdb_exec",
+	"gdb_session",
 }
 
 // Name returns the agent identifier.
@@ -400,6 +401,37 @@ gdb_exec: params = {"operation":"<disas|info_functions|info_file|info_sections|e
   Example: {"tool":"gdb_exec","target":"/root/unbreakable","action":"scan",
             "rationale":"locate the win() function address for ret2win",
             "params":{"operation":"info_functions","regex":"^win"}}
+
+gdb_session: params = {"operation":"<open|send|close|list>", "session_id":"<uuid>", "command":"<one gdb command line>"}
+  - PERSISTENT gdb session. Use this when you need MULTIPLE gdb commands
+    that share state: set breakpoints, run, inspect registers, examine
+    stack at hit, continue, repeat. One-shot gdb_exec resets state on
+    every call -- breakpoints don't survive, run state is lost.
+  - Workflow:
+      step 1: gdb_session open       (returns session_id in finding.detail)
+      step 2..N: gdb_session send    (one command per step, command is a
+                                      gdb command line like "break *0x40128a"
+                                      or "info registers" or "run")
+      step N+1: gdb_session close
+  - The Strategist must thread session_id through each subsequent step.
+    The session_id appears in the prior finding's detail.session_id.
+  - Allowed commands include info / disassemble / x / print / break /
+    watch / run / continue / next / step / finish / backtrace / frame /
+    set var. DENIED: shell, python, source, target, attach, file, jump,
+    call (these break the sandbox model).
+  - PREFER over gdb_exec for: pwn tasks requiring breakpoint-then-run-
+    then-examine cycles (ret2win address verification, format string
+    offset discovery via run-time fmt parameter inspection, heap-feng-
+    shui debugging, integer-overflow reproduction).
+  Example: {"tool":"gdb_session","target":"/root/unbreakable","action":"scan",
+            "rationale":"open persistent gdb to walk through exploitation",
+            "params":{"operation":"open"}}
+  Then:    {"tool":"gdb_session","target":"/root/unbreakable","action":"scan",
+            "rationale":"break at vuln() to inspect stack at overflow",
+            "params":{"operation":"send","session_id":"<from prior>","command":"break vuln"}}
+  Then:    {"tool":"gdb_session","target":"/root/unbreakable","action":"scan",
+            "rationale":"run binary with crafted input to trigger break",
+            "params":{"operation":"send","session_id":"<from prior>","command":"run < /tmp/payload"}}
 
 === ACTIONS PER CATEGORY ===
 Recon (nmap/httpx/subfinder/gowitness): use action=scan or discovery.

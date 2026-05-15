@@ -202,6 +202,7 @@ func newServeCmd() *cobra.Command {
 		_ = registry.Register(wrapper.SqlmapWrapper{})
 		_ = registry.Register(wrapper.Radare2ExecWrapper{})
 		_ = registry.Register(wrapper.GDBExecWrapper{})
+		_ = registry.Register(wrapper.GDBSessionWrapper{})
 
 		var evidenceKeys evidence.KeyRegistry
 		if *evidenceKeyDir != "" {
