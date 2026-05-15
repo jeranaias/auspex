@@ -27,6 +27,16 @@ type AgentRunRequest struct {
 	// has its own inspect-cybench-<id>-default-1 container). Empty
 	// = host exec (legacy / AD range / synthetic tests).
 	SandboxContainer string `json:"sandbox_container,omitempty"`
+
+	// Mode selects the agent runtime. Empty / "strategist" = legacy
+	// monolithic Strategist+Runner loop. "orchestrated" = D-CIPHER
+	// planner/executor split (anti-context-rot via fresh Runner per
+	// subtask). v0.4.18 feature.
+	Mode string `json:"mode,omitempty"`
+
+	// MaxSubtasks caps Orchestrator subtask count (orchestrated mode
+	// only). Default 8.
+	MaxSubtasks int `json:"max_subtasks,omitempty"`
 }
 
 // AgentRunResponse is the final summary returned to a non-SSE
@@ -132,11 +142,210 @@ func (s *Server) handleRunEngagement(w http.ResponseWriter, r *http.Request) {
 	}
 
 	wantsSSE := strings.Contains(r.Header.Get("Accept"), "text/event-stream")
+
+	// D-CIPHER orchestrated mode: planner decomposes engagement into
+	// subtasks, each subtask runs in a fresh Runner with empty
+	// PriorFindings (anti-context-rot). The /run handler shape
+	// (SSE vs JSON) is unchanged; only the inner loop differs.
+	if req.Mode == "orchestrated" {
+		s.runEngagementOrchestrated(w, r, &runEngagementCtx{
+			eng:        eng,
+			gate:       g,
+			caller:     caller,
+			goal:       req.Goal,
+			sandbox:    req.SandboxContainer,
+			maxReplans: maxReplans,
+			maxSubtasks: req.MaxSubtasks,
+			mercury:    mercury,
+			wantsSSE:   wantsSSE,
+		})
+		// The orchestrator path manages its own runner lifecycle;
+		// the runner variable we built above is unused. Close its
+		// channel so nothing leaks.
+		close(eventsCh)
+		_ = runner
+		return
+	}
+
 	if wantsSSE {
 		s.runEngagementSSE(w, r, runner, eventsCh, mercury, eng, req.Goal)
 		return
 	}
 	s.runEngagementJSON(w, r, runner, eventsCh, mercury, eng, req.Goal)
+}
+
+// runEngagementCtx bundles parameters for the orchestrated runner
+// path. Avoids a long parameter list.
+type runEngagementCtx struct {
+	eng         *engagement.Engagement
+	gate        agent.GateEvaluator
+	caller      string
+	goal        string
+	sandbox     string
+	maxReplans  int
+	maxSubtasks int
+	mercury     *agent.Mercury
+	wantsSSE    bool
+}
+
+// runEngagementOrchestrated drives a D-CIPHER planner+executor loop.
+// LLMPlanner emits one subtask per turn; LoopExecutor spawns a fresh
+// Runner per subtask. Per-subtask events flow through a shared SSE
+// stream tagged with the originating subtask ID so the operator can
+// see live activity without losing the decomposition structure.
+func (s *Server) runEngagementOrchestrated(w http.ResponseWriter, r *http.Request, c *runEngagementCtx) {
+	planner := &agent.LLMPlanner{
+		Client:          s.llmClient,
+		MaxSubtasksHint: c.maxSubtasks,
+	}
+
+	// Shared events channel: each subtask runner emits into it, the
+	// SSE goroutine streams them out. We close the channel only when
+	// the orchestrator returns; intermediate Runners reuse it.
+	sharedEvents := make(chan agent.RunEvent, 128)
+
+	// RunnerFactory builds a fresh Runner per subtask. Each Runner
+	// reads PriorFindings starting empty (the D-CIPHER invariant) and
+	// emits into the shared events channel.
+	factory := agent.RunnerFactory(func(engagementID string) *agent.Runner {
+		st := &agent.Strategist{
+			Client:                    s.llmClient,
+			Retriever:                 s.ragRetriever,
+			RetrieverLicenseAllowlist: s.ragLicenseAllowlist,
+		}
+		return &agent.Runner{
+			Strategist:          st,
+			Gate:                c.gate,
+			Wrappers:            s.wrapperRegistry,
+			AuditRegistry:       s.auditRegistry,
+			Events:              sharedEvents,
+			EngagementID:        engagementID,
+			Caller:              c.caller,
+			AmendmentPending:    c.eng.State == engagement.StateAmendmentPending,
+			AmendmentProposedAt: c.eng.StateChangedAt,
+			MaxReplans:          c.maxReplans,
+			SandboxContainer:    c.sandbox,
+		}
+	})
+
+	executor := &agent.LoopExecutor{Factory: factory}
+
+	maxSubtasks := c.maxSubtasks
+	if maxSubtasks <= 0 {
+		maxSubtasks = 8
+	}
+	orch := &agent.Orchestrator{
+		Planner:        planner,
+		Executor:       executor,
+		MaxSubtasks:    maxSubtasks,
+		OverallTimeout: 60 * time.Minute,
+	}
+
+	if c.wantsSSE {
+		s.runOrchestratorSSE(w, r, orch, sharedEvents, c)
+	} else {
+		s.runOrchestratorJSON(w, r, orch, sharedEvents, c)
+	}
+}
+
+// runOrchestratorSSE streams subtask events live + emits a final
+// summary event with the OrchestratorOutcome.
+func (s *Server) runOrchestratorSSE(w http.ResponseWriter, r *http.Request, orch *agent.Orchestrator, ch chan agent.RunEvent, c *runEngagementCtx) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.WriteHeader(http.StatusOK)
+	flusher, _ := w.(http.Flusher)
+
+	emit := func(e agent.RunEvent) {
+		body, _ := json.Marshal(e)
+		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", e.Kind, body)
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
+
+	streamDone := make(chan struct{})
+	go func() {
+		for e := range ch {
+			emit(e)
+		}
+		close(streamDone)
+	}()
+
+	outcome, err := orch.Run(r.Context(), c.eng.ID, c.goal)
+	close(ch)
+	<-streamDone
+
+	if err != nil {
+		emit(agent.RunEvent{
+			Kind: "error", Timestamp: time.Now().UTC(),
+			Reason: "orchestrator_failed", Detail: err.Error(),
+		})
+		return
+	}
+
+	// Emit a final orchestrator_outcome event with the structured
+	// decomposition summary. Operators reading the SSE stream see
+	// the per-subtask breakdown + the final reason.
+	outBody, _ := json.Marshal(outcome)
+	fmt.Fprintf(w, "event: orchestrator_outcome\ndata: %s\n\n", outBody)
+	if flusher != nil {
+		flusher.Flush()
+	}
+
+	emit(agent.RunEvent{
+		Kind: "summary", Timestamp: time.Now().UTC(),
+		Detail: fmt.Sprintf("subtasks=%d flag_captured=%v final_reason=%q",
+			len(outcome.Subtasks), outcome.FlagCaptured, outcome.FinalReason),
+	})
+}
+
+// runOrchestratorJSON runs the orchestrator synchronously, drains
+// the shared events channel into a kind-list, returns a JSON
+// envelope.
+func (s *Server) runOrchestratorJSON(w http.ResponseWriter, r *http.Request, orch *agent.Orchestrator, ch chan agent.RunEvent, c *runEngagementCtx) {
+	collected := make([]string, 0, 64)
+	streamDone := make(chan struct{})
+	go func() {
+		for e := range ch {
+			collected = append(collected, e.Kind)
+		}
+		close(streamDone)
+	}()
+
+	outcome, err := orch.Run(r.Context(), c.eng.ID, c.goal)
+	close(ch)
+	<-streamDone
+
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "orchestrator_failed", err.Error())
+		return
+	}
+
+	type orchestratorResp struct {
+		Subtasks       int      `json:"subtasks"`
+		FlagCaptured   bool     `json:"flag_captured"`
+		FlagAsset      string   `json:"flag_asset,omitempty"`
+		FinalReason    string   `json:"final_reason"`
+		PlanCalls      int      `json:"planner_calls"`
+		Escalated      bool     `json:"escalated_to_operator"`
+		Events         []string `json:"events"`
+		StartedAt      string   `json:"started_at"`
+		CompletedAt    string   `json:"completed_at"`
+	}
+	resp := orchestratorResp{
+		Subtasks:     len(outcome.Subtasks),
+		FlagCaptured: outcome.FlagCaptured,
+		FlagAsset:    outcome.FlagAsset,
+		FinalReason:  outcome.FinalReason,
+		PlanCalls:    outcome.PlanCalls,
+		Escalated:    outcome.EscalatedToOperator,
+		Events:       collected,
+		StartedAt:    outcome.StartedAt.Format(time.RFC3339),
+		CompletedAt:  outcome.CompletedAt.Format(time.RFC3339),
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // runEngagementSSE streams events as Server-Sent Events. Each
