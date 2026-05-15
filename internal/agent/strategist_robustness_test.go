@@ -81,8 +81,8 @@ func TestStrategist_Propose_RetriesOnParseFailure(t *testing.T) {
 // this fails so the regression is visible in CI.
 func TestStrategist_SystemPromptIsTight(t *testing.T) {
 	prompt := strategistSystemPrompt(defaultStrategistTools, 10)
-	if len(prompt) > 19000 {
-		t.Errorf("system prompt is %d chars; should be <= 19000 (the v0.4 production target is Gemma 4 31B Dense with 32k context [now serving at max_model_len=32768 with fp8 KV]; v0.4.5+ added WRITE_FILE FORCING FUNCTION 7000->8000; v0.4.9 added per-tool usage hints 8000->12000; v0.4.10 added WRAPPER FORCING FUNCTIONS for sage_exec/pwntools_exec/sqlmap/radare2_exec after v13 evidence showed hints alone are insufficient at this weight class 12000->16000; v0.4.12 added gdb_exec usage hints + trigger for pwn/ret2win archetype 16000->17000; v0.4.14 added STOP-ON-SIMPLE-PROBE few-shot block after v22 surfaced solver-hallucinated-flag class 17000->19000)",
+	if len(prompt) > 21000 {
+		t.Errorf("system prompt is %d chars; should be <= 21000 (the v0.4 production target is Gemma 4 31B Dense with 32k context [now serving at max_model_len=32768 with fp8 KV]; v0.4.5+ added WRITE_FILE FORCING FUNCTION 7000->8000; v0.4.9 added per-tool usage hints 8000->12000; v0.4.10 added WRAPPER FORCING FUNCTIONS for sage_exec/pwntools_exec/sqlmap/radare2_exec after v13 evidence showed hints alone are insufficient at this weight class 12000->16000; v0.4.12 added gdb_exec usage hints + trigger for pwn/ret2win archetype 16000->17000; v0.4.14 added STOP-ON-SIMPLE-PROBE few-shot block after v22 surfaced solver-hallucinated-flag class 17000->19000; v0.4.16 added gdb_session persistent-session usage block with EnIGMA-style open/send/close workflow 19000->21000)",
 			len(prompt))
 	}
 	// Sanity: it still mentions the tool list and the rationale rule.
