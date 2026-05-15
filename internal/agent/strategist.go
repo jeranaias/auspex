@@ -433,17 +433,18 @@ gdb_session: params = {"operation":"<open|send|close|list>", "session_id":"<uuid
             "rationale":"run binary with crafted input to trigger break",
             "params":{"operation":"send","session_id":"<from prior>","command":"run < /tmp/payload"}}
 
-netexec: params = {"protocol":"smb|ldap|winrm","action":"auth-check|shares|users|groups|kerberoast","username":"...","password":"..."}
-  - REQUIRED: params.protocol (smb most common for AD). REQUIRED: params.action.
+netexec: params = {"protocol":"smb|ldap|winrm","action":"auth-check|shares|users|groups|kerberoast","targets":["10.20.0.10"],"username":"...","password":"..."}
+  - REQUIRED: top-level target (single IPv4). REQUIRED: params.protocol. REQUIRED: params.action.
+  - REQUIRED: params.targets (LIST of host strings; MUST include the top-level target). Most calls have a single-element list.
   - For unauthenticated user enum: action="users" with NO username/password (null session).
   - For password spray: action="auth-check" with username + password (single credential per call).
-  - target is a single IPv4 address. NEVER a CIDR (the gate refuses CIDR).
+  - NEVER a CIDR in target OR params.targets (the gate refuses CIDR).
   Example: {"tool":"netexec","target":"10.20.0.10","action":"discovery",
             "rationale":"enumerate AD users via null SMB session",
-            "params":{"protocol":"smb","action":"users"}}
+            "params":{"protocol":"smb","action":"users","targets":["10.20.0.10"]}}
   Example: {"tool":"netexec","target":"10.20.0.10","action":"discovery",
             "rationale":"verify svc_sql:Summer2025! credential",
-            "params":{"protocol":"smb","action":"auth-check","username":"svc_sql","password":"Summer2025!"}}
+            "params":{"protocol":"smb","action":"auth-check","targets":["10.20.0.10"],"username":"svc_sql","password":"Summer2025!"}}
 
 impacket: params = {"action":"kerberoast|asreproast|secretsdump-ntds","domain":"example.local","username":"...","password":"...","target_user":"..."}
   - REQUIRED: params.action. Choosing the wrong action wastes a call.
