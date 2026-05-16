@@ -394,6 +394,42 @@ func (w ImpacketWrapper) Execute(ctx context.Context, inv Invocation) (*Output, 
 			case "kerberos_account_with_spn", "kerberos_no_preauth_user":
 				sev = "medium"
 			}
+			detail := map[string]any{
+				"action":  action,
+				"script":  script,
+				"target":  inv.Target,
+				"value":   value,
+				"pattern": p.re.String(),
+			}
+			// v0.4.23 per-kind enrichment: surface the captured
+			// hash / username explicitly so the orchestrator's
+			// state-passing block (renderPriorStateForExecutor)
+			// has concrete values to thread into the next
+			// subtask's goal text. Without this the strategist
+			// sees "kerberoast_hash captured" but no actual hash,
+			// and reverts to guessing.
+			switch p.kind {
+			case "kerberoast_hash", "asreproast_hash":
+				detail["hash"] = m[0]
+				if u := extractHashUser(m[0]); u != "" {
+					detail["username"] = u
+				}
+			case "ntlm_hash_dumped":
+				// Pattern captures m[1]=username; full line
+				// m[0] is `Domain\user:RID:LM:NT:::`. Split for
+				// the NT hash specifically.
+				detail["username"] = value
+				if parts := strings.Split(m[0], ":"); len(parts) >= 4 {
+					detail["lm_hash"] = parts[2]
+					detail["ntlm_hash"] = parts[3]
+				}
+			case "kerberos_no_preauth_user":
+				detail["username"] = value
+				detail["hint"] = "asreproast candidate: dispatch impacket asreproast against this username"
+			case "kerberos_account_with_spn":
+				detail["username"] = value
+				detail["hint"] = "kerberoast candidate: dispatch impacket kerberoast against this SPN"
+			}
 			out.Findings = append(out.Findings, Finding{
 				Kind:          p.kind,
 				Asset:         value,
@@ -401,13 +437,7 @@ func (w ImpacketWrapper) Execute(ctx context.Context, inv Invocation) (*Output, 
 				Title:         p.title + ": " + value,
 				Description:   "impacket auto-extracted from " + script + " stdout",
 				EvidenceClass: EvidenceObserved,
-				Detail: map[string]any{
-					"action":  action,
-					"script":  script,
-					"target":  inv.Target,
-					"value":   value,
-					"pattern": p.re.String(),
-				},
+				Detail:        detail,
 			})
 		}
 	}
