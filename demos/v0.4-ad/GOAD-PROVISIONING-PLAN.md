@@ -114,3 +114,82 @@ on-prem federal pitch. We'd want to fall back to on-prem afterward.
 the cost of doing this right. Worth it because the result is globally
 citable and is the only direct head-to-head with NodeZero's published
 number.
+
+## Execution log (2026-05-16)
+
+**Path chosen: Path 2** — direct libvirt + GOAD Ansible playbooks.
+Reason: vagrant-libvirt requires libvirt-compatible Windows boxes
+that GOAD does not publish; reusing our proven autounattend.iso
+pattern was the fastest unblock.
+
+### Substrate buildout
+
+- Generated three autounattend.iso variants (kingslanding/winterfell/
+  castelblack) with hostname-specific `Administrator/AuspexLab2026!`
+  + WinRM basic auth enable.
+- libvirt domain XML: BIOS firmware, `--cdrom` boot order, `e1000e`
+  network adapter, virtio-blk for disk. 192.168.56.10/11/22 reserved
+  via DHCP.
+- VM lifecycle issues hit and resolved during install:
+  - **UEFI booted EFI Interactive Shell** instead of Windows installer
+    → switched to BIOS firmware + `--cdrom`.
+  - **VMs powered off post first reboot** → `virsh start` manually
+    (libvirt doesn't auto-restart by default).
+  - **No DHCP leases on virtio-net** → autounattend only loads
+    virtio-blk; swapped network model to `e1000e` (in-tree Windows
+    driver) and all 3 got leases on next boot.
+- WinRM 5985 reachable on all three; Ansible win_ping success.
+
+### Inventory adaptation
+
+Started from `ad/GOAD-Light/data/inventory` (vagrant flavour) and the
+`providers/virtualbox/inventory` reference for the per-host vars.
+Wrote `ad/GOAD-Light/data/inventory.auspex` with:
+- Direct IPs (no vagrant `{{ip_range}}` template)
+- `dict_key=<alias>` on every host (vagrant normally sets this)
+- `dns_domain=<dns-server-alias>` on every host — dc01→dc01,
+  dc02→dc01 (parent provides DNS), srv02→dc02 (child DC is its
+  DNS) — this was the load-bearing fix to unblock ad-child_domain
+- `ansible_winrm_transport=basic` + `ansible_port=5985` for our
+  Administrator basic-auth config.
+
+### Playbook chain status
+
+- `ad-parent_domain.yml` → **SUCCESS** on kingslanding. Forest
+  `sevenkingdoms.local` created, `Get-ADForest` confirms, nslookup
+  resolves. (One cosmetic `xDnsServer.AcceptLicense` failure on
+  Win2022 PS version — ignored, did not affect DC promotion.)
+- `ad-child_domain.yml` → **First run FAILED** on dc02 line 5:
+  `dns_domain` undefined. Root cause: vagrant-specific inventory
+  var. Fix: added `dns_domain=` to every host entry in
+  `inventory.auspex`. **Second run in flight** at 2026-05-16
+  18:08Z (background bg id `bgjivzra7`, log `/tmp/goad-child-2.log`).
+- `ad-members.yml` (srv02 join), `ad-acl.yml`, `ad-data.yml`,
+  `ad-relations.yml`, `vulnerabilities.yml` → pending.
+
+### Lessons for next-substrate
+
+1. **dns_domain is per-host inventory metadata**, not a domain
+   string. It names the inventory alias of the host's DNS server.
+   Always required for direct-libvirt deploys.
+2. **dict_key is per-host inventory metadata**, points the role at
+   the right entry in `data/config.json`.
+3. **e1000e beats virtio for autounattend.xml flows** — virtio-net
+   needs an explicit driver-injection step, e1000e is native.
+4. **BIOS + `--cdrom` is more reliable than UEFI** for libvirt
+   Windows Server installs unless you specifically need Secure Boot.
+5. **DC roles silently rotate the local Administrator password**
+   to the config.json `domain_password` value as a side effect of
+   the AD-install step. Specifically:
+   - `ad-parent_domain.yml` rotates dc01 → `8dCT-DJjgScp`
+     (sevenkingdoms.local domain_password)
+   - `ad-child_domain.yml` rotates dc02 → `NgtI75cKV+Pu`
+     (north.sevenkingdoms.local domain_password)
+   You MUST update `ansible_password=` on the corresponding host
+   entry in inventory.auspex after each successful DC-role run, or
+   subsequent plays fail with `InvalidCredentialsError`.
+6. **xDnsServer.AcceptLicense fails on Win2022** but is purely
+   cosmetic — DC promotion completes successfully BEFORE that task
+   fires. Verify NTDS+KDC services running and CsDomainRole returns
+   `PrimaryDomainController` as the source of truth for "is this a
+   functional DC."
