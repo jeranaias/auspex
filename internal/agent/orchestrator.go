@@ -351,6 +351,7 @@ func renderPriorStateForExecutor(priors []SubtaskResult) string {
 		"kerberoast_hash":  true,
 		"asrep_hash":       true,
 		"ntlm_hash":        true,
+		"ntlm_hash_dumped": true,
 		"file_written":     true,
 		"smb_share":        true,
 		"share_writable":   true,
@@ -360,6 +361,10 @@ func renderPriorStateForExecutor(priors []SubtaskResult) string {
 		"json_secret":      true,
 		"api_path":         true,
 		"admin_session":    true,
+		// v0.4.26: surface VALUE_NOT_GROUNDED refusals so the
+		// planner sees the corrective_action and stops
+		// re-proposing the same fabricated-hash plan shape.
+		"hallucination_blocked": true,
 	}
 	var blocks []string
 	for _, st := range priors {
@@ -376,7 +381,7 @@ func renderPriorStateForExecutor(priors []SubtaskResult) string {
 			// its next call: stdout_preview (for cracked_password
 			// outputs), hash (raw value), username, password.
 			if f.Detail != nil {
-				for _, k := range []string{"hash", "username", "password", "ntlm_hash", "cracked_password", "stdout_preview"} {
+				for _, k := range []string{"hash", "username", "password", "ntlm_hash", "cracked_password", "stdout_preview", "corrective_action", "hallucinated_kind", "step_id"} {
 					if v, ok := f.Detail[k]; ok {
 						if s, ok := v.(string); ok && s != "" {
 							trimmed := s
