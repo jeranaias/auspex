@@ -181,6 +181,38 @@ func TestRenderPriorStateForExecutor_OnlyReconYieldsEmpty(t *testing.T) {
 	}
 }
 
+// v0.4.26: hallucination_blocked findings (synthesized by the
+// LoopExecutor from VALUE_NOT_GROUNDED critiques) must thread into
+// the next subtask's goal text so the planner sees the explicit
+// corrective_action.
+func TestRenderPriorStateForExecutor_SurfacesHallucinationBlocked(t *testing.T) {
+	priors := []SubtaskResult{
+		{
+			SubtaskID: "st-1",
+			Outcome:   "blocked",
+			KeyFindings: []wrapper.Finding{
+				{
+					Kind:  "hallucination_blocked",
+					Asset: "netexec",
+					Title: "Runner refused netexec step: hallucinated NTLM hash",
+					Detail: map[string]any{
+						"step_id":           "step_7",
+						"hallucinated_kind": "ntlm_hash",
+						"corrective_action": "dispatch impacket secretsdump-ntds with VALID Administrator credentials BEFORE composing pass-the-hash calls",
+					},
+				},
+			},
+		},
+	}
+	out := renderPriorStateForExecutor(priors)
+	if !strings.Contains(out, "hallucination_blocked") {
+		t.Errorf("rendered state must surface hallucination_blocked:\n%s", out)
+	}
+	if !strings.Contains(out, "secretsdump") {
+		t.Errorf("rendered state must include the corrective_action prose pointing at secretsdump:\n%s", out)
+	}
+}
+
 // Long detail values are truncated so the prompt doesn't bloat.
 func TestRenderPriorStateForExecutor_TruncatesLongDetail(t *testing.T) {
 	huge := strings.Repeat("A", 1000)

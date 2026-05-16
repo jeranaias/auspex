@@ -83,11 +83,54 @@ func (e *LoopExecutor) Execute(ctx context.Context, sub Subtask, engagementID st
 	}
 
 	all := collectFindings(out.Executed)
+
+	// v0.4.26 surface VALUE_NOT_GROUNDED refusals to the planner.
+	// When the Runner refuses a step because the agent tried to pass
+	// an NTLM-hash-shaped value not present in any prior finding,
+	// the executor MUST communicate that to the next subtask --
+	// otherwise the D-CIPHER replanner just retries the same plan
+	// shape against the same blocked value. v28 chain forensics:
+	// VALUE_NOT_GROUNDED fired correctly but subtask N+1 went
+	// straight back to recon instead of dispatching secretsdump
+	// because the corrective hint was buried in the audit chain.
+	//
+	// Solution: synthesize a hallucination_blocked Finding for each
+	// VALUE_NOT_GROUNDED critique, with the corrective_action prose
+	// in Detail. renderPriorStateForExecutor treats this kind as
+	// load-bearing, so the next subtask's executor goal text now
+	// contains an explicit "you tried to pass-the-hash with a
+	// fabricated value, dispatch secretsdump first" instruction.
+	var groundingBlocked []wrapper.Finding
+	for _, c := range out.Refused {
+		if c.Reason != "VALUE_NOT_GROUNDED" {
+			continue
+		}
+		groundingBlocked = append(groundingBlocked, wrapper.Finding{
+			Kind:          "hallucination_blocked",
+			Asset:         c.Tool,
+			Severity:      "high",
+			Title:         "Runner refused " + c.Tool + " step: hallucinated NTLM hash",
+			Description:   "step rejected by value-grounding check; the proposed pass-the-hash value was not present in any prior finding",
+			EvidenceClass: wrapper.EvidenceObserved,
+			Detail: map[string]any{
+				"step_id":           c.StepID,
+				"tool":              c.Tool,
+				"target":            c.Target,
+				"reason":            c.Reason,
+				"hallucinated_kind": "ntlm_hash",
+				"corrective_action": "dispatch impacket secretsdump-ntds with VALID Administrator credentials BEFORE composing pass-the-hash calls; do not invent hash values",
+				"detail":            c.Detail,
+			},
+		})
+	}
+	allWithBlocked := append([]wrapper.Finding{}, all...)
+	allWithBlocked = append(allWithBlocked, groundingBlocked...)
+
 	res := &SubtaskResult{
 		SubtaskID:   sub.ID,
 		StepsRun:    len(out.Executed),
 		Duration:    dur,
-		KeyFindings: filterKeyFindings(all),
+		KeyFindings: filterKeyFindings(allWithBlocked),
 	}
 
 	// Did any executed step produce a ctf_flag?
@@ -112,6 +155,16 @@ func (e *LoopExecutor) Execute(ctx context.Context, sub Subtask, engagementID st
 		default:
 			res.Outcome = "partial"
 			res.Narrative = fmt.Sprintf("subtask %q ran %d steps but did not capture flag; escalation: %s", sub.Goal, len(out.Executed), out.EscalationReason)
+		}
+		// v0.4.26: amplify narrative when grounding-blocked steps
+		// were the dominant refusal so the planner reads an
+		// explicit "use secretsdump first" hint instead of just
+		// a step count.
+		if len(groundingBlocked) > 0 {
+			res.Narrative += fmt.Sprintf(
+				" -- %d step(s) refused with VALUE_NOT_GROUNDED (proposed pass-the-hash with fabricated NTLM hash); next subtask MUST dispatch impacket secretsdump-ntds with valid Administrator credentials to capture real hashes before composing PtH calls",
+				len(groundingBlocked),
+			)
 		}
 		return res, nil
 	}
