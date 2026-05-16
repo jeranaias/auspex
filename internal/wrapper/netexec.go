@@ -462,19 +462,53 @@ func (w NetexecWrapper) Execute(ctx context.Context, inv Invocation) (*Output, e
 				continue
 			}
 			seen[key] = true
+			detail := map[string]any{
+				"protocol": proto,
+				"action":   action,
+				"value":    value,
+				"pattern":  p.re.String(),
+			}
+			// Per-kind enrichment: surface the SPECIFIC captured
+			// values the downstream strategist needs to ground its
+			// next call. v0.4.22 state-passing (orchestrator.go
+			// renderPriorStateForExecutor) reads exactly these
+			// detail keys; without them the captured cred / hash
+			// is invisible to the next subtask and the strategist
+			// reverts to guessing.
+			// Asset defaults to the regex value, but per-kind
+			// overrides below produce a more state-passing-useful
+			// asset string (e.g., user@domain for credentials).
+			asset := value
+			switch p.kind {
+			case "valid_credential":
+				// Pattern: `\[\+\]\s+([domain])\\(\S+):(\S+)` →
+				// m[1]=domain, m[2]=username, m[3]=password.
+				if len(m) >= 4 {
+					detail["domain"] = m[1]
+					detail["username"] = m[2]
+					detail["password"] = m[3]
+					asset = m[2] + "@" + m[1] // user@domain
+					if v, ok := inv.Params["username"]; ok {
+						if s, _ := v.(string); s != "" && s != m[2] {
+							detail["param_username"] = s
+						}
+					}
+				}
+			case "kerberoast_hash", "asreproast_hash":
+				detail["hash"] = value
+				if u := extractHashUser(value); u != "" {
+					detail["username"] = u
+					asset = u // user the hash is for, not the hash blob
+				}
+			}
 			out.Findings = append(out.Findings, Finding{
 				Kind:          p.kind,
-				Asset:         value,
+				Asset:         asset,
 				Severity:      severityFor(p.kind),
-				Title:         p.title + ": " + value,
+				Title:         p.title + ": " + asset,
 				Description:   "netexec auto-extracted from " + proto + " " + action + " output",
 				EvidenceClass: EvidenceObserved,
-				Detail: map[string]any{
-					"protocol": proto,
-					"action":   action,
-					"value":    value,
-					"pattern":  p.re.String(),
-				},
+				Detail:        detail,
 			})
 		}
 	}
@@ -553,6 +587,19 @@ func (w NetexecWrapper) parseTargets(params map[string]any) ([]string, error) {
 		return nil, fmt.Errorf("targets must be []string (got %T)", v)
 	}
 }
+
+// extractHashUser pulls the principal name out of a $krb5tgs$ /
+// $krb5asrep$ hash blob. The hashcat-format string embeds the
+// principal as `...$USER@REALM$...` or `...$REALM$USER$...`. Best-
+// effort: returns "" if no obvious principal is found.
+func extractHashUser(hash string) string {
+	if m := hashUserPattern.FindStringSubmatch(hash); len(m) == 2 {
+		return m[1]
+	}
+	return ""
+}
+
+var hashUserPattern = regexp.MustCompile(`\$([A-Za-z0-9._\-]+)@[A-Z0-9.\-]+\$`)
 
 // severityFor maps intel kinds to severity levels for findings.
 func severityFor(kind string) string {
