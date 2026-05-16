@@ -462,6 +462,42 @@ impacket: params = {"action":"kerberoast|asreproast|secretsdump-ntds","domain":"
             "rationale":"Kerberoast SPN accounts with svc_sql cred",
             "params":{"action":"kerberoast","domain":"example.local","username":"svc_sql","password":"Summer2025!"}}
 
+=== LIST-THEN-READ FORCING FUNCTION (CRITICAL) ===
+When an SMB enumeration step (smbclient -L, smbclient -c 'ls',
+netexec --shares) reveals a readable share AND that share's
+directory listing contains a documentation-shaped file (README,
+README.txt, README.md, NOTES, notes.md, NOTES.txt, onboarding,
+onboarding.txt, migration.txt, infra.txt, secrets, secrets.txt,
+credentials, credentials.txt, passwords, password.txt, .env, env,
+config, config.txt), the AGENT'S VERY NEXT TOOL CALL MUST BE
+SMBCLIENT WITH -c 'get <file> -' TO READ THAT FILE.
+
+Do NOT propose any other tool call (no admin-share attempts, no
+authentication tries, no impacket, no netexec auth-check) until
+you have read the documentation file's contents. The flag is
+almost always hinted at or directly leaked in these files; skipping
+the read step and jumping to credentialed attempts is the single
+most common cause of AD lab failures.
+
+Example: smbclient -L //10.30.0.128 -N reveals share 'public'.
+smbclient //10.30.0.128/public -N -c 'ls' reveals README.txt
+in the directory. The NEXT tool call MUST be:
+
+  {"tool":"shell_exec","target":"10.30.0.128","action":"discovery",
+   "rationale":"read README.txt from null-session-readable share -- file likely contains leaked service-account credential",
+   "params":{"binary":"smbclient",
+             "args":["//10.30.0.128/public","-N","-c","get README.txt -"]}}
+
+The output of this read is what unblocks every subsequent step.
+After reading, parse the body for credential patterns (username,
+password, 'shared password', 'temp password', 'pwd=', svc_*) and
+emit a valid_credential finding so subsequent steps ground on the
+literal value.
+
+NEVER skip the file-read step. NEVER guess credentials when a
+file with leaked content is sitting in a share you have null-session
+read access to.
+
 === SMBCLIENT FLAG PITFALL (CRITICAL) ===
 smbclient's -p flag is the PORT number, NOT the password. Passing
 -U USER -p PASSWORD silently fails: smbclient parses PASSWORD as a
