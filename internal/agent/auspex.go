@@ -506,19 +506,36 @@ func (r *Runner) appendFindingsAudit(step Step, es ExecutedStep) {
 		if cls == "" {
 			cls = string(wrapper.EvidenceObserved)
 		}
+		// v0.4.24 chain Detail preservation: prior versions only
+		// recorded {invocation_id, tool, kind, asset, severity,
+		// title, evidence_class}, dropping the wrapper's
+		// finding.Detail map. v26 chain forensics showed
+		// `valid_credential` events without the captured
+		// username/password and `ntlm_hash_dumped` events without
+		// the actual hash -- the audit log was effectively
+		// content-blind for the most load-bearing findings.
+		// Forensics/replay/closed-loop SFT all need these values.
+		//
+		// Merge strategy: prefix wrapper-side keys with
+		// `finding_` to avoid collision with the chain's own
+		// metadata keys.
+		detail := map[string]any{
+			"invocation_id":  step.StepID,
+			"tool":           step.Tool,
+			"kind":           f.Kind,
+			"asset":          f.Asset,
+			"severity":       f.Severity,
+			"title":          f.Title,
+			"evidence_class": cls,
+		}
+		for k, v := range f.Detail {
+			detail["finding_"+k] = v
+		}
 		_, _ = w.Append(audit.Entry{
 			EngagementID: r.EngagementID,
 			Kind:         audit.KindFindingRegistered,
 			Stage:        audit.StageRecord,
-			Detail: map[string]any{
-				"invocation_id":  step.StepID,
-				"tool":           step.Tool,
-				"kind":           f.Kind,
-				"asset":          f.Asset,
-				"severity":       f.Severity,
-				"title":          f.Title,
-				"evidence_class": cls,
-			},
+			Detail:       detail,
 		})
 	}
 }

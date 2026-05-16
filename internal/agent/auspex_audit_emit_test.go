@@ -87,6 +87,33 @@ func TestRunner_EmitsToolInvocationAndFindingRegistered(t *testing.T) {
 		t.Fatalf("expected >=1 finding_registered entry (synthetic wrapper emits findings), got %d", findingsRegistered)
 	}
 
+	// v0.4.24 chain Detail preservation: the wrapper's
+	// finding.Detail map must survive serialization to the audit
+	// chain, prefixed with "finding_" to avoid colliding with the
+	// chain's own metadata keys. Prior to v0.4.24 the chain
+	// dropped Detail entirely; v26 forensics showed
+	// `valid_credential` and `ntlm_hash_dumped` events without
+	// the captured cred/hash values, making the chain
+	// content-blind for the most load-bearing findings.
+	sawFindingDetailKey := false
+	for _, e := range entries {
+		if e.Kind != audit.KindFindingRegistered {
+			continue
+		}
+		for k := range e.Detail {
+			if len(k) > 8 && k[:8] == "finding_" {
+				sawFindingDetailKey = true
+				break
+			}
+		}
+		if sawFindingDetailKey {
+			break
+		}
+	}
+	if !sawFindingDetailKey {
+		t.Errorf("no finding_registered entry has a finding_* prefixed Detail key -- chain serialization is dropping wrapper Finding.Detail")
+	}
+
 	// Replay manifest end-to-end: build from the chain, verify
 	// against the chain.
 	m, err := replay.Build(replay.BuildOptions{
