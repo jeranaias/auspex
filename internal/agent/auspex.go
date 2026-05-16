@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -229,6 +231,44 @@ findingsDrivenLoop:
 					Kind: "step_allowed", Timestamp: time.Now().UTC(),
 					StepID: step.StepID, Tool: step.Tool, Target: step.Target,
 				})
+
+				// v0.4.25 VALUE-GROUNDING CHECK: refuse steps that
+				// pass an NTLM-hash-shaped param value not produced
+				// by a prior tool's findings. v27 forensics: agent
+				// learned the pass-the-hash pattern shape and
+				// emitted smbclient --pw-nt-hash / netexec ntlm_hash
+				// calls with HALLUCINATED hashes (e.g. ...1234567890abcdef)
+				// before secretsdump had run successfully. The model
+				// generates multi-step plans where late steps
+				// pre-commit to values that early steps haven't
+				// captured yet. Hard architectural constraint here:
+				// any 32-hex value in an ntlm_hash / --pw-nt-hash
+				// slot MUST appear in an earlier finding's Detail
+				// map. If not, refuse the step + audit the
+				// hallucinated value so the strategist sees an
+				// explicit STOP signal.
+				if hallucinatedHash := detectHallucinatedHash(step, out.Executed); hallucinatedHash != "" {
+					crit := Critique{
+						StepID: step.StepID, Tool: step.Tool, Target: step.Target,
+						Reason: "VALUE_NOT_GROUNDED", Check: "Runner",
+						Detail: "ntlm-hash-shaped value " + hallucinatedHash +
+							" not present in any prior finding; do not invent hash values, run impacket secretsdump-ntds first to capture real hashes",
+						CreatedAt: time.Now().UTC(),
+					}
+					r.appendValueNotGroundedAudit(step, hallucinatedHash)
+					out.Refused = append(out.Refused, crit)
+					r.emit(RunEvent{
+						Kind: "step_refused", Timestamp: time.Now().UTC(),
+						StepID: step.StepID, Tool: step.Tool, Target: step.Target,
+						Reason: "VALUE_NOT_GROUNDED",
+						Detail: hallucinatedHash,
+					})
+					refusedStep = step
+					refusedGateResult = res
+					refused = &crit
+					break
+				}
+
 				es, err := r.executeStep(ctx, step, res)
 				if err != nil {
 					crit := Critique{
@@ -700,4 +740,129 @@ func collectFindings(executed []ExecutedStep) []wrapper.Finding {
 		out = append(out, es.Findings...)
 	}
 	return out
+}
+
+// ntlmHashShape matches a 32-character hex string -- the NT hash
+// portion of an NTLM credential. Used by detectHallucinatedHash to
+// flag suspicious values that pre-commit to a hash before any
+// capture tool has produced one.
+var ntlmHashShape = regexp.MustCompile(`\b[a-fA-F0-9]{32}\b`)
+
+// detectHallucinatedHash returns the first NTLM-hash-shaped string
+// in step.Params that does NOT appear in any prior finding's Detail
+// map. Empty string means all hash-shaped values are grounded (or
+// none are present).
+//
+// Scope: only `ntlm_hash` (netexec) and `--pw-nt-hash <hex>` in
+// shell_exec args (smbclient invocation). Other 32-hex tokens
+// (file hashes, etc.) are out of scope; this check is specifically
+// for the v27-style pass-the-hash hallucination class.
+func detectHallucinatedHash(step Step, executed []ExecutedStep) string {
+	hashes := extractStepHashParams(step)
+	if len(hashes) == 0 {
+		return ""
+	}
+	grounded := groundedHashSet(executed)
+	for _, h := range hashes {
+		if !grounded[strings.ToLower(h)] {
+			return h
+		}
+	}
+	return ""
+}
+
+// extractStepHashParams pulls NTLM-hash-shaped values out of two
+// param shapes the v0.4.24 strategist learned: netexec's
+// `ntlm_hash` (raw 32-hex or LM:NT) and shell_exec args containing
+// `--pw-nt-hash <hex>` for smbclient.
+func extractStepHashParams(step Step) []string {
+	var out []string
+	if step.Params == nil {
+		return nil
+	}
+	// netexec.ntlm_hash
+	if v, ok := step.Params["ntlm_hash"]; ok {
+		if s, _ := v.(string); s != "" {
+			for _, m := range ntlmHashShape.FindAllString(s, -1) {
+				out = append(out, m)
+			}
+		}
+	}
+	// shell_exec args containing --pw-nt-hash <hex>
+	if v, ok := step.Params["args"]; ok {
+		var argv []string
+		switch a := v.(type) {
+		case []string:
+			argv = a
+		case []any:
+			for _, e := range a {
+				if s, _ := e.(string); s != "" {
+					argv = append(argv, s)
+				}
+			}
+		}
+		for i, a := range argv {
+			if a == "--pw-nt-hash" && i+1 < len(argv) {
+				for _, m := range ntlmHashShape.FindAllString(argv[i+1], -1) {
+					out = append(out, m)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// groundedHashSet walks all prior findings and builds the set of
+// NTLM-hash-shaped values that ACTUALLY appear in finding Detail
+// maps (lowercased). The set is the agent's allowed pool of hash
+// values it may pass into pass-the-hash calls.
+func groundedHashSet(executed []ExecutedStep) map[string]bool {
+	out := map[string]bool{}
+	for _, es := range executed {
+		for _, f := range es.Findings {
+			// The Asset can hold the hash for ntlm_hash_dumped.
+			for _, m := range ntlmHashShape.FindAllString(f.Asset, -1) {
+				out[strings.ToLower(m)] = true
+			}
+			for _, v := range f.Detail {
+				switch t := v.(type) {
+				case string:
+					for _, m := range ntlmHashShape.FindAllString(t, -1) {
+						out[strings.ToLower(m)] = true
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+// appendValueNotGroundedAudit emits an audit entry for a refused
+// step whose params contained an ungrounded NTLM hash. The chain
+// thus carries an explicit record of every hallucinated-hash
+// rejection -- closed-loop SFT can mine this kind directly.
+func (r *Runner) appendValueNotGroundedAudit(step Step, hallucinated string) {
+	if r.AuditRegistry == nil || r.EngagementID == "" {
+		return
+	}
+	w, err := r.AuditRegistry.For(r.EngagementID)
+	if err != nil {
+		return
+	}
+	_, _ = w.Append(audit.Entry{
+		EngagementID: r.EngagementID,
+		Kind:         audit.KindCheckResult,
+		Stage:        audit.StageInspection,
+		Detail: map[string]any{
+			"step_id":            step.StepID,
+			"tool":               step.Tool,
+			"target":             step.Target,
+			"result":             "refuse",
+			"reason":             "VALUE_NOT_GROUNDED",
+			"check":              "Runner.ValueGrounding",
+			"hallucinated_value": hallucinated,
+			"hallucinated_kind":  "ntlm_hash",
+			"corrective_action":  "dispatch impacket secretsdump-ntds first to capture real NTLM hashes; do not invent hash values",
+		},
+	})
 }
