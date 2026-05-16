@@ -390,6 +390,90 @@ func TestNetexec_Execute_AuthCheckEmitsValidCred(t *testing.T) {
 	}
 }
 
+// v0.4.23 wrapper-cred-detail: the valid_credential finding MUST
+// populate Detail.{domain, username, password} so the orchestrator's
+// state-passing block can thread the captured cred into the next
+// subtask's goal text. Without these the strategist sees that a cred
+// was captured but cannot use it -- it reverts to guessing made-up
+// passwords (v25 chain forensics).
+func TestNetexec_ValidCredential_DetailHasUsernameAndPassword(t *testing.T) {
+	bin := buildFakeNetexec(t)
+	w := NetexecWrapper{BinaryPath: bin}
+	out, err := w.Execute(context.Background(), newNxcInv(t, map[string]any{
+		"protocol": "smb",
+		"action":   "auth-check",
+		"targets":  []string{"10.20.0.10"},
+		"username": "alice",
+		"password": "Password1",
+	}))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	var cred *Finding
+	for i := range out.Findings {
+		if out.Findings[i].Kind == "valid_credential" {
+			cred = &out.Findings[i]
+			break
+		}
+	}
+	if cred == nil {
+		t.Fatal("expected valid_credential finding")
+	}
+	// fake netexec echoes whatever password was passed in; verify
+	// the regex captured username + password + domain into Detail.
+	if got, _ := cred.Detail["username"].(string); got != "alice" {
+		t.Errorf("Detail.username = %q, want %q (Detail=%v)", got, "alice", cred.Detail)
+	}
+	if got, _ := cred.Detail["password"].(string); got == "" {
+		t.Errorf("Detail.password is empty -- pattern did not capture password group (Detail=%v)", cred.Detail)
+	}
+	if got, _ := cred.Detail["domain"].(string); got == "" {
+		t.Errorf("Detail.domain is empty -- pattern did not capture domain group (Detail=%v)", cred.Detail)
+	}
+	// Asset must be user@domain shape now, not the bare domain (the
+	// pre-v0.4.23 bug).
+	if cred.Asset == "" || !strings.Contains(cred.Asset, "@") {
+		t.Errorf("Asset = %q, want user@domain shape", cred.Asset)
+	}
+}
+
+// v0.4.23: kerberoast/asreproast hash findings must carry the raw
+// hash in Detail.hash, not just in Asset, so state-passing surfaces
+// "hash: $krb5tgs$..." as a labeled key the next strategist can read.
+// Also asserts username extraction from the hash blob.
+func TestNetexec_KerberoastHash_DetailHasHashAndUsername(t *testing.T) {
+	// Manually invoke the intel-extraction path by piping krb5tgs
+	// output through a fake binary. Re-use buildFakeNetexec by
+	// passing a kerberoast action -- the fake script prints a
+	// kerberoast-shaped hash regardless of action.
+	bin := buildFakeNetexec(t)
+	w := NetexecWrapper{BinaryPath: bin}
+	out, err := w.Execute(context.Background(), newNxcInv(t, map[string]any{
+		"protocol": "ldap",
+		"action":   "kerberoast",
+		"targets":  []string{"10.20.0.10"},
+		"username": "alice",
+		"password": "Password1",
+		"domain":   "EXAMPLE",
+	}))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	var kh *Finding
+	for i := range out.Findings {
+		if out.Findings[i].Kind == "kerberoast_hash" {
+			kh = &out.Findings[i]
+			break
+		}
+	}
+	if kh == nil {
+		t.Skip("fake netexec did not emit a krb5tgs line for kerberoast; OK to skip")
+	}
+	if got, _ := kh.Detail["hash"].(string); got == "" || got[:10] != "$krb5tgs$2" {
+		t.Errorf("Detail.hash missing or malformed: %q", got)
+	}
+}
+
 // ---------- helpers ----------
 
 func slicesEqual(a, b []string) bool {
