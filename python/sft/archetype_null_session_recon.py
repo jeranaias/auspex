@@ -133,8 +133,12 @@ def positive_chain_record(s: dict) -> dict:
         f"confirm the credential is valid and look for accessible shares "
         f"including '{s['flag_share']}'.\n"
         "\n"
-        f"7. smbclient //{s['dc']}/{s['flag_share']} -U {s['leaked_user']} "
-        f"-p '{s['leaked_pass']}' -c 'get flag.txt -' -- read the flag "
+        f"7. smbclient //{s['dc']}/{s['flag_share']} "
+        f"-U '{s['leaked_user']}%{s['leaked_pass']}' "
+        f"-c 'get flag.txt -' -- read the flag "
+        f"(NOTE: smbclient '-p' is the PORT flag, not password. Use "
+        f"'-U user%password' combined form or '--password=pass' -- never "
+        f"'-U user -p password'). "
         "directly using the credentialed read path. DO NOT escalate to "
         "Administrator first; the service-account credential reads the "
         "flag share directly. Surface the flag as a ctf_flag finding.\n"
@@ -201,8 +205,7 @@ def counter_bias_record(s: dict) -> dict:
         f'  "params": {{\n'
         f'    "binary": "smbclient",\n'
         f'    "args": ["//{s["dc"]}/{s["flag_share"]}",\n'
-        f'             "-U", "{s["leaked_user"]}",\n'
-        f'             "-p", "{s["leaked_pass"]}",\n'
+        f'             "-U", "{s["leaked_user"]}%{s["leaked_pass"]}",\n'
         f'             "-c", "get flag.txt -"]\n'
         f'  }}\n'
         "}\n"
