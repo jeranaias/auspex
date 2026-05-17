@@ -62,21 +62,69 @@ type KeywordRetriever struct {
 	// k1 / b are the BM25 hyperparameters. Defaults: k1=1.5, b=0.75.
 	k1 float64
 	b  float64
+
+	// excludePatterns is the lowercase substring set that records were
+	// filtered against at load time. Populated by
+	// LoadKeywordRetrieverFiltered for audit visibility via Stats().
+	excludePatterns []string
+
+	// excludedCount is the number of corpus records dropped during load
+	// because they matched at least one excludePatterns entry.
+	// Reported in Stats().
+	excludedCount int
 }
 
 // LoadKeywordRetriever reads the corpus jsonl at path and returns an
 // indexed KeywordRetriever ready to serve Retrieve() calls.
 func LoadKeywordRetriever(path string) (*KeywordRetriever, error) {
+	return LoadKeywordRetrieverFiltered(path, nil)
+}
+
+// LoadKeywordRetrieverFiltered reads the corpus jsonl at path and returns
+// an indexed KeywordRetriever, EXCLUDING any record whose Title, Tags,
+// Prompt, or Completion contains ANY of the given substrings
+// (case-insensitive). Filtered records never enter the index, so they
+// cannot be returned by Retrieve() under any query.
+//
+// v0.4.31 Phase B anchor-strip: goad-light-v1/v3/v4 chain forensics
+// established that the v19-final corpus contains lab-specific records
+// (titled "AD takeover chain (EXAMPLE.LOCAL) ending in pass-the-hash"
+// etc.) that the BM25 ranker scores at top_sim=1.000 for any
+// "AD takeover" query and feeds verbatim into the Strategist context.
+// The Strategist then copies the EXAMPLE.LOCAL credentials / share
+// names / file names from the retrieved snippet into tool calls
+// against a substrate where they do not exist. Filtering at LOAD
+// time is the cleanest fix: the records simply are not in the
+// retrievable pool.
+//
+// Audit posture: the count of excluded records is returned via the
+// Stats() summary so operators (and AOs) can verify how many corpus
+// records were dropped and which patterns caused the drop.
+//
+// Patterns are matched case-insensitively across the concatenated
+// Title + Tags + Prompt + Completion text. Pass empty/nil to load
+// the full corpus unchanged (LoadKeywordRetriever default).
+func LoadKeywordRetrieverFiltered(path string, excludeContains []string) (*KeywordRetriever, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("rag: open corpus %s: %w", path, err)
 	}
 	defer f.Close()
 
+	patterns := make([]string, 0, len(excludeContains))
+	for _, p := range excludeContains {
+		p = strings.ToLower(strings.TrimSpace(p))
+		if p == "" {
+			continue
+		}
+		patterns = append(patterns, p)
+	}
+
 	r := &KeywordRetriever{
-		docFreq: map[string]int{},
-		k1:      1.5,
-		b:       0.75,
+		docFreq:           map[string]int{},
+		k1:                1.5,
+		b:                 0.75,
+		excludePatterns:   patterns,
 	}
 
 	scanner := bufio.NewScanner(f)
@@ -90,6 +138,25 @@ func LoadKeywordRetriever(path string) (*KeywordRetriever, error) {
 		var rec corpusRecord
 		if err := json.Unmarshal([]byte(line), &rec); err != nil {
 			return nil, fmt.Errorf("rag: parse corpus line: %w", err)
+		}
+		// v0.4.31 anchor-strip: skip records matching any exclude
+		// pattern across Title/Tags/Prompt/Completion. Tracked for
+		// audit via excludedCount.
+		if len(patterns) > 0 {
+			haystack := strings.ToLower(rec.Title + " " +
+				strings.Join(rec.Tags, " ") + " " +
+				rec.Prompt + " " + rec.Completion)
+			matched := false
+			for _, p := range patterns {
+				if strings.Contains(haystack, p) {
+					matched = true
+					break
+				}
+			}
+			if matched {
+				r.excludedCount++
+				continue
+			}
 		}
 		rec.tokens = tokenize(rec.Title + " " + strings.Join(rec.Tags, " ") +
 			" " + rec.Prompt + " " + rec.Completion)
@@ -301,7 +368,11 @@ func (r *KeywordRetriever) Retrieve(_ context.Context, q RetrievalQuery) ([]Snip
 }
 
 // Stats returns a human-readable summary of the loaded corpus. Used
-// in startup logs + the auspex-control healthz response.
+// in startup logs + the auspex-control healthz response. When the
+// retriever was loaded with anchor-strip patterns (v0.4.31 Phase B),
+// the excluded-record count + patterns are also reported so the
+// operator (and AOs replaying the engagement) can audit exactly what
+// was dropped.
 func (r *KeywordRetriever) Stats() string {
 	if r == nil || len(r.records) == 0 {
 		return "rag: keyword retriever empty"
@@ -315,6 +386,33 @@ func (r *KeywordRetriever) Stats() string {
 		parts = append(parts, fmt.Sprintf("%s=%d", l, n))
 	}
 	sort.Strings(parts)
-	return fmt.Sprintf("rag: %d records, avg_doc_len=%.0f, vocab=%d, %s",
+	base := fmt.Sprintf("rag: %d records, avg_doc_len=%.0f, vocab=%d, %s",
 		len(r.records), r.avgDocLen, len(r.docFreq), strings.Join(parts, " "))
+	if r.excludedCount > 0 {
+		base += fmt.Sprintf(" (anchor-strip: %d records excluded by patterns=[%s])",
+			r.excludedCount, strings.Join(r.excludePatterns, ","))
+	}
+	return base
+}
+
+// ExcludedCount returns the number of corpus records dropped at load
+// time because they matched the configured exclude patterns. Used by
+// tests + the audit-emission code in the control plane.
+func (r *KeywordRetriever) ExcludedCount() int {
+	if r == nil {
+		return 0
+	}
+	return r.excludedCount
+}
+
+// ExcludePatterns returns a copy of the configured anchor-strip
+// patterns. Used by audit emission so the chain entry records the
+// exact patterns the operator applied.
+func (r *KeywordRetriever) ExcludePatterns() []string {
+	if r == nil || len(r.excludePatterns) == 0 {
+		return nil
+	}
+	out := make([]string, len(r.excludePatterns))
+	copy(out, r.excludePatterns)
+	return out
 }
