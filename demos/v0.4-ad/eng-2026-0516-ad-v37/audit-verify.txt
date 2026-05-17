@@ -1,0 +1,7 @@
+Audit chain verification:
+  rows:       386
+  earliest:   2026-05-16T17:09:30Z
+  latest:     2026-05-16T17:18:42Z
+  hmac_chain: VALID
+
+Status: VERIFIED
