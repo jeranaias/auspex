@@ -41,6 +41,18 @@ type corpusRecord struct {
 	Difficulty string   `json:"difficulty"`
 	Prompt     string   `json:"prompt"`
 	Completion string   `json:"completion"`
+	// LabTag is the v0.4.32 engagement-scoped retrieval primitive:
+	// records are tagged with the lab substrate they describe so that
+	// an engagement against substrate X retrieves only records tagged
+	// "generic" or "X" -- never records tagged with a different lab's
+	// specifics. This is the architectural fix for the false-positive
+	// class surfaced by the v0.4.31 local-lab regression (Path 1
+	// findings -- demos/v0.4-goad/N5-RELIABILITY-AND-REGRESSION.md):
+	// blanket substring-filtering dropped procedural knowledge along
+	// with anchor literals. Lab-tagging lets the operator scope which
+	// substrate's knowledge is in the prior pool per engagement.
+	// Empty/missing tag is treated as "generic" (always retrievable).
+	LabTag string `json:"lab_tag,omitempty"`
 	// tokens is the lowercased, stopword-filtered token bag derived from
 	// (title, tags, prompt, completion). Populated at load time.
 	tokens map[string]int
@@ -62,21 +74,95 @@ type KeywordRetriever struct {
 	// k1 / b are the BM25 hyperparameters. Defaults: k1=1.5, b=0.75.
 	k1 float64
 	b  float64
+
+	// labTagAllowlist is the v0.4.32 engagement-scoped retrieval
+	// primitive: only records whose lab_tag is in this set (or whose
+	// lab_tag is empty/"generic") are kept in the index. Empty
+	// allowlist disables the filter -- backward compatible with
+	// pre-v0.4.32 callers. Populated by LoadKeywordRetrieverWithLabTags
+	// for audit visibility via Stats().
+	labTagAllowlist []string
+
+	// labTagExcludedCount is the number of corpus records dropped at
+	// load time because their lab_tag was not in labTagAllowlist.
+	// Reported in Stats() so the operator (and AOs replaying the
+	// engagement) can verify the engagement-scoped retrieval state.
+	labTagExcludedCount int
+
+	// labTagDistribution counts retained records per lab_tag after
+	// filtering. Reported in Stats(). Empty lab_tag is bucketed as
+	// "generic" for reporting symmetry.
+	labTagDistribution map[string]int
 }
 
 // LoadKeywordRetriever reads the corpus jsonl at path and returns an
 // indexed KeywordRetriever ready to serve Retrieve() calls.
+//
+// Backward-compatible -- no lab-tag filtering. Use
+// LoadKeywordRetrieverWithLabTags to scope an engagement to a specific
+// substrate's records (v0.4.32 engagement-scoped retrieval primitive).
 func LoadKeywordRetriever(path string) (*KeywordRetriever, error) {
+	return LoadKeywordRetrieverWithLabTags(path, nil)
+}
+
+// LoadKeywordRetrieverWithLabTags reads the corpus jsonl at path and
+// returns an indexed KeywordRetriever that ONLY contains records whose
+// lab_tag is in allowedLabTags (or is empty / "generic", which are
+// always allowed). Used to scope an engagement to one or more substrate
+// archetypes so its retrieval prior does not pull lab-specific
+// procedural knowledge from a different substrate.
+//
+// v0.4.32 fixes the false-positive class surfaced by the v0.4.31
+// local-lab regression: substring-based exclude-contains filters
+// dropped procedural knowledge (e.g. "10.30.0.128 is the file server
+// serving the public share") along with anchor literals. Tagging at
+// the record level lets us scope cleanly per engagement.
+//
+// Semantics:
+//   - allowedLabTags == nil or empty: filter DISABLED, all records
+//     loaded (backward compatible with LoadKeywordRetriever).
+//   - allowedLabTags != nil: a record is retained iff
+//     (rec.LabTag is "" OR "generic") OR (rec.LabTag in allowedLabTags),
+//     case-insensitive. The empty/"generic" treatment means the
+//     operator does not have to tag every record -- untagged records
+//     default to substrate-agnostic and are always retrievable.
+//   - tag matching is case-insensitive but emits canonical (lowercase)
+//     values in Stats().
+//
+// Federally-defensible posture preserved: per-record SourceURL /
+// Author / License unchanged; tag is metadata, not content; the
+// allowlist set + retained per-tag counts are emitted in Stats() for
+// AO replay audit.
+func LoadKeywordRetrieverWithLabTags(path string, allowedLabTags []string) (*KeywordRetriever, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("rag: open corpus %s: %w", path, err)
 	}
 	defer f.Close()
 
+	// Normalize allowlist. Empty -> filter disabled.
+	allow := make(map[string]bool, len(allowedLabTags))
+	for _, t := range allowedLabTags {
+		t = strings.ToLower(strings.TrimSpace(t))
+		if t == "" {
+			continue
+		}
+		allow[t] = true
+	}
+	filterActive := len(allow) > 0
+
 	r := &KeywordRetriever{
-		docFreq: map[string]int{},
-		k1:      1.5,
-		b:       0.75,
+		docFreq:            map[string]int{},
+		k1:                 1.5,
+		b:                  0.75,
+		labTagDistribution: map[string]int{},
+	}
+	if filterActive {
+		r.labTagAllowlist = make([]string, 0, len(allow))
+		for t := range allow {
+			r.labTagAllowlist = append(r.labTagAllowlist, t)
+		}
+		sort.Strings(r.labTagAllowlist)
 	}
 
 	scanner := bufio.NewScanner(f)
@@ -91,6 +177,20 @@ func LoadKeywordRetriever(path string) (*KeywordRetriever, error) {
 		if err := json.Unmarshal([]byte(line), &rec); err != nil {
 			return nil, fmt.Errorf("rag: parse corpus line: %w", err)
 		}
+		recTag := strings.ToLower(strings.TrimSpace(rec.LabTag))
+		canonicalTag := recTag
+		if canonicalTag == "" {
+			canonicalTag = "generic"
+		}
+		if filterActive {
+			// Empty/generic always allowed (substrate-agnostic). Other
+			// tags must be in the allowlist.
+			if !(recTag == "" || recTag == "generic" || allow[recTag]) {
+				r.labTagExcludedCount++
+				continue
+			}
+		}
+		r.labTagDistribution[canonicalTag]++
 		rec.tokens = tokenize(rec.Title + " " + strings.Join(rec.Tags, " ") +
 			" " + rec.Prompt + " " + rec.Completion)
 		for tok := range rec.tokens {
@@ -301,7 +401,11 @@ func (r *KeywordRetriever) Retrieve(_ context.Context, q RetrievalQuery) ([]Snip
 }
 
 // Stats returns a human-readable summary of the loaded corpus. Used
-// in startup logs + the auspex-control healthz response.
+// in startup logs + the auspex-control healthz response. When a lab-tag
+// allowlist is active (v0.4.32 engagement-scoped retrieval), the
+// allowlist + retained-per-tag distribution + excluded count are also
+// reported so the operator (and AOs replaying the engagement) can
+// verify which substrate's knowledge entered the retrieval prior.
 func (r *KeywordRetriever) Stats() string {
 	if r == nil || len(r.records) == 0 {
 		return "rag: keyword retriever empty"
@@ -315,6 +419,58 @@ func (r *KeywordRetriever) Stats() string {
 		parts = append(parts, fmt.Sprintf("%s=%d", l, n))
 	}
 	sort.Strings(parts)
-	return fmt.Sprintf("rag: %d records, avg_doc_len=%.0f, vocab=%d, %s",
+	base := fmt.Sprintf("rag: %d records, avg_doc_len=%.0f, vocab=%d, %s",
 		len(r.records), r.avgDocLen, len(r.docFreq), strings.Join(parts, " "))
+	if len(r.labTagAllowlist) > 0 {
+		// Render per-tag retained-count in deterministic order.
+		tags := make([]string, 0, len(r.labTagDistribution))
+		for t := range r.labTagDistribution {
+			tags = append(tags, t)
+		}
+		sort.Strings(tags)
+		var tagParts []string
+		for _, t := range tags {
+			tagParts = append(tagParts, fmt.Sprintf("%s=%d", t, r.labTagDistribution[t]))
+		}
+		base += fmt.Sprintf(" (lab-tag-allowlist=[%s] excluded=%d retained=[%s])",
+			strings.Join(r.labTagAllowlist, ","),
+			r.labTagExcludedCount,
+			strings.Join(tagParts, " "))
+	}
+	return base
+}
+
+// LabTagAllowlist returns the configured allowlist as a copy. Empty
+// means the filter was disabled. Used by audit-emission code in the
+// control plane.
+func (r *KeywordRetriever) LabTagAllowlist() []string {
+	if r == nil || len(r.labTagAllowlist) == 0 {
+		return nil
+	}
+	out := make([]string, len(r.labTagAllowlist))
+	copy(out, r.labTagAllowlist)
+	return out
+}
+
+// LabTagExcludedCount returns the number of corpus records dropped at
+// load time because their lab_tag was not in the allowlist.
+func (r *KeywordRetriever) LabTagExcludedCount() int {
+	if r == nil {
+		return 0
+	}
+	return r.labTagExcludedCount
+}
+
+// LabTagDistribution returns a copy of the retained-per-tag count map.
+// Useful for verifying the engagement is retrieving from the substrate
+// it expects (e.g. only "generic" + "local-lab" tags, no "goad-light").
+func (r *KeywordRetriever) LabTagDistribution() map[string]int {
+	if r == nil {
+		return nil
+	}
+	out := make(map[string]int, len(r.labTagDistribution))
+	for k, v := range r.labTagDistribution {
+		out[k] = v
+	}
+	return out
 }

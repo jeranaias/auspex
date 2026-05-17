@@ -138,6 +138,16 @@ func newServeCmd() *cobra.Command {
 	ragLicenseAllow := cmd.Flags().StringSlice("rag-license-allow", nil,
 		"License allowlist for RAG snippet ingestion into engagement chains "+
 			"(e.g. apache-2.0,cc-by,cc0,mit). Empty allows any.")
+	ragLabTagAllow := cmd.Flags().StringSlice("rag-lab-tag-allow", nil,
+		"v0.4.32 engagement-scoped retrieval primitive: lab-tag allowlist "+
+			"(e.g. local-lab,goad-light). Records whose corpus lab_tag is "+
+			"NOT in this list AND is not empty/generic are dropped at load. "+
+			"Empty list disables the filter (load all records). Lets the "+
+			"operator scope an engagement to a substrate's procedural "+
+			"knowledge without dropping shared/generic content -- the fix "+
+			"for the false-positive class surfaced by --rag-exclude-contains "+
+			"in v0.4.31 (substring filtering also dropped procedural "+
+			"knowledge embedded in lab-anchored records).")
 
 	_ = cmd.MarkFlagRequired("operator-pubkey")
 	_ = cmd.MarkFlagRequired("auth-tokens")
@@ -264,7 +274,7 @@ func newServeCmd() *cobra.Command {
 		// Phase 3 RAG retriever (optional).
 		var ragRetriever rag.Retriever
 		if *ragCorpus != "" {
-			kr, err := rag.LoadKeywordRetriever(*ragCorpus)
+			kr, err := rag.LoadKeywordRetrieverWithLabTags(*ragCorpus, *ragLabTagAllow)
 			if err != nil {
 				return fmt.Errorf("rag corpus: %w", err)
 			}
