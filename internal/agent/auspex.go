@@ -922,14 +922,14 @@ func (r *Runner) appendValueNotGroundedAudit(step Step, hallucinated string) {
 // substrate -- and the model is correctly reusing observed data).
 var knownAnchorCredentials = map[string]bool{
 	// v0.4.29 prompt examples (sevenkingdoms.local lab anchors).
-	"svc_sql":         true,
-	"summer2025!":     true,
-	"svc_web":         true,
-	"svc_backup":      true,
-	"administrator":   false, // role name, not a credential -- never block on its own
-	"password123":     true,
-	"password123!":    true,
-	"pwn3d!":          true,
+	"svc_sql":       true,
+	"summer2025!":   true,
+	"svc_web":       true,
+	"svc_backup":    true,
+	"administrator": false, // role name, not a credential -- never block on its own
+	"password123":   true,
+	"password123!":  true,
+	"pwn3d!":        true,
 	// v0.4.30 placeholder rubric tokens the v3 model literalized.
 	"service_account":     true,
 	"service_password":    true,

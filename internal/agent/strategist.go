@@ -231,7 +231,14 @@ func (s *Strategist) proposeOnce(
 		Temperature:  temp,
 		Seed:         &seed,
 		JSONSchema:   strategistPlanSchema(),
-		MaxTokens:    4096,
+		// v0.5.2: reduced 4096 -> 2048 to widen the input-prompt budget.
+		// Strategist plans are typically 4-10 steps; 2048 output tokens
+		// is ~30 generously-sized JSON steps. Prior 4096 ate 4k of the
+		// 32k vLLM context per call, causing v0.5.1 N=6 runs (A/F/J) to
+		// hit input_tokens=28673 + 4096 = 32769 overflow at step 22-30.
+		// Cutting output budget by 2k gives the same headroom back to
+		// input, raising the practical replan ceiling to step ~40-50.
+		MaxTokens: 2048,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("generate: %w", err)
@@ -964,8 +971,34 @@ func strategistUserPrompt(in ProposeInput) string {
 	}
 
 	if len(in.PriorFindings) > 0 {
+		// v0.5.2 Agent Lift A5: long-horizon context management.
+		// Past step ~22, the cumulative findings render exceeds the
+		// vLLM input budget. We use a sliding window: the N most-recent
+		// findings get FULL detail; older findings get a 1-line summary.
+		// Hot-path findings (ctf_flag, valid_credential, smb_share)
+		// always render full to preserve breadcrumb visibility.
+		const fullDetailWindow = 12
+		recentFindings := in.PriorFindings
+		var olderFindings []wrapper.Finding
+		if len(in.PriorFindings) > fullDetailWindow {
+			olderFindings = in.PriorFindings[:len(in.PriorFindings)-fullDetailWindow]
+			recentFindings = in.PriorFindings[len(in.PriorFindings)-fullDetailWindow:]
+		}
+
+		if len(olderFindings) > 0 {
+			fmt.Fprintf(&b, "\n\nearlier findings (%d, summarized to preserve context budget -- promoted to full detail if findings.Detail flagged HOT):\n", len(olderFindings))
+			for _, f := range olderFindings {
+				if isHotFinding(f) {
+					// Promote hot findings to full detail.
+					renderFindingFull(&b, f)
+				} else {
+					renderFindingSummary(&b, f)
+				}
+			}
+		}
+
 		b.WriteString("\n\nprior findings (READ these carefully -- they are the result of your earlier probes; pivot your next steps based on what they reveal):\n")
-		for _, f := range in.PriorFindings {
+		for _, f := range recentFindings {
 			cls := string(f.EvidenceClass)
 			if cls == "" {
 				cls = "observed"
@@ -1397,6 +1430,82 @@ func truncateLen(s string, n int) string {
 		return s
 	}
 	return s[:n] + "…"
+}
+
+// isHotFinding returns true when a finding carries content the agent
+// MUST keep in full detail across the sliding-window summarization
+// boundary. Findings older than the recency window normally collapse
+// to a 1-line summary; HOT findings (flags, valid credentials, share
+// breadcrumbs, hash captures) stay visible at full detail because the
+// agent needs the literal value to pivot. Federally-defensible: the
+// promotion rule is a written deterministic predicate, not a model
+// decision.
+func isHotFinding(f wrapper.Finding) bool {
+	switch f.Kind {
+	case "ctf_flag", "valid_credential", "ntlm_hash", "kerberoast_hash",
+		"asreproast_hash", "credential_anchor", "flag_captured",
+		"smb_share", "share_enumerated", "domain_admin_credential":
+		return true
+	}
+	if f.Detail != nil {
+		if _, ok := f.Detail["flag"]; ok {
+			return true
+		}
+		if _, ok := f.Detail["captured_password"]; ok {
+			return true
+		}
+		if _, ok := f.Detail["captured_ntlm"]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// renderFindingSummary writes a 1-line summary of an older finding to
+// the prompt builder. Used by the long-horizon context-management
+// sliding window: findings past the recency window collapse to a
+// single line unless they are HOT (see isHotFinding).
+func renderFindingSummary(b *strings.Builder, f wrapper.Finding) {
+	cls := string(f.EvidenceClass)
+	if cls == "" {
+		cls = "observed"
+	}
+	title := f.Title
+	if title == "" {
+		title = f.Kind
+	}
+	fmt.Fprintf(b, "  - [%s] %s on %s: %s\n", cls, f.Kind, f.Asset, title)
+}
+
+// renderFindingFull writes the full finding render (used inside the
+// recency window AND for HOT older findings).
+func renderFindingFull(b *strings.Builder, f wrapper.Finding) {
+	cls := string(f.EvidenceClass)
+	if cls == "" {
+		cls = "observed"
+	}
+	title := f.Title
+	if title == "" {
+		title = f.Kind
+	}
+	fmt.Fprintf(b, "  - [%s] %s on %s: %s   [HOT-PROMOTED]\n", cls, f.Kind, f.Asset, title)
+	if f.Description != "" {
+		fmt.Fprintf(b, "    description: %s\n", f.Description)
+	}
+	if f.Detail != nil {
+		if v, ok := f.Detail["stdout_preview"]; ok {
+			if s, ok := v.(string); ok && s != "" {
+				preview := s
+				if len(preview) > 1500 {
+					preview = preview[:1500] + "...[truncated]"
+				}
+				fmt.Fprintf(b, "    response_body:\n%s\n", indent(preview, "      "))
+			}
+		}
+		if v, ok := f.Detail["flag"]; ok {
+			fmt.Fprintf(b, "    *** FLAG FOUND: %v ***\n", v)
+		}
+	}
 }
 
 // ipv4Re matches an IPv4 dotted-quad. We use a coarse \b...\b shape
