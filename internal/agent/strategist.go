@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -207,11 +209,27 @@ func (s *Strategist) proposeOnce(
 	// stdout, so we want the next plan to actively explore a
 	// different solver shape rather than anchor on the failed one.
 	temp := temperatureForFindings(in.PriorFindings)
+	// v0.5 Phase 0 reproducibility: pin per-engagement, per-call seed.
+	// Without this, every Strategist call samples from a fresh RNG path
+	// and "same binary, same lab, same goal" produces different chains
+	// on consecutive runs (see demos/v0.4-goad/eng-2026-0517-ad-
+	// regression-v0429-pure/ -- the cryptographic proof). With a
+	// pinned seed, the (binary, corpus, engagement_id, replan_index)
+	// tuple determines the LLM output deterministically. Different
+	// engagements still get distinct seeds (via EngagementID hashing)
+	// so per-engagement ablation tables vary as expected; bit-identical
+	// reruns of the same engagement become possible.
+	//
+	// Seed derivation: fnv64(EngagementID + ":" + len(priors)) — the
+	// replan index is implicit in the priors count, so each subsequent
+	// replan of an engagement also gets a distinct deterministic seed.
+	seed := strategistSeed(in.EngagementID, len(in.PriorFindings))
 	resp, err := s.Client.Generate(ctx, llm.Request{
 		EngagementID: in.EngagementID,
 		SystemPrompt: systemPrompt,
 		UserPrompt:   userPrompt,
 		Temperature:  temp,
+		Seed:         &seed,
 		JSONSchema:   strategistPlanSchema(),
 		MaxTokens:    4096,
 	})
@@ -240,6 +258,43 @@ func temperatureForFindings(findings []wrapper.Finding) float32 {
 		}
 	}
 	return 0.4
+}
+
+// strategistSeed derives a deterministic per-engagement, per-replan
+// seed from the engagement ID + the prior-findings count (which
+// uniquely identifies the replan index within an engagement). FNV-64
+// is deterministic, portable across Go versions, and produces a
+// 64-bit value vLLM accepts as an OpenAI-spec `seed` request field.
+//
+// Two properties this guarantees:
+//   - Reproducibility: the same (engagement_id, replan_index) tuple
+//     always produces the same seed, so re-running the same chain
+//     against the same (binary, corpus, lab) produces bit-identical
+//     LLM outputs. Combined with HMAC-anchored chain, this makes
+//     auspex's audit primitive a full replay primitive.
+//   - Variance: different engagement IDs produce different seeds at
+//     the same replan index, so independent engagements still
+//     statistically explore the model's solution distribution. Each
+//     replan within an engagement also gets a fresh seed so the
+//     replanner does not just regenerate the previous (refused) plan.
+//
+// v0.5 Phase 0 reproducibility primitive. The "same binary, same
+// lab, different day, different outcome" pathology surfaced in the
+// 2026-05-17 regression-investigation cascade traced to this
+// missing piece. See STRATEGIC-REBASE-2026-05-17.md.
+func strategistSeed(engagementID string, replanIndex int) int64 {
+	if engagementID == "" {
+		return 0
+	}
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(engagementID))
+	_, _ = h.Write([]byte{':'})
+	var buf [20]byte
+	n := len(strconv.AppendInt(buf[:0], int64(replanIndex), 10))
+	_, _ = h.Write(strconv.AppendInt(buf[:0], int64(replanIndex), 10)[:n])
+	// FNV-64a returns uint64; convert to int64 by masking the sign bit.
+	// vLLM accepts non-negative integers in the OpenAI-spec seed field.
+	return int64(h.Sum64() & 0x7fffffffffffffff)
 }
 
 func (s *Strategist) finalizePlan(plan *Plan, engagementID string) *Plan {
