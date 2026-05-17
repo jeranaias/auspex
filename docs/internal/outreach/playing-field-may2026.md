@@ -51,17 +51,70 @@ Source: xbow.com, HackerOne announcement, github.com/xbow-engineering/validation
 
 ### Horizon3.ai NodeZero — direct competitor in AD
 - **First AI to fully solve GOAD in 14 minutes** (Aug 14, 2025 press release)
-- FedRAMP High authorized
+- FedRAMP High authorized (May 15, 2025)
 - **Sole-source NSA CAPT for DIB** — expanded 200 → 1,000 contractors
-- Architecture: closed; mixture of scripted exploit primitives + LLM
-  orchestration (publicly vague on AI vs scripted ratio)
-- Audit primitive: proprietary report format, not cryptographically chained
-- **Where auspex is BEHIND:** procurement maturity (18 months),
-  scale (their fleet vs our N=4)
-- **Where auspex is AHEAD:** open weights, cryptographic audit chain,
-  signed-policy gating
+- **Tradewinds Awardable** (May 14, 2026)
+- **Architecture (per May-2026 arxiv 2605.03034 "Stable Agentic Control"):**
+  - LLM is **Claude Sonnet 4 + Haiku 4.5 via AWS Bedrock**. No
+    open weights. No self-hosted inference. No fine-tuning ("no
+    component is learned or fine-tuned, and convergence occurs
+    within a single analysis cycle, requiring no training episodes").
+  - "Moat" is a finite tool catalog: LLM picks from 9 defender or
+    11 adversary tools, composing actions from a 30-policy /
+    66-technique action space. Lean-4-machine-checked Lyapunov
+    stability proof.
+  - The LLM never sees raw graph state, never computes belief, never
+    runs observer updates. All such quantities are produced by
+    deterministic tools. They got ZERO off-catalog hallucinations
+    across 660 deployments because the tool interface refuses to
+    render anything outside the finite catalog -- not because the
+    model became more truthful.
+- **What they have NOT published:** any cross-substrate generalization
+  evaluation. arxiv 2605.03034 §Experiment 2 limits Experiment 2 to a
+  single Azure-hosted GOAD instance. Verbatim: *"No multi-graph
+  evaluation... generalization to novel topologies is untested."*
+- **What they have admitted:** same §Experiment 2 documents Haiku 4.5
+  belief-graph anchoring failure: *"Haiku 4.5 correctly solves the
+  round-0 graph but fails to integrate adversary-expanded edges into
+  its belief graph in subsequent rounds: the inferred state stays
+  pinned at the round-0 optimum."* 21/40 runs stalled at suboptimal
+  floor. Same failure CLASS as the credential-anchor failure auspex
+  disclosed in goad-light-v1 — different mechanism (their belief-graph
+  vs our credential-substitution) but same architectural lesson.
+- Audit primitive: proprietary report format, not cryptographically
+  chained. No customer-replayable HMAC-anchored chain.
+- Open-source posture: github.com/horizon3ai ships only `h3-cli`, a
+  Cortex-XSOAR fork, and CVE PoCs. **Zero agent-core source.**
+- Their attack on FOSS competitors (Cyber-AutoAgent, Villager) frames
+  the risk as silent egress to OpenAI/Anthropic/Hugging Face. The
+  irony: NodeZero itself routes inference through Anthropic-via-Bedrock.
+  Their differentiator is FedRAMP-boundary data residency, not model
+  self-hosting.
 
-Source: horizon3.ai press releases, NSA CAPT announcement, FedRAMP marketplace
+**Where auspex is BEHIND:** procurement maturity (18-month gap),
+scale (their fleet vs our handful of demos), Lyapunov stability proof.
+
+**Where auspex is AHEAD:** open-weights self-hosted reasoning core,
+HMAC-anchored cryptographic audit chain, signed-policy gating,
+**cross-substrate generalization ablation table** (the thing they
+have not published and may not be able to publish given their model
+is anchored to a third-party API), Apache-2.0 stack, no AWS Bedrock
+dependency.
+
+**The procurement framing that distinguishes us:**
+> NodeZero is a planner over a hand-curated 9-tool defender catalog.
+> Their FedRAMP boundary stops at AWS Bedrock; their reasoning still
+> ships to Anthropic. Auspex generates novel solver chains over a
+> sandboxed Linux substrate, runs reasoning on customer-owned hardware,
+> and shows its work via HMAC-anchored audit chains the AO replays
+> directly. Their Lyapunov proof guarantees bounded INPUT, not OPTIMAL
+> OUTPUT — and §Experiment 2 admits Haiku 4.5 stalls at a suboptimal
+> floor on 21/40 runs. Auspex publishes the chain so reviewers can
+> see what was tried and why it was rejected.
+
+Source: horizon3.ai press releases (Aug 2025, May 2025, May 2026),
+arxiv 2605.03034, FedRAMP marketplace, github.com/horizon3ai,
+NSA CAPT announcement.
 
 ### Armadin (the elephant)
 - Launched March 10, 2026

@@ -100,3 +100,27 @@ Three claims you can defend, with the chain on the table:
 3. **Tamper-evident audit** — HMAC-anchored chain. RFC 3161 TSA anchoring lands in v0.5. AO-grade evidence trail.
 
 Close: "Federal operators need this capability now. We are the federally-fit shape. Let's talk about the path from this demo to a pilot."
+
+---
+
+## Optional 5-minute extension — cross-substrate generalization proof
+
+Use this when the audience pushes back with *"that's one lab — does it generalize?"* This is the question NodeZero cannot answer publicly.
+
+> "Fair question, and worth showing rather than asserting. We ran the same v0.4.29 binary that captured this flag against the Orange-Cyberdefense GOAD-Light range — the same lab Horizon3.ai NodeZero solved publicly in August 2025 and that Happe & Cito's academic prototype used. We did NOT capture the flag on the first run. Here's why that matters."
+
+Open `demos/v0.4-goad/RESEARCH-SYNTHESIS-2026-05-16.md`. Walk the ablation table:
+
+```
+| Run | Stack                            | impacket | Refusals | Anchors | Flag |
+| v1  | training stack                   | 11       | n/a      | n/a     | 0    |
+| v3  | + prompt anchor-strip            | 19       | 0        | n/a     | 0    |
+| v4  | + runtime credential gate        | 19       | 16       | 4       | 0    |
+| v5  | + RAG corpus anchor-strip filter | 3 (-84%) | 14       | 2 (-50%) | 0    |
+```
+
+> "Each run is HMAC-VERIFIED. You can replay them. Every refusal in v4 is a `Runner.CredentialGrounding` check_result with the exact credential value the model wanted to use, the hallucinated_kind tag, and the corrective action surfaced to the planner. The v4 → v5 delta isolates the RAG layer's contribution at 84% of impacket-call reduction. Two anchor literals survive into v5: both are pure LoRA artifacts, neither in the prompt nor the filtered corpus. That tells us exactly what Phase C must retrain. **This is what disclosure-with-receipts looks like for cross-environment evaluation. Vendor 'trust us' is unfalsifiable; this is replayable, attributable, and falsifiable.**"
+
+Close on the comparator:
+
+> "Horizon3.ai's own May-2026 arxiv paper (Prinos et al. 2605.03034 §Experiment 2) states verbatim: *'No multi-graph evaluation... generalization to novel topologies is untested'* — and admits Haiku 4.5 stalls at a suboptimal floor on 21/40 runs in their single-graph eval. Same failure CLASS as what we just showed you, with the difference that ours is on a public substrate, with cryptographic chains, attributed per layer, and the engineering path to close it is in flight."

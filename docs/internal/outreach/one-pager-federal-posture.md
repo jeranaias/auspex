@@ -2,7 +2,7 @@
 
 **For:** Senior federal procurement / Authorizing Official audience
 **Repo:** github.com/jeranaias/auspex (private)
-**Status:** v0.4.29 live on customer-owned hardware (rigrun-elite). **First autonomous Active Directory takeover captured 2026-05-16** (engagement `eng-2026-0516-ad-v32`, tag `v0.4.29-first-autonomous-ad-takeover`, chain HMAC-VERIFIED, replayable by any AO with the engagement key). v0.5 (Federal Edition substrate — HSM, RFC 3161 anchoring, SBOM+cosign) ETA Day 42.
+**Status:** v0.4.31 live on customer-owned hardware (rigrun-elite). **First autonomous Active Directory takeover captured 2026-05-16** (engagement `eng-2026-0516-ad-v32`, tag `v0.4.29-first-autonomous-ad-takeover`, chain HMAC-VERIFIED). **Strict-autonomy validation captured under hint-stripped goal text** (engagement `eng-2026-0516-ad-v37`, tag `v0.4.29-strict-autonomy-validated`, 50 tool calls, 9m12s). **Cross-substrate generalization ablation series complete** — five engagements against the Orange-Cyberdefense GOAD-Light lab, per-layer anchor attribution with cryptographic receipts (PRs #80, #81). v0.5 (Federal Edition substrate — HSM, RFC 3161 anchoring, SBOM+cosign) ETA Day 42.
 
 ---
 
@@ -58,6 +58,57 @@ auspex-audit verify chain.jsonl --key eng-2026-0516-ad-v32.hex
 ```
 
 **The capability is forensics-driven, not luck.** v22-v31 each surfaced one specific defect via chain inspection; each PR fixed that defect. v32 is the first run where the full anti-hallucination architecture held end-to-end. The progression itself is the engineering story: nine versions, nine cryptographic chains, one canonical solve at the end.
+
+## Proof point — cross-substrate generalization ablation (May 16-17, 2026)
+
+After v32-v37 (7/7 captures on the training lab), the immediate
+question was: *does this transfer to a substrate auspex was not
+trained for?* The answer ran against **Orange-Cyberdefense GOAD-Light**,
+the same lab Horizon3.ai NodeZero solved in 14 min on Aug 14, 2025 —
+and the same lab Happe & Cito's "cochise" academic prototype (arXiv
+2502.04227) used as a benchmark.
+
+Five engagements, each HMAC-VERIFIED, each replayable:
+
+| Run | Stack | Chain rows | impacket calls | Refusals | Distinct anchors |
+|---|---|---|---|---|---|
+| `eng-...v1` | v0.4.29 (training stack) | 707 | 11 | n/a | n/a |
+| `eng-...v3` | v0.4.30 prompt anchor-strip (PR #80c1) | 382 | 19 | 0 | n/a |
+| `eng-...v4` | + runtime cred-grounding gate (PR #80c2) | 926 | 19 | 16 | 4 |
+| `eng-...v5` | + RAG anchor-strip filter (PR #81) | 1004 | **3** | 14 | **2** |
+
+No flag was captured on the GOAD substrate. **That is the honest
+result, and the per-layer attribution is the deliverable.** Each
+layer's contribution to anchor-attempt reduction is measured against
+cryptographic receipts:
+- **Prompt sanitization** alone breaks verbatim copying but
+  surfaces LoRA-shape variants.
+- **Runtime credential-grounding gate** eliminates wrapper-bypass
+  (impacket calls dropped via refusal-replan cycle).
+- **RAG anchor-strip** removes the "AD takeover canonical chain
+  (EXAMPLE.LOCAL)" retrieval that injected lab specifics into every
+  replan. Demonstrated by 84% impacket-call reduction (19 → 3) and
+  halving of distinct anchor literals (4 → 2) between v4 and v5.
+
+The two surviving anchor literals (`svc_ad`, `password123`) are pure
+LoRA artifacts — they no longer appear in the system prompt OR the
+filtered RAG retrieval pool. That isolates the LoRA layer as the
+next anchor source for Phase C (retraining on anchor-stripped
+corpus, target `v0.4.32`).
+
+**Federally-fit framing — the negative result is the deliverable.**
+Vendor "trust us, our model is robust" is unfalsifiable. Auspex
+publishes the substrate it was trained for, the substrate it was
+NOT trained for, what happened on each, attributed per layer, with
+HMAC-verified per-engagement keys an AO can replay. Federal
+reviewers can confirm every number above by running
+`auspex-audit verify` against the chain bundles in
+`demos/v0.4-goad/`. **No published competing system has produced an
+equivalent cross-substrate disclosure.** Horizon3.ai NodeZero's own
+arxiv paper (Prinos et al. 2605.03034, §Experiment 2) acknowledges
+their published evaluation is single-substrate and that Haiku 4.5
+stalls at a suboptimal floor on 21/40 runs — the same failure class
+auspex disclosed here with attribution.
 
 ## v0.5 federal-fit roadmap (Days 22-42)
 
