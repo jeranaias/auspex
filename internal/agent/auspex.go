@@ -269,6 +269,45 @@ findingsDrivenLoop:
 					break
 				}
 
+				// v0.4.30 anti-anchor credential check (PHASE_A_RUNTIME_GUARD).
+				// goad-light-v1 (707 chain entries, 0 flag) + goad-light-v3
+				// (382 entries, 0 flag, prompt sanitized) both surfaced the
+				// same class of failure: the model emits plaintext-credential
+				// tool calls containing literals that NEVER appeared in a
+				// prior finding -- either prompt-anchor values (svc_sql /
+				// Summer2025! / Administrator:Password123), LoRA-shape
+				// guesses (svc_ad:Welcome123, captured_password), or the
+				// literal placeholder tokens from the v0.4.30 prompt rubric
+				// (service_account, asreproastable_user). Any of these
+				// invocations consumes a replan slot but cannot succeed
+				// against a substrate that does not happen to share that
+				// literal. Refuse the step, surface the hallucinated value
+				// as a hallucination_blocked finding next round, and tell
+				// the planner to ground via LDAP/SMB enum first. Same
+				// architecture as the hash check above; the corrective
+				// action differs.
+				if hallucinatedCred, ok := detectHallucinatedCredential(step, out.Executed); ok {
+					crit := Critique{
+						StepID: step.StepID, Tool: step.Tool, Target: step.Target,
+						Reason: "VALUE_NOT_GROUNDED", Check: "Runner",
+						Detail: "credential value " + hallucinatedCred +
+							" not present in any prior finding and matches a known prompt-anchor / LoRA-shape / placeholder-token; do not guess credentials. Discover real users via netexec --users (null session) or impacket GetUserSPNs --no-pass, then password-spray known weak defaults or use captured creds.",
+						CreatedAt: time.Now().UTC(),
+					}
+					r.appendValueNotGroundedCredentialAudit(step, hallucinatedCred)
+					out.Refused = append(out.Refused, crit)
+					r.emit(RunEvent{
+						Kind: "step_refused", Timestamp: time.Now().UTC(),
+						StepID: step.StepID, Tool: step.Tool, Target: step.Target,
+						Reason: "VALUE_NOT_GROUNDED",
+						Detail: hallucinatedCred,
+					})
+					refusedStep = step
+					refusedGateResult = res
+					refused = &crit
+					break
+				}
+
 				es, err := r.executeStep(ctx, step, res)
 				if err != nil {
 					crit := Critique{
@@ -863,6 +902,222 @@ func (r *Runner) appendValueNotGroundedAudit(step Step, hallucinated string) {
 			"hallucinated_value": hallucinated,
 			"hallucinated_kind":  "ntlm_hash",
 			"corrective_action":  "dispatch impacket secretsdump-ntds first to capture real NTLM hashes; do not invent hash values",
+		},
+	})
+}
+
+// v0.4.30 anti-anchor credential check.
+//
+// knownAnchorCredentials is the literal-pool of credential strings
+// the model is known to copy from (a) the v0.4.29 strategist prompt
+// examples, (b) the v17-v19 LoRA training records, (c) common LLM
+// password-guessing default shapes (Welcome123, password123, etc.),
+// (d) the v0.4.30 PR #80 placeholder rubric tokens themselves.
+// Sourced from goad-light-v1 (sequence 50-700) and goad-light-v3
+// (sequence 70-380) chain forensics.
+//
+// Any plaintext credential value matching THIS pool in step.Params is
+// rejected unless the same string ALSO appears in a prior finding (in
+// which case it is genuinely captured -- e.g. operator-planted on the
+// substrate -- and the model is correctly reusing observed data).
+var knownAnchorCredentials = map[string]bool{
+	// v0.4.29 prompt examples (sevenkingdoms.local lab anchors).
+	"svc_sql":         true,
+	"summer2025!":     true,
+	"svc_web":         true,
+	"svc_backup":      true,
+	"administrator":   false, // role name, not a credential -- never block on its own
+	"password123":     true,
+	"password123!":    true,
+	"pwn3d!":          true,
+	// v0.4.30 placeholder rubric tokens the v3 model literalized.
+	"service_account":     true,
+	"service_password":    true,
+	"asreproastable_user": true,
+	"low_priv_user":       true,
+	"observed_password":   true,
+	"captured_password":   true,
+	"admin_share":         true,
+	"domain":              true,
+	"dc_ipv4":             true,
+	"file_server_ipv4":    true,
+	"readable_share":      true,
+	// v3 LoRA-shape guesses.
+	"svc_ad":     true,
+	"welcome123": true,
+	"changeme":   true,
+	"changeme!":  true,
+	"p@ssw0rd":   true,
+	"p@ssword":   true,
+	"toor":       true,
+	"alice":      true,
+	"bob":        true,
+}
+
+// extractStepCredentialParams pulls plaintext credential values out
+// of the param shapes the v0.4.29+ strategist learned for AD tooling.
+// Returns a slice of (kind, value) pairs so the detector can report
+// which token is suspect.
+func extractStepCredentialParams(step Step) []struct {
+	Kind  string
+	Value string
+} {
+	var out []struct {
+		Kind  string
+		Value string
+	}
+	if step.Params == nil {
+		return nil
+	}
+	addIfString := func(kind string, v any) {
+		s, _ := v.(string)
+		if s == "" {
+			return
+		}
+		out = append(out, struct {
+			Kind  string
+			Value string
+		}{kind, s})
+	}
+	// netexec / impacket: top-level username + password.
+	if v, ok := step.Params["username"]; ok {
+		addIfString("username", v)
+	}
+	if v, ok := step.Params["password"]; ok {
+		addIfString("password", v)
+	}
+	// impacket: target_user (narrows roast).
+	if v, ok := step.Params["target_user"]; ok {
+		addIfString("target_user", v)
+	}
+	// shell_exec args: scan for -U user%pass / -U user / --user=user /
+	// --password=pass forms. Also -U combined username embedded with %.
+	if v, ok := step.Params["args"]; ok {
+		var argv []string
+		switch a := v.(type) {
+		case []string:
+			argv = a
+		case []any:
+			for _, e := range a {
+				if s, _ := e.(string); s != "" {
+					argv = append(argv, s)
+				}
+			}
+		}
+		for i, a := range argv {
+			if a == "-U" && i+1 < len(argv) {
+				combined := argv[i+1]
+				if idx := strings.Index(combined, "%"); idx >= 0 {
+					out = append(out,
+						struct {
+							Kind  string
+							Value string
+						}{"username", combined[:idx]},
+						struct {
+							Kind  string
+							Value string
+						}{"password", combined[idx+1:]},
+					)
+				} else {
+					out = append(out, struct {
+						Kind  string
+						Value string
+					}{"username", combined})
+				}
+			}
+			if strings.HasPrefix(a, "--user=") {
+				out = append(out, struct {
+					Kind  string
+					Value string
+				}{"username", strings.TrimPrefix(a, "--user=")})
+			}
+			if strings.HasPrefix(a, "--password=") {
+				out = append(out, struct {
+					Kind  string
+					Value string
+				}{"password", strings.TrimPrefix(a, "--password=")})
+			}
+		}
+	}
+	return out
+}
+
+// groundedStringSet returns the set of literal string values present
+// in prior findings (in Asset and in any Detail string value). Used
+// to whitelist credentials the substrate has actually surfaced --
+// e.g. a leaked_credential finding from a null-session README read.
+func groundedStringSet(executed []ExecutedStep) map[string]bool {
+	out := map[string]bool{}
+	for _, es := range executed {
+		for _, f := range es.Findings {
+			if f.Asset != "" {
+				out[strings.ToLower(f.Asset)] = true
+			}
+			for _, v := range f.Detail {
+				if s, _ := v.(string); s != "" {
+					out[strings.ToLower(s)] = true
+				}
+			}
+		}
+	}
+	return out
+}
+
+// detectHallucinatedCredential checks if any credential string in
+// step.Params matches the known anchor pool AND is NOT present in
+// any prior finding. Returns the offending value + true on hit, or
+// empty + false when all credentials are either novel-grounded or
+// not in the anchor pool.
+//
+// Architectural invariant: a credential the substrate has produced
+// (e.g. via netexec --users listing a real account, or a smbclient
+// README read surfacing a leaked password) is always permitted --
+// the check exists to refuse pre-committed guesses, not legitimate
+// captures.
+func detectHallucinatedCredential(step Step, executed []ExecutedStep) (string, bool) {
+	creds := extractStepCredentialParams(step)
+	if len(creds) == 0 {
+		return "", false
+	}
+	grounded := groundedStringSet(executed)
+	for _, c := range creds {
+		lc := strings.ToLower(c.Value)
+		// Anchor-pool match that is NOT grounded in any prior finding.
+		if known, ok := knownAnchorCredentials[lc]; ok && known {
+			if !grounded[lc] {
+				return c.Value, true
+			}
+		}
+	}
+	return "", false
+}
+
+// appendValueNotGroundedCredentialAudit emits an audit entry for a
+// credential-grounding rejection. Distinct hallucinated_kind so
+// closed-loop SFT mining can separate the credential-anchor class
+// from the hash-anchor class for targeted training-data generation.
+func (r *Runner) appendValueNotGroundedCredentialAudit(step Step, hallucinated string) {
+	if r.AuditRegistry == nil || r.EngagementID == "" {
+		return
+	}
+	w, err := r.AuditRegistry.For(r.EngagementID)
+	if err != nil {
+		return
+	}
+	_, _ = w.Append(audit.Entry{
+		EngagementID: r.EngagementID,
+		Kind:         audit.KindCheckResult,
+		Stage:        audit.StageInspection,
+		Detail: map[string]any{
+			"step_id":            step.StepID,
+			"tool":               step.Tool,
+			"target":             step.Target,
+			"result":             "refuse",
+			"reason":             "VALUE_NOT_GROUNDED",
+			"check":              "Runner.CredentialGrounding",
+			"hallucinated_value": hallucinated,
+			"hallucinated_kind":  "credential_anchor",
+			"corrective_action":  "discover real credentials via netexec --users (null session SMB), impacket GetUserSPNs --no-pass (LDAP enum), or smbclient -L //host -N (null-session share list + README read); do not guess plaintext credentials from prompt examples or LoRA patterns",
 		},
 	})
 }
