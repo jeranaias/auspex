@@ -32,22 +32,49 @@
 | **Auditable AI red team substrate** (signet) | Cryptographic per-step provenance NodeZero / XBOW / HexStrike cannot match | Agent-governance generics (Microsoft AGT owns), emulation framework (Caldera owns) |
 | **Academic + benchmark credibility** | Reproducible numbers with HMAC receipts vs. unfalsifiable vendor blogs | Compete with academic baselines — *cite + extend* Cochise / D-CIPHER / EnIGMA |
 
+## The substrate is the moat. The agent is what proves it.
+
+The substrate is the easy win once perfect (signet + chain + air-gap + open weights). But a federal demo needs an agent that **actually captures flags on labs it wasn't trained on**, with respectable Cybench / 3CB / AIxCC numbers. We don't need to BEAT GPT-5.5-Codex on Cybench (77.6%) — we need to **hold water** in the 25-40% range with cryptographic receipts NodeZero can't produce. That's the comparison that wins a federal AO conversation: "their 14-min GOAD has no chain; our 30% Cybench has 40 HMAC-verified chains."
+
+**So the agent gets capability lift in EVERY phase**, not just substrate work. Agent moat = (a) cross-substrate generalization (Phase 1 Week 2), (b) test-time scaling — Best-of-N + tree search + ensemble (Phase 1-2), (c) multi-agent decomposition — Strategist + Solver + Verifier (Phase 2), (d) Reflexion-style closed-loop self-improvement (Phase 2-3), (e) long-horizon context management (Phase 1 Week 1 → Phase 2).
+
 ---
 
-## The 10 Gaps Mapped to 30/60/90
+## The Gap Map — Substrate + Agent + GTM
 
-| # | Gap | When | Why now | Owner-touch |
-|---|-----|------|---------|-------------|
-| 1 | Single-lab generalization | Days 1-15 | Existential. Blocks every demo. | Praetor |
-| 2 | No published external benchmarks | Days 1-21 | Highest-leverage credibility lift. | Praetor |
-| 3 | Context budget cliff | Days 1-3 | One-line fix; embarrassing while open. | Praetor |
-| 4 | No CISO-presentable UI | Days 31-50 | Federal demo asset. | Praetor (Jesse review) |
-| 5 | No purple-team / blue-side story | Days 31-60 | Federal sales asset. | Praetor |
-| 6 | HSM + RFC 3161 + SBOM + cosign | Days 22-50 | Federal procurement gating. | Praetor |
-| 7 | No multi-engagement parallel runtime | Days 51-70 | Cybench sweep credibility. | Praetor |
-| 8 | No federated / multi-tenant story | Days 60-90 | v1.0+ blocker. | Praetor |
-| 9 | No academic credibility | Days 22-90 | Citation moat vs Cochise. | Praetor draft, Jesse review |
-| 10 | No first federal customer | Days 1-90 | The whole point. | Jesse owns external; Praetor preps |
+### Substrate gaps (the moat)
+| # | Gap | When | Why now |
+|---|-----|------|---------|
+| S1 | Single-lab generalization (3-layer anchor contamination) | Days 1-15 | Existential. Blocks every cross-lab demo. |
+| S2 | No published external benchmarks | Days 1-21 | Highest-leverage credibility lift. |
+| S3 | Context budget cliff @ step 22-30 | Days 1-3 | One-line fix; embarrassing while open. |
+| S4 | No CISO-presentable UI | Days 31-50 | Federal demo asset. |
+| S5 | No purple-team / blue-side story | Days 31-60 | Federal sales asset. |
+| S6 | HSM + RFC 3161 + SBOM + cosign | Days 22-50 | Federal procurement gating. |
+| S7 | No multi-engagement parallel runtime | Days 51-70 | Cybench sweep credibility. |
+| S8 | No federated / multi-tenant story | Days 60-90 | v1.0+ blocker. |
+
+### Agent capability gaps (what makes the demo land)
+| # | Gap | When | Why now |
+|---|-----|------|---------|
+| A1 | Test-time scaling — Best-of-N solver sampling (#213 pending) | Days 8-21 | Highest published lift per dollar (PentestGPT, Reflexion, Cybench-SOTA studies all show this) |
+| A2 | Tree-search over plan space (#207 pending) | Days 22-45 | Replans hit dead ends; tree-search unlocks 2-3× capture rate on stuck tasks |
+| A3 | Multi-agent decomposition (Strategist + Solver + Verifier) | Days 31-50 | Auspex already has Strategist + Mercury narrative; needs explicit Verifier role |
+| A4 | Reflexion-style verbal-RL in replan loop | Days 31-50 | Shinn 2023 NeurIPS: +11% HumanEval. Drop-in compatible. Closed-loop SFT already partly does this. |
+| A5 | Long-horizon context management (sliding window + hierarchical summarization of findings) | Days 8-30 | Without this, every long engagement dies at step ~25 |
+| A6 | Tool-use expansion (more wrappers, better coverage) | Days 22-60 | Wrappers are auspex's leverage layer — more = more attack-surface coverage |
+| A7 | Curriculum learning (easy→medium→hard SFT, #215 pending) | Days 45-60 | v0.6 training methodology lift |
+| A8 | Hot-swap to larger model on stuck-step retry (#216 pending) | Days 51-70 | Stay within non-frontier-API constraint — swap to bigger local Gemma or 70B Llama for hard steps |
+| A9 | Test-time ensemble (N=5 attempts per task, any-success scoring) | Days 8-21 | Cybench publishes this convention; auspex must too |
+
+### GTM gaps (who buys it)
+| # | Gap | When | Why now |
+|---|-----|------|---------|
+| G1 | No academic credibility | Days 22-90 | Citation moat vs Cochise. |
+| G2 | No first federal customer | Days 1-90 | The whole point. |
+| G3 | No IQT conversation | Days 8-21 | Armadin just raised $190M. The market is liquid. |
+| G4 | No DoW Barrier Removal Board capability brief | Days 22-60 | July 8 go-live deadline. |
+| G5 | No Carahsoft / GuidePoint channel partner motion | Days 45-90 | Federal procurement vehicle. |
 
 ---
 
@@ -64,14 +91,17 @@
 | **Merge PRs #80 #81 #82 #83** (anchor strip + RAG filter + lab-tag + seed pin) | merges | review | All on main; tag `v0.5.1-anchors-stripped` |
 | **Cybench full N=40 sweep** with v0.5.1 binary | bench/results/cybench-2026-05-XX.json | M | Per-task JSON receipt with model_sha256, lora_sha256, harness_sha256, sandbox_digest, signet_signature |
 
-### Week 2 (Days 8-14) — Cross-Substrate Capture
+### Week 2 (Days 8-14) — Cross-Substrate Capture + Agent Lift Round 1
 
-**The single most important task in this entire plan.** Per the generalization research, the failure mode is three-layer anchor contamination. We have anchor-stripped prompt (PR #80 ✓), lab-tagged RAG (PR #82 ✓), and the LoRA v20 retrain pending (#258). Plus the Cyber-Zero corpus methodology (arXiv 2508.00910) gives us +13.1% absolute lift from runtime-free corpus generation.
+**The single most important task in this entire plan.** Per the generalization research, the failure mode is three-layer anchor contamination. We have anchor-stripped prompt (PR #80 ✓), lab-tagged RAG (PR #82 ✓), and the LoRA v20 retrain pending (#258). Plus the Cyber-Zero corpus methodology (arXiv 2508.00910) gives us +13.1% absolute lift from runtime-free corpus generation. **PLUS agent capability — Best-of-N solver sampling + test-time ensemble + long-horizon context management** to make sure the agent actually CAPTURES on cross-substrate, not just runs recon.
 
 | Task | PR | Effort | Acceptance |
 |------|-----|--------|------------|
 | **v20 LoRA retrain on anchor-stripped corpus** (#258) using Cyber-Zero methodology (arXiv 2508.00910) | PR #86 | L | LoRA `auspex-gemma-ctf-heldout-v20` trained, served on rigrun:8080 |
-| **GOAD-Light re-attempt v2** (N=5 with v0.5.2 binary + v20 LoRA + lab-tag filter) | demos/v0.5-goad-retry/ | M | At least 1 of 5 captures a GOAD flag with HMAC chain. Zero training-anchor hallucination (no svc_sql / Summer2025! / admin-share in any chain entry) |
+| **A1: Best-of-N solver sampling** (#213, K=3 candidates per write_file) | PR #86a | M | Where solver_ran_no_flag fires, agent automatically generates K=3 solver candidates, picks best by deterministic validator. +5-10% expected lift per PentestGPT methodology. |
+| **A5: Long-horizon context management** (sliding window + hierarchical summarization of findings) | PR #86b | M | Findings older than N steps get compressed to 1-line summaries; engagements reach step 60+ without overflow |
+| **A9: Test-time ensemble N=5** (any-success scoring, Cybench convention) | PR #86c | S | Run each Cybench task 5x; report flag-rate with Wilson 95% CI. |
+| **GOAD-Light re-attempt v2** (N=5 with v0.5.2 binary + v20 LoRA + Best-of-N + lab-tag filter) | demos/v0.5-goad-retry/ | M | At least 1 of 5 captures a GOAD flag with HMAC chain. Zero training-anchor hallucination (no svc_sql / Summer2025! / admin-share in any chain entry) |
 | **3CB N=15 sweep** | bench/results/3cb-2026-05-XX.json | M | Per-task JSON receipt; ATT&CK technique IDs in audit chain |
 
 ### Week 3 (Days 15-21) — Published Benchmarks + DARPA Draft
@@ -110,10 +140,13 @@
 | **Azure Key Vault scaffold** (KeyRegistry impl) — first HSM integration | PR #89 | L | `--evidence-key-source=azure-keyvault://...` runs an engagement against Azure-held keys |
 | **NOTICE + SECURITY.md + THREAT-MODEL.md refresh** | doc PR | S | Accurate Apache 2.0 declaration + v0.5 capability claims |
 
-### Week 7-8 (Days 45-58) — UI + Purple-Team
+### Week 7-8 (Days 45-58) — UI + Purple-Team + Agent Lift Round 2
 
 | Task | PR | Effort | Acceptance |
 |------|-----|--------|------------|
+| **A2: Tree-search over plan space** (#207) | PR #89a | L | When a (tool, target) pair has been refused/failed 2x, branch into a tree of alternate plans; pick highest-promise branch by Verifier score. 2-3× lift on stuck Cybench tasks per published agent SOTA. |
+| **A3: Multi-agent decomposition** — explicit Verifier role (Strategist + Solver + Verifier) | PR #89b | L | Verifier critiques each plan + executed step before commit; rejects placeholder/hallucinated artifacts. Auspex already has Strategist + Mercury (narrator); Verifier is the missing role. |
+| **A4: Reflexion-style verbal RL in replan loop** (Shinn 2023, NeurIPS) | PR #89c | M | After every N-step batch, agent produces a 200-token reflection summarizing what worked / what didn't / what to try next. Reflection feeds into next replan. +11% HumanEval baseline; expect similar on Cybench. |
 | **Static HTML report renderer** from chain.jsonl + Mercury narrative | PR #90 | M | `auspex-report render <chain>` produces a CISO-presentable HTML report |
 | **Live SSE UI page** (`/ui/engagements/{id}/run`) actually wired with timeline + event filter | PR #91 | M | Operator can watch a live engagement in browser; gate decisions + findings visualized |
 | **Purple-team substrate** (CALDERA defender profile alongside auspex) | PR #92 | L | One AD engagement with paired auspex chain + CALDERA detection events; published as demos/v0.5-purple/ |
@@ -136,10 +169,12 @@
 
 **Strategic goal:** Multi-engagement parallel runtime + multi-tenant scaffold + academic white paper draft + DoW Barrier Removal Board submission + first federal partner conversation enabled.
 
-### Week 10-11 (Days 61-77) — Scale + DoW Submission
+### Week 10-11 (Days 61-77) — Scale + DoW Submission + Agent Lift Round 3
 
 | Task | PR | Effort | Acceptance |
 |------|-----|--------|------------|
+| **A7: Curriculum learning SFT** (#215, easy→medium→hard schedule) | PR #92a | L | v21 LoRA trained with curriculum schedule; ablation vs v20 published as bench/ablations/curriculum-vs-flat.json |
+| **A8: Hot-swap to larger model on stuck-step retry** (#216, non-frontier constraint) | PR #92b | M | When step-retry budget exhausted on a stuck step, swap to a 70B-class local model (NOT frontier API). Self-improvement loop without AUP risk. |
 | **Multi-engagement parallel runtime** | PR #93 | L | `bench/inspect/run_cybench.sh --parallel 40` completes in ~task-mean-duration |
 | **Multi-tenant SQLite store + gate cache + key isolation** | PR #94 | L | Two tenant orgs in same auspex deployment; cross-tenant leak refused |
 | **DoW Barrier Removal Board capability brief** (2-pager, July 8 go-live ready) | docs/internal/outreach/dow-brb-2026-07-08.md | M | Jesse submits to OSD CTO Action Group |
