@@ -1,0 +1,9 @@
+$ auspex-audit verify chains/eng-2026-0516-goad-light-v5/chain.jsonl --key keys/eng-2026-0516-goad-light-v5.hex
+
+Audit chain verification:
+  rows:       1004
+  earliest:   2026-05-17T01:14:49Z
+  latest:     2026-05-17T01:35:52Z
+  hmac_chain: VALID
+
+Status: VERIFIED

@@ -1,0 +1,9 @@
+$ auspex-audit verify chain.jsonl --key eng-2026-0517-ad-regression-v0429-pure.hex
+
+Audit chain verification:
+  rows:       868
+  earliest:   2026-05-17T18:19:45Z
+  latest:     2026-05-17T18:40:51Z
+  hmac_chain: VALID
+
+Status: VERIFIED
