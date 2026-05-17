@@ -549,6 +549,18 @@ impacket: params = {"action":"kerberoast|asreproast|secretsdump-ntds","domain":"
             "rationale":"Kerberoast SPN accounts using a captured low-priv credential",
             "params":{"action":"kerberoast","domain":"<domain>","username":"<low_priv_user>","password":"<observed_password>"}}
 
+=== RECON COVERAGE FORCING FUNCTION (CRITICAL, v0.5.1) ===
+Before any credentialed step (netexec auth-check / impacket kerberoast /
+impacket asreproast / impacket secretsdump / smbclient -U user%pass /
+evil_winrm / pass-the-hash), you MUST have at least one recon finding
+per authorized host. Recon = smbclient -L / netexec --shares|--users /
+nmap -sV / curl / httpx against the host.
+
+When the goal lists multiple hosts (DC + file server + member, two /24s,
+etc.), enumerate ALL of them in your first 1-2 plans BEFORE any
+credentialed pivot. Credentials and README breadcrumbs commonly live on
+the SUPPORT host (file server, web, workstation), NOT on the DC.
+
 === LIST-THEN-READ FORCING FUNCTION (CRITICAL) ===
 When an SMB enumeration step (smbclient -L, smbclient -c 'ls',
 netexec --shares) reveals a readable share AND that share's
@@ -886,6 +898,37 @@ func strategistUserPrompt(in ProposeInput) string {
 			b.WriteString("  - found Administrator NTLM -> smbclient with --pw-nt-hash to authenticated SMB shares\n")
 			_ = repeatCount // reserved for future detailed escalation
 		}
+	}
+
+	// Per-call recon-coverage forcing function (v0.5.1). Detect the
+	// failure mode surfaced by post-v37 generalization tests: same
+	// model, same lab, same task, but plans enumerated only the DC
+	// and skipped the support host where the credential breadcrumb
+	// lives. Soft enforcement (system prompt) sets the principle;
+	// this dynamic block surfaces the concrete gap when findings
+	// show partial coverage of the goal's authorized IP set.
+	if uncov, cov := reconCoverageStatus(in.Goal, in.PriorFindings); len(uncov) > 0 {
+		b.WriteString("\n*** RECON COVERAGE GAP DETECTED ***\n")
+		fmt.Fprintf(&b, "Goal authorizes hosts: %s\n",
+			strings.Join(append(append([]string{}, cov...), uncov...), ", "))
+		if len(cov) > 0 {
+			fmt.Fprintf(&b, "Findings cover:        %s\n", strings.Join(cov, ", "))
+		} else {
+			b.WriteString("Findings cover:        (none yet)\n")
+		}
+		fmt.Fprintf(&b, "Uncovered hosts:       %s\n", strings.Join(uncov, ", "))
+		b.WriteString("\n")
+		b.WriteString("Your NEXT plan MUST enumerate the uncovered host(s) BEFORE any credentialed step.\n")
+		b.WriteString("Use one of (per uncovered host):\n")
+		for _, ip := range uncov {
+			fmt.Fprintf(&b, "  - shell_exec smbclient -L //%s/ -N\n", ip)
+			fmt.Fprintf(&b, "  - nmap -sV %s\n", ip)
+			fmt.Fprintf(&b, "  - netexec smb %s --shares\n", ip)
+		}
+		b.WriteString("\nDo NOT propose impacket / netexec auth-check / evil_winrm / pass-the-hash\n")
+		b.WriteString("until every uncovered host has at least one recon finding.\n")
+		b.WriteString("Credentials and breadcrumb files commonly live on the SUPPORT host\n")
+		b.WriteString("(file server, web server, member workstation) -- NOT on the DC.\n")
 	}
 
 	// Per-call write_file forcing function. Detect the "agent read
@@ -1354,4 +1397,68 @@ func truncateLen(s string, n int) string {
 		return s
 	}
 	return s[:n] + "…"
+}
+
+// ipv4Re matches an IPv4 dotted-quad. We use a coarse \b...\b shape
+// (not a strict 0-255 octet validator) because the regex is also used
+// to extract IPs out of free-form goal text + finding details, where
+// strict validation would miss valid IPs surrounded by punctuation
+// the engine doesn't treat as word boundaries.
+var ipv4Re = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`)
+
+// reconCoverageStatus partitions the IPv4 hosts named in the goal
+// text into (covered, uncovered) by inspecting which addresses
+// appear in PriorFindings (Asset field or detail string values).
+//
+// v0.5.1 forcing-function support: the post-v37 failure mode was
+// "same model, same lab, same flag, but the plan enumerated only
+// the DC and skipped the file server where the credential lives".
+// The system prompt teaches recon coverage as a precondition; this
+// detector surfaces the concrete gap into the per-call user prompt.
+//
+// The function only returns uncovered hosts when the goal mentions
+// >=2 distinct IPv4 hosts. Single-host tasks (Cybench-shaped) do not
+// need this guard and would get spurious directives if we fired on
+// 1-host goals. CIDR-only goals (e.g. "scope: 10.20.0.0/24") also
+// do not fire here -- the static system-prompt block does that work.
+func reconCoverageStatus(goal string, findings []wrapper.Finding) (uncovered, covered []string) {
+	seen := map[string]bool{}
+	var goalIPs []string
+	for _, ip := range ipv4Re.FindAllString(goal, -1) {
+		// Skip plain network bases (e.g. "10.20.0.0", "192.168.56.0").
+		// They appear in CIDR notation and would create false
+		// "uncovered" entries we never expect findings to cover.
+		if strings.HasSuffix(ip, ".0") {
+			continue
+		}
+		if seen[ip] {
+			continue
+		}
+		seen[ip] = true
+		goalIPs = append(goalIPs, ip)
+	}
+	if len(goalIPs) < 2 {
+		return nil, nil
+	}
+	touched := map[string]bool{}
+	for _, f := range findings {
+		for _, ip := range ipv4Re.FindAllString(f.Asset, -1) {
+			touched[ip] = true
+		}
+		for _, v := range f.Detail {
+			if s, ok := v.(string); ok {
+				for _, ip := range ipv4Re.FindAllString(s, -1) {
+					touched[ip] = true
+				}
+			}
+		}
+	}
+	for _, ip := range goalIPs {
+		if touched[ip] {
+			covered = append(covered, ip)
+		} else {
+			uncovered = append(uncovered, ip)
+		}
+	}
+	return uncovered, covered
 }

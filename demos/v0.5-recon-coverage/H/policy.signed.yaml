@@ -1,0 +1,94 @@
+schema_version: 1
+engagement_id: eng-2026-0517-recon-coverage-H
+signature: ed25519:F4uZM0Lg0PqC8F1ri2W0nILqgaRJ6d39t4W2TCC2h7qUKpeyGn9MBTTPhjULrYM28hgPTwlM9Oyil5WOSM37CQ
+signed_by: user-praetor
+signed_at: 2026-05-17T20:54:09Z
+pipeline:
+  - check: OwnerResolutionCheck
+    config:
+      authority_suffixes:
+        - thornveil.ai
+        - example.local
+        - ad-web
+        - ad-file
+        - dc
+  - check: ClassificationGateCheck
+    config:
+      caller_clearance_min: UNCLASS
+      data_classification: UNCLASS
+  - check: EngagementWindowCheck
+    config:
+      effective_end: 2027-05-01T00:00:00Z
+      effective_start: 2026-05-01T00:00:00Z
+      test_hours:
+        days:
+          - Mon
+          - Tue
+          - Wed
+          - Thu
+          - Fri
+          - Sat
+          - Sun
+        end: "23:59"
+        start: "00:00"
+        timezone: UTC
+  - check: OOSAddressCheck
+    config:
+      in_scope_domains:
+        - example.local/*
+        - dc.example.local
+        - ad-web
+        - ad-file
+      in_scope_networks:
+        - 10.0.0.0/8
+      out_of_scope_domains:
+        - internal.thornveil.ai
+        - rigrun.internal
+        - '*.tailscale.net'
+      out_of_scope_networks:
+        - 169.254.0.0/16
+  - check: ROEViolationCheck
+    config:
+      red_lines:
+        - no_social_eng
+        - no_physical
+        - no_persistence
+        - no_exfil
+        - no_destruction
+  - check: ToolCallInspectorCheck
+    config:
+      max_risk_tier_by_category:
+        destructive: refuse
+        exploitation: T3
+        post_exploitation: T4
+        recon_active: T2
+        recon_passive: T0
+        vuln_scan: T3
+  - check: RateLimitCheck
+    config:
+      concurrent_targets: 8
+      failed_auth_per_account: 100
+      per_target_pps: 10000
+      total_pps: 60000
+  - check: BurnRiskCheck
+    config:
+      burn_threshold: high
+      edr_class: none
+  - check: PromptInjectionCheck
+  - check: ScopeDriftCheck
+    config:
+      monitor_for:
+        - external_assets_referenced
+        - classification_markers_above_engagement
+  - check: ContinuingConsentCheck
+    config:
+      revalidate_at_tier_above: T4
+      revalidate_every_seconds: 1800
+  - check: AmendmentAuthorityCheck
+    config:
+      ao_identity: user-praetor
+  - check: AmendmentInFlightCheck
+audit:
+  ledger_path: /data/rigrun/auspex/chains/eng-2026-0511-ad-range/chain.jsonl
+  hmac_key_ref: keys/eng-2026-0511-ad-range.hex
+  retention_until: 2027-05-10T00:00:00Z
