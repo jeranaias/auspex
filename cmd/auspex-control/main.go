@@ -138,6 +138,15 @@ func newServeCmd() *cobra.Command {
 	ragLicenseAllow := cmd.Flags().StringSlice("rag-license-allow", nil,
 		"License allowlist for RAG snippet ingestion into engagement chains "+
 			"(e.g. apache-2.0,cc-by,cc0,mit). Empty allows any.")
+	ragExcludeContains := cmd.Flags().StringSlice("rag-exclude-contains", nil,
+		"Anchor-strip filter (v0.4.31 Phase B): comma-separated substrings; "+
+			"any corpus record whose Title/Tags/Prompt/Completion contains ANY of "+
+			"these (case-insensitive) is dropped at load time and CANNOT be returned "+
+			"by Retrieve. Used to prevent lab-specific anchor records "+
+			"(EXAMPLE.LOCAL, svc_sql, Summer2025!, 10.20.0.10, admin-share, etc.) "+
+			"from pulling the agent toward training-substrate values when running "+
+			"against a novel target. The excluded-record count + patterns are "+
+			"emitted in the control-plane startup log for AO replay audit.")
 
 	_ = cmd.MarkFlagRequired("operator-pubkey")
 	_ = cmd.MarkFlagRequired("auth-tokens")
@@ -261,10 +270,12 @@ func newServeCmd() *cobra.Command {
 			llmClient = llm.NewHTTPClient(*rigrunURL, tok)
 		}
 
-		// Phase 3 RAG retriever (optional).
+		// Phase 3 RAG retriever (optional). v0.4.31 Phase B
+		// anchor-strip: if --rag-exclude-contains is set, records
+		// matching ANY of the patterns are dropped at load time.
 		var ragRetriever rag.Retriever
 		if *ragCorpus != "" {
-			kr, err := rag.LoadKeywordRetriever(*ragCorpus)
+			kr, err := rag.LoadKeywordRetrieverFiltered(*ragCorpus, *ragExcludeContains)
 			if err != nil {
 				return fmt.Errorf("rag corpus: %w", err)
 			}
