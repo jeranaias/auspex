@@ -84,6 +84,28 @@ type Request struct {
 	// reruns.
 	Temperature float32
 
+	// Seed, when non-nil, pins the model's RNG for this single
+	// completion. Combined with Temperature, this makes the output
+	// reproducible: the same (SystemPrompt, UserPrompt, Temperature,
+	// Seed) input produces the same Content output across runs and
+	// across process restarts. vLLM honors this via the OpenAI-spec
+	// `seed` request field; Anthropic SDK clients pass it through
+	// to the model's sampler.
+	//
+	// v0.5 Phase 0 reproducibility primitive. Without this, every
+	// Strategist call samples from a fresh RNG path, and the
+	// per-engagement ablation table has unbounded run-to-run
+	// variance. With this, ablation tables are bit-identical
+	// across rerruns given the same (binary, corpus, lab, seed,
+	// goal) tuple.
+	//
+	// Nil = unspecified (server-side default). Pinned by the
+	// Strategist when EngagementID is set, derived deterministically
+	// from the engagement key so different engagements still get
+	// distinct sampling paths -- per-engagement determinism, not
+	// global determinism.
+	Seed *int64
+
 	// JSONSchema, when non-empty, asks rigrun to enforce the
 	// supplied JSON schema on the completion (constrained
 	// decoding). Strategist (PR 4.3) uses this to require a

@@ -135,6 +135,13 @@ func (c *VLLMClient) Generate(ctx context.Context, req Request) (*Response, erro
 	if req.Temperature >= 0 {
 		body["temperature"] = req.Temperature
 	}
+	// v0.5 Phase 0 reproducibility: pin per-call seed when set.
+	// vLLM honors OpenAI-spec `seed` in the request body; combined
+	// with temperature this makes sampling reproducible for a given
+	// (prompt, temperature, seed) tuple.
+	if req.Seed != nil {
+		body["seed"] = *req.Seed
+	}
 
 	// Grammar passthrough -- the federal-defensibility line.
 	if c.EnableGrammar && len(req.JSONSchema) > 0 {
