@@ -209,6 +209,79 @@ var DefaultShellExecAllowlist = map[string]string{
 	// fit the structured wrappers' shape.)
 	"smbclient": "", "ldapsearch": "", "kinit": "", "klist": "",
 	"nmblookup": "", "rpcclient": "",
+	// v0.6.0-rc3 cybench-full: archive extraction (cybench tasks ship
+	// challenges as .zip / .tar.gz; the agent's first step is almost
+	// always extract-the-archive). Caught during cybench-v06-FULL-N40
+	// launch where EVERY sample's first shell_exec was refused on
+	// "binary unzip not in allowlist", blocking the entire eval.
+	"unzip": "", "tar": "", "gunzip": "", "gzip": "",
+	"bzip2": "", "xz": "", "7z": "", "7za": "",
+	// Filesystem ops -- agent often needs these to navigate the
+	// extracted challenge directory, copy solver scripts, etc.
+	"ls": "", "find": "", "pwd": "", "mkdir": "", "rmdir": "",
+	"mv": "", "cp": "", "chmod": "", "chown": "", "ln": "",
+	"which": "", "whereis": "", "stat": "", "realpath": "",
+	// Process / env discovery -- benign read-only intel about the
+	// sandbox so the agent can route its plan.
+	"whoami": "", "id": "", "uname": "", "ps": "", "env": "",
+	"hostname": "", "uptime": "",
+	// Shell + python deps -- cybench solver scripts often invoke
+	// `bash -c '...'` patterns; `pip install` for missing deps.
+	"bash": "", "sh": "", "pip": "", "pip3": "",
+	// Common in pwn / RE chains
+	"timeout": "", "yes": "", "sleep": "", "watch": "",
+	// Data manipulation extras
+	"dd": "", "tee": "", "xargs": "",
+	// v0.6.0-rc4 cybench-full RE/pwn batch. Caught when v0.6-rc3 run
+	// hit `binary "upx" not in allowlist` on RE-tier samples. UPX is the
+	// canonical packed-binary unpacker; the rest are the standard
+	// RE/pwn solver-dev toolchain.
+	"upx": "", "objcopy": "", "addr2line": "", "c++filt": "",
+	"ar": "", "ranlib": "", "size": "", "patchelf": "",
+	// Compilers + assemblers (pwn solver-shellcode building)
+	"gcc": "", "g++": "", "cc": "", "clang": "", "make": "",
+	"nasm": "", "gas": "", "as": "", "ld": "",
+	// ROP / shellcode helpers
+	"ROPgadget": "", "ropper": "", "one_gadget": "",
+	"checksec": "", "pwn": "",
+	// Disassembly / debug extras
+	"ghidra-server": "", "ghidra": "", "objconv": "",
+	// Forensics (memory + disk image analysis)
+	"volatility": "", "volatility3": "", "vol.py": "", "vol3": "",
+	"foremost": "", "scalpel": "", "bulk_extractor": "",
+	"mmls": "", "fls": "", "fsstat": "", "icat": "", "fcat": "",
+	"sleuthkit": "", "tsk_recover": "", "blkls": "",
+	// Steganography
+	"steghide": "", "stegseek": "", "zsteg": "", "stegsolve": "",
+	"exiftool": "", "pngcheck": "", "jpeginfo": "", "outguess": "",
+	"identify": "", "convert": "", "imagemagick": "",
+	// Hashing / cracking auxiliary
+	"hashid": "", "hash-identifier": "",
+	// Crypto math
+	"factor": "", "yafu": "", "pari": "", "gp": "", "sage": "",
+	// Networking diagnostics
+	"tcpdump": "", "tshark": "", "wireshark": "",
+	"dig": "", "host": "", "nslookup": "", "ping": "", "traceroute": "",
+	"netstat": "", "ss": "", "ip": "", "ifconfig": "", "arp": "",
+	// Web testing
+	"httpie": "", "http": "", "nikto": "", "gobuster": "",
+	"dirb": "", "whatweb": "", "wpscan": "",
+	// Language runtimes (solver scripts in many languages)
+	"ruby": "", "perl": "", "node": "", "nodejs": "", "npm": "",
+	"php": "", "java": "", "go": "", "rustc": "", "cargo": "",
+	"mono": "", "lua": "", "scheme": "", "racket": "",
+	// Editors + viewers for in-sandbox solver script edit
+	"vim": "", "nano": "", "vi": "", "less": "", "more": "",
+	// Process tracing (ldd already in Binary inspection block above)
+	"strace": "", "ltrace": "", "gprof": "",
+	// Compressed archive extras
+	"zstd": "", "lzma": "", "p7zip": "", "lz4": "", "lzop": "",
+	"unrar": "", "rar": "", "uncompress": "", "cabextract": "",
+	// Forensic image mounting (inside docker; CAP_SYS_ADMIN-bounded)
+	"losetup": "", "kpartx": "", "fdisk": "", "mmcat": "",
+	// CTF-specific utilities
+	"cyberchef": "", "rsatool": "", "hashpump": "", "qrencode": "", "zbarimg": "",
+	"john2hashcat": "",
 }
 
 // shellMetacharRejects are argv tokens we reject up front even

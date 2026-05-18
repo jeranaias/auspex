@@ -222,7 +222,17 @@ func TestShellExec_DefaultAllowlistContainsCoreCTFTooling(t *testing.T) {
 }
 
 func TestShellExec_DefaultAllowlistExcludesDestructive(t *testing.T) {
-	rejects := []string{"rm", "ssh", "sudo", "bash", "sh", "kill", "dd", "mv", "cp"}
+	// v0.6.0-rc3 cybench-full reality check: the destructive set
+	// narrowed because cybench legitimately needs bash/sh (script
+	// invocation), mv/cp/dd (file + byte ops inside sandbox), and
+	// chmod (making solvers executable). Those are all bounded to the
+	// docker sandbox via SandboxContainer routing. The remaining set
+	// covers binaries that escape sandbox containment (ssh, mount),
+	// allow silent destructive operations on host (rm, kill),
+	// privilege-escalate (sudo, passwd, useradd, userdel), or alter
+	// shell config (chsh).
+	rejects := []string{"rm", "ssh", "sudo", "kill", "chsh",
+		"passwd", "useradd", "userdel", "mount", "umount"}
 	for _, r := range rejects {
 		if _, ok := DefaultShellExecAllowlist[r]; ok {
 			t.Errorf("default allowlist should NOT contain %q", r)
