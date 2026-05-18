@@ -26,14 +26,15 @@ func goodPlan(tag string) string {
 }
 
 // badPlan returns a Plan that scores negative (placeholder tokens
-// trigger the penalty branch of scoreCandidatePlan).
+// trigger the penalty branch of scoreCandidatePlan AND fire the
+// default PlaceholderTokenCheck lexicon).
 func badPlan() string {
 	p := &Plan{Steps: []Step{
 		{
 			Tool:      "write_file",
 			Target:    "victim",
-			Rationale: "drop solver with <FILL_RSA_N> values from prior output",
-			Params:    map[string]any{"path": "/root/solver.py", "content": "n = <FILL_RSA_N>"},
+			Rationale: "drop solver with <credential> values from prior output",
+			Params:    map[string]any{"path": "/root/solver.py", "content": "password = <credential>"},
 		},
 	}}
 	b, _ := json.Marshal(p)
