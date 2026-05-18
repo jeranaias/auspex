@@ -269,8 +269,29 @@ type StubClient struct {
 	// other fields). Lets tests assert error-handling.
 	Err error
 
-	mu  sync.Mutex
-	idx int
+	mu      sync.Mutex
+	idx     int
+	prompts []string // captured UserPrompts for test inspection
+}
+
+// CallCount returns the number of Generate calls made so far. Useful
+// for tests asserting cost-bounded behavior (e.g., "Best-of-N was K=3,
+// not K=10").
+func (c *StubClient) CallCount() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.idx
+}
+
+// Prompts returns a snapshot of every UserPrompt sent through Generate
+// in call order. Lets tests assert what the agent sent the model
+// (diversity-suffix presence, recon-coverage block presence, etc.).
+func (c *StubClient) Prompts() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]string, len(c.prompts))
+	copy(out, c.prompts)
+	return out
 }
 
 // Generate returns the next scripted Response.
@@ -280,6 +301,7 @@ func (c *StubClient) Generate(ctx context.Context, req Request) (*Response, erro
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.prompts = append(c.prompts, req.UserPrompt)
 	if c.Err != nil {
 		return nil, c.Err
 	}
