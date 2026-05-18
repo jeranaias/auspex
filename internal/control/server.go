@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jeranaias/auspex/internal/agent"
 	"github.com/jeranaias/auspex/internal/amendmentstore"
 	"github.com/jeranaias/auspex/internal/audit"
 	"github.com/jeranaias/auspex/internal/cleanup"
@@ -109,6 +110,19 @@ type Server struct {
 	// Used by /v1/health to surface uptime as a human-readable string.
 	startedAt time.Time
 
+	// enableTreeSearch / enableVerifier / enableReflexion: v0.6 Agent
+	// Lift Round 2 opt-in toggles. Propagated from ServerConfig at
+	// construction; consumed by handleRunEngagement when building the
+	// per-request Strategist + Runner.
+	enableTreeSearch bool
+	enableVerifier   bool
+	enableReflexion  bool
+
+	// reflexionBank, when enableReflexion is true, is the singleton
+	// per-control-plane bank shared across all engagements. Each
+	// engagement's lessons stay isolated inside the bank's per-id map.
+	reflexionBank *agent.ReflexionBank
+
 	logger *log.Logger
 }
 
@@ -183,6 +197,22 @@ type ServerConfig struct {
 	// docs/HARMBENCH-RATIONALE.md three-question framing).
 	TSA audit.TSA
 
+	// EnableTreeSearch turns on Strategist.UseTreeSearch for every
+	// /run-built Runner. v0.6 Agent Lift Round 2 opt-in. Default off
+	// to preserve v0.5.3 reproducibility.
+	EnableTreeSearch bool
+
+	// EnableVerifier turns on the pre-execution Verifier review pass
+	// for every /run-built Runner. v0.6 Agent Lift Round 2 opt-in.
+	// Default off.
+	EnableVerifier bool
+
+	// EnableReflexion turns on the per-engagement Reflexion bank
+	// prompt-prep injection for every /run-built Runner. v0.6 Agent
+	// Lift Round 2 opt-in. Default off. The same bank instance is
+	// shared across all engagements on this control plane.
+	EnableReflexion bool
+
 	// TSAAnchorInterval is how often to stamp the chain head when TSA
 	// is set. Defaults to 60 seconds when TSA is non-nil + interval
 	// is zero. Set to 0 with non-nil TSA = use the default.
@@ -210,7 +240,7 @@ func New(cfg ServerConfig) (*Server, error) {
 	if cfg.TSA != nil && cfg.TSAAnchorInterval == 0 {
 		cfg.TSAAnchorInterval = 60 * time.Second
 	}
-	return &Server{
+	s := &Server{
 		cfg:                 cfg,
 		store:               cfg.EngagementStore,
 		auditRegistry:       cfg.AuditRegistry,
@@ -230,8 +260,15 @@ func New(cfg ServerConfig) (*Server, error) {
 		tsaAnchorInterval:   cfg.TSAAnchorInterval,
 		anchorStop:          make(chan struct{}),
 		startedAt:           time.Now().UTC(),
+		enableTreeSearch:    cfg.EnableTreeSearch,
+		enableVerifier:      cfg.EnableVerifier,
+		enableReflexion:     cfg.EnableReflexion,
 		logger:              cfg.Logger,
-	}, nil
+	}
+	if cfg.EnableReflexion {
+		s.reflexionBank = agent.NewReflexionBank()
+	}
+	return s, nil
 }
 
 // Handler returns the HTTP handler for the control plane.
@@ -430,6 +467,24 @@ func (s *Server) gateFor(engagementID, policyContent string) (*gate.Gate, error)
 	}
 	s.gates[engagementID] = g
 	return g, nil
+}
+
+// buildVerifier returns the default v0.6 Verifier chain (Placeholder
+// + TargetInScope) when EnableVerifier is true. Returns nil otherwise
+// so the Runner falls through to v0.5.3 single-Propose behavior.
+// Federally-defensible: deterministic chain, no LLM-as-judge here;
+// every check is a rule-based filter consumable from the audit chain.
+func (s *Server) buildVerifier() *agent.Verifier {
+	if !s.enableVerifier {
+		return nil
+	}
+	return agent.NewVerifier(
+		agent.PlaceholderTokenCheck{},
+		// TargetInScopeCheck left without CIDRs at this layer; the
+		// per-engagement policy already enforces scope. v0.7 will wire
+		// the policy's authorized CIDRs into this check so the verifier
+		// surfaces "out-of-policy IP in plan" issues pre-execution.
+	)
 }
 
 // lookupGate is the v0.6 persistent-gate-cache entry point used by every
