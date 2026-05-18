@@ -21,6 +21,7 @@ import (
 	"github.com/jeranaias/auspex/internal/audit"
 	"github.com/jeranaias/auspex/internal/commitment"
 	"github.com/jeranaias/auspex/internal/engagement"
+	"github.com/jeranaias/auspex/internal/gate"
 	"github.com/jeranaias/auspex/internal/policy"
 	"github.com/jeranaias/auspex/internal/wrapper"
 )
@@ -47,7 +48,12 @@ type testHarness struct {
 	ApproverPub   ed25519.PublicKey
 	ApproverPriv  ed25519.PrivateKey
 	PolicyContent string
-	Cleanup       func()
+	// Server is exposed so persistent-gate-cache tests can simulate a
+	// control-plane restart by clearing the in-memory cache and then
+	// hitting /evaluate again -- the lazy-load path should rehydrate
+	// from the engagement store's PolicyContent column.
+	Server  *Server
+	Cleanup func()
 }
 
 func setupHarness(t *testing.T) *testHarness {
@@ -152,7 +158,18 @@ func setupHarnessWith(t *testing.T, overrides ServerConfig) *testHarness {
 		ApproverPub:   approverPub,
 		ApproverPriv:  approverPriv,
 		PolicyContent: string(policyBytes),
+		Server:        srv,
 	}
+}
+
+// clearGateCache drops the in-memory gate cache. Test-only helper for
+// persistent-gate-cache scenarios: simulates a control-plane restart
+// (the cache empties; the persisted policy_content must rebuild the
+// gate via lookupGate's store-fallback path).
+func (s *Server) clearGateCache() {
+	s.gateMu.Lock()
+	defer s.gateMu.Unlock()
+	s.gates = map[string]*gate.Gate{}
 }
 
 func (h *testHarness) do(t *testing.T, method, path string, body any) (*http.Response, []byte) {
@@ -375,6 +392,90 @@ func TestEvaluate_AllowInScope(t *testing.T) {
 	_ = json.Unmarshal(body, &er)
 	if er.Decision != "allow" {
 		t.Errorf("decision: got %s, want allow; result=%+v", er.Decision, er)
+	}
+}
+
+// TestEvaluate_PersistentGateCache_RehydratesAfterRestart validates the
+// v0.6 persistent gate cache. After a simulated control-plane restart
+// (in-memory gate cache cleared), a subsequent /evaluate call must
+// succeed -- the gate is rebuilt lazily from the engagement record's
+// persisted PolicyContent. v0.5.x required operators to re-POST the
+// policy after restart; v0.6 closes that.
+func TestEvaluate_PersistentGateCache_RehydratesAfterRestart(t *testing.T) {
+	h := setupHarness(t)
+	h.do(t, "POST", "/v1/engagements", CreateEngagementRequest{
+		PolicyContent: h.PolicyContent,
+	})
+	h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "authorized", Actor: "user-jdoe"})
+	h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "active", Actor: "user-jdoe"})
+
+	// Simulate control-plane restart: drop the in-memory gate cache.
+	// Real restart would also drop the *Server itself, but the engagement
+	// store is on-disk so a fresh server pointing at the same store would
+	// behave identically. The cache-clear is the load-bearing assertion.
+	h.Server.clearGateCache()
+
+	// First /evaluate after "restart" must work via store rehydrate.
+	resp, body := h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/evaluate", EvaluateRequest{
+		Target:          "198.51.100.42",
+		Tool:            "nmap",
+		Action:          "scan",
+		Category:        "recon_active",
+		RiskTier:        "T1",
+		CallerClearance: "CUI",
+		At:              time.Date(2026, 5, 22, 10, 0, 0, 0, time.FixedZone("EDT", -4*3600)),
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 after cache clear (store rehydrate); got %d body=%s",
+			resp.StatusCode, body)
+	}
+	var er EvaluateResponse
+	_ = json.Unmarshal(body, &er)
+	if er.Decision != "allow" {
+		t.Errorf("post-rehydrate decision = %s, want allow; result=%+v", er.Decision, er)
+	}
+
+	// The rehydrated gate should now be back in the cache (subsequent
+	// /evaluate calls go through the fast path, not the store).
+	h.Server.gateMu.RLock()
+	_, cached := h.Server.gates[h.EngagementID]
+	h.Server.gateMu.RUnlock()
+	if !cached {
+		t.Error("expected gate to be cached after successful rehydrate")
+	}
+}
+
+// TestLookupGate_NoPolicyContent_ReturnsErrGateNotLoaded covers the
+// back-compat path: an engagement row written before the persistent
+// cache lifecycle (PolicyContent == "") must surface ErrGateNotLoaded
+// when the in-memory cache is empty, NOT a confused gate-load failure.
+func TestLookupGate_NoPolicyContent_ReturnsErrGateNotLoaded(t *testing.T) {
+	h := setupHarness(t)
+	// Insert an engagement directly (bypass /v1/engagements which would
+	// populate PolicyContent) to simulate a row from before the v0.6
+	// migration.
+	eng := engagement.Engagement{
+		ID:              "eng-legacy-no-policy-content",
+		State:           engagement.StateActive,
+		PolicyHash:      "sha256:legacy",
+		PolicySignature: "ed25519:legacy",
+		PolicySignedBy:  "user-legacy",
+		PolicyVersion:   1,
+		// PolicyContent deliberately empty
+	}
+	if err := h.Server.store.Create(context.Background(), eng); err != nil {
+		t.Fatalf("seed legacy engagement: %v", err)
+	}
+
+	_, err := h.Server.lookupGate(context.Background(), eng.ID)
+	if err == nil {
+		t.Fatal("expected ErrGateNotLoaded for legacy engagement, got nil")
+	}
+	// Errors.Is goes through wrapping; either bare equality or unwrap match.
+	if err != ErrGateNotLoaded {
+		t.Errorf("expected ErrGateNotLoaded, got %v", err)
 	}
 }
 
