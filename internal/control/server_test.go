@@ -479,6 +479,66 @@ func TestLookupGate_NoPolicyContent_ReturnsErrGateNotLoaded(t *testing.T) {
 	}
 }
 
+// TestDetailedHealth_PublicOperatorView confirms the /v1/health
+// endpoint surfaces engagement counts + gate-cache occupancy + wrapper
+// names without requiring auth (external prometheus / kubelet probes
+// scrape this; auth lives at the ingress in production).
+func TestDetailedHealth_PublicOperatorView(t *testing.T) {
+	h := setupHarness(t)
+	// Seed two engagements (one draft + one active) so by_state counts
+	// have something to show.
+	h.do(t, "POST", "/v1/engagements", CreateEngagementRequest{
+		PolicyContent: h.PolicyContent,
+	})
+	h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "authorized", Actor: "user-jdoe"})
+	h.do(t, "POST", "/v1/engagements/"+h.EngagementID+"/transition",
+		TransitionRequest{To: "active", Actor: "user-jdoe"})
+
+	savedToken := h.Token
+	h.Token = "" // /v1/health is public by design
+	resp, body := h.do(t, "GET", "/v1/health", nil)
+	h.Token = savedToken
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status: got %d body=%s", resp.StatusCode, body)
+	}
+	var dh DetailedHealthResponse
+	if err := json.Unmarshal(body, &dh); err != nil {
+		t.Fatalf("parse health: %v body=%s", err, body)
+	}
+	if dh.Status != "ok" {
+		t.Errorf("Status = %q, want ok", dh.Status)
+	}
+	if dh.Engagements.Total != 1 {
+		t.Errorf("Engagements.Total = %d, want 1", dh.Engagements.Total)
+	}
+	if dh.Engagements.ByState["active"] != 1 {
+		t.Errorf("ByState[active] = %d, want 1; full map=%v",
+			dh.Engagements.ByState["active"], dh.Engagements.ByState)
+	}
+	if !dh.Gates.PersistentEnabled {
+		t.Error("Gates.PersistentEnabled should be true when store is wired")
+	}
+	if dh.Gates.Cached < 1 {
+		t.Errorf("Gates.Cached = %d, want >=1 (engagement create pre-caches)", dh.Gates.Cached)
+	}
+	if dh.Wrappers.Count < 1 {
+		t.Errorf("Wrappers.Count = %d, want >=1 (synthetic recon wrapper registered)", dh.Wrappers.Count)
+	}
+	// Caldera + AGT not wired into Server -- expect nil.
+	if dh.Adapters.Caldera != nil {
+		t.Errorf("Adapters.Caldera should be nil when not configured, got %+v", dh.Adapters.Caldera)
+	}
+	if dh.Adapters.AGT != nil {
+		t.Errorf("Adapters.AGT should be nil when not configured, got %+v", dh.Adapters.AGT)
+	}
+	// Uptime is a non-empty duration string (e.g. "3s").
+	if dh.Uptime == "" {
+		t.Error("Uptime should be populated")
+	}
+}
+
 func TestEvaluate_RefuseOOS(t *testing.T) {
 	h := setupHarness(t)
 	h.do(t, "POST", "/v1/engagements", CreateEngagementRequest{

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -28,6 +29,67 @@ import (
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, HealthResponse{Status: "ok"})
+}
+
+// handleDetailedHealth serves GET /v1/health -- the operator-facing
+// observability surface. Counts only, no engagement-specific detail,
+// so it's safe to poll from external monitoring without leaking RoE.
+//
+// Public (no auth) by design: external prometheus / kubelet probes
+// scrape this without operator tokens. If exposing the surface beyond
+// the cluster, terminate auth at the ingress.
+func (s *Server) handleDetailedHealth(w http.ResponseWriter, r *http.Request) {
+	resp := DetailedHealthResponse{
+		Status:  "ok",
+		Version: Version,
+		Uptime:  time.Since(s.startedAt).Round(time.Second).String(),
+	}
+
+	// Engagements: total + state histogram. Use List which is bounded
+	// by store size; production may swap to a count-by-state query.
+	if engs, err := s.store.List(r.Context()); err == nil {
+		resp.Engagements.Total = len(engs)
+		byState := map[string]int{}
+		for _, e := range engs {
+			byState[string(e.State)]++
+		}
+		if len(byState) > 0 {
+			resp.Engagements.ByState = byState
+		}
+	}
+
+	// Gates: in-memory cache occupancy + persistent backstop status.
+	s.gateMu.RLock()
+	resp.Gates.Cached = len(s.gates)
+	s.gateMu.RUnlock()
+	// Persistent cache is on whenever the engagement store is wired
+	// (which is always for a valid Server). Surfaced as a positive
+	// signal for federal AOs who want to verify the v0.6 substrate.
+	resp.Gates.PersistentEnabled = s.store != nil
+
+	// Audit: TSA + anchor loop. Both pulled from Server fields so the
+	// health snapshot reflects current wiring without restart.
+	resp.Audit.TSAConfigured = s.tsa != nil
+	if s.tsa != nil {
+		resp.Audit.AnchorLoopRunning = s.tsaAnchorInterval > 0
+		resp.Audit.TSAIssuer = s.tsa.Issuer()
+	}
+
+	// Wrappers: count + sorted names.
+	if s.wrapperRegistry != nil {
+		names := s.wrapperRegistry.Names()
+		sort.Strings(names)
+		resp.Wrappers.Count = len(names)
+		resp.Wrappers.Names = names
+	}
+
+	// Adapters: nil for both -- Caldera/AGT live in internal/interop
+	// but aren't wired into Server yet. When they land (v0.7), populate
+	// here from Server.caldera/Server.agt fields.
+	resp.Adapters.Caldera = nil
+	resp.Adapters.AGT = nil
+
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleVersion(w http.ResponseWriter, _ *http.Request) {
