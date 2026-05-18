@@ -4,7 +4,7 @@
 
 A signet-gated, scope-as-code, capability-bounded AI red team platform for federal and authorized commercial offensive security engagements. Built to be the missing piece between "AI does pentesting" demos and offensive tooling that a federal customer will actually buy and run inside their enclave.
 
-**Status (2026-05-12):** Phases 1-4 + procedural-knowledge stack complete. ~40,000 LOC Go across 14 internal packages + Python SFT pipeline. CI green. Full agent layer (Strategist + Runner + Mercury) operational behind the gate. Real abliterated Gemma 4 31B Dense LoRA fine-tune deployed; vLLM serving base + adapter hot-swappable per request. BM25 retrieval-augmented generation over a 211-record license-clean corpus is wired into the Strategist user prompt at plan time.
+**Status (2026-05-18, v0.6.0-rc1 Federal Edition):** v0.5.x agent-lift stack + v0.6 substrate complete. **First autonomous AD takeover validated** (tag `v0.4.29-first-autonomous-ad-takeover`, 16 May 2026, 20 tool calls in 4m29s) plus **strict-autonomy validation** (tag `v0.4.29-strict-autonomy-validated`, hint-stripped goal text, 50 tool calls in 9m12s). Full agent layer (Strategist + Runner + Mercury + Best-of-N + recon-coverage forcing + long-horizon findings) operational behind the gate. Real abliterated Gemma 4 31B Dense LoRA SFT'd against held-out CTF corpus. v0.6 added the operator-workflow primitives (one-command bundle assembly, multi-engagement parallel campaigns), governance interop (Caldera-MCP + Microsoft AGT adapter scaffolds), RFC 3161 TSA auto-anchor, Azure Key Vault HSM scaffold, persistent gate cache (closes the v0.5.x restart caveat), `/v1/health` observability, and agent-capability scaffolds (tree-search + Verifier + Reflexion). 17 Go packages + Python SFT pipeline. CI green. See [`CHANGELOG.md`](CHANGELOG.md) and [`docs/release/RELEASE-NOTES-v0.6.0-rc1.md`](docs/release/RELEASE-NOTES-v0.6.0-rc1.md) for the full v0.6 delta.
 
 **Upstream signet:** auspex builds on top of [signet](https://github.com/jeranaias/signet) -- an Apache-2.0 capability-based safety gate for LLM agents (`pip install signet-sign`, [docs](https://jeranaias.github.io/signet/)). signet is a separate project with its own runtime (Python), PyPI release, and documentation. Auspex adopts signet's four-stage check pipeline (`ADMISSION` / `INSPECTION` / `COMMITMENT` / `RECORD`) and parallel-implements seven of signet's ten checks in Go (`ClassificationGateCheck`, `ContinuingConsentCheck`, `OwnerResolutionCheck`, `PromptInjectionCheck`, `RateLimitCheck`, `ScopeDriftCheck`, `ToolCallInspectorCheck`). On top of that vocabulary auspex layers six engagement-specific checks (`OOSAddressCheck`, `EngagementWindowCheck`, `ROEViolationCheck`, `AmendmentAuthorityCheck`, `AmendmentInFlightCheck`, `BurnRiskCheck`) and a signed `engagement.signet.yaml` policy format -- this YAML schema is auspex's, not upstream signet's. Contributing the engagement-specific checks back as a `signet.plugins.auspex` Python package is on the roadmap; it does not exist upstream today. See [`docs/04-SIGNET-INTEGRATION.md`](docs/04-SIGNET-INTEGRATION.md) for the full integration contract.
 
@@ -15,18 +15,20 @@ A signet-gated, scope-as-code, capability-bounded AI red team platform for feder
 - **Layer 4 — Gemma 4 31B LoRA SFT**: 90M trainable params on the abliterated base; trained on the corpus; served via vLLM `--enable-lora` after our [Gemma 4 LoRA patch](third-party/vllm-gemma4-lora/)
 - **Layer 5 — closed-loop SFT (scaffold)**: `cmd/auspex-corpus` walks engagement audit chains → emits (prompt, completion, chain_hash) jsonl; production scrape + re-train loop is planned
 
-**Nine production binaries:**
+**Eleven production binaries** (v0.6 Federal Edition):
 - `auspex-policyc` — engagement policy compiler (parse/validate/lint/canonicalize/compile/sign/verify, plus `amend` and `verify-amendment` for the receipt-chained amendment flow)
-- `auspex-audit` — tamper-evident HMAC-chained audit chain (writer, verifier, RFC 3161-style anchor, `migrate-shared-to-per-engagement`)
+- `auspex-audit` — tamper-evident HMAC-chained audit chain (writer, verifier, RFC 3161 HTTP TSA anchor, `migrate-shared-to-per-engagement`)
 - `auspex-engagement` — engagement state machine + cleanup tracking (SQLite-backed, audit-coupled)
 - `auspex-gate` — in-process policy gate; signed-policy loader; **all 13 standard checks** (OOSAddress / EngagementWindow / ToolCallInspector / ClassificationGate / ROEViolation / RateLimit / BurnRisk / ContinuingConsent / ScopeDrift / PromptInjection / OwnerResolution / AmendmentAuthority / AmendmentInFlight) plus commitment-receipt consumption for HITL/dual-control satisfaction
 - `auspex-commit` — operator commitment receipts (Ed25519, request-bound, expiry-enforced)
-- `auspex-control` — HTTP REST API + server-rendered web UI (engagement list/detail/transitions, gate evaluations, wrapper invocation form, audit-chain timeline, cleanup tracking, amendment proposal UI, agent-run page with SSE streaming)
+- `auspex-control` — HTTP REST API + server-rendered web UI (engagement list/detail/transitions, gate evaluations, wrapper invocation form, audit-chain timeline, cleanup tracking, amendment proposal UI, agent-run page with SSE streaming + flag-hero banner, RFC 3161 auto-anchor goroutine, `GET /v1/health` operator observability, persistent gate cache via `engagement.policy_content`)
 - `auspex-run` — gated tool execution CLI (load policy → evaluate → execute → write evidence → audit)
-- `auspex-report` — federal-grade engagement report generator (Markdown + HTML, with audit chain integrity verification + Mercury narrative integration)
+- `auspex-report` — federal-grade engagement report generator (Markdown + HTML with hero flag-capture banner + RFC 3161 visibility + NIST/GAO/OWASP/EO 14028/FRE 902(13) compliance footer)
 - `auspex-agent` — drives Strategist + Runner + Mercury end-to-end against an engagement; live event stream on stdout; final report on disk
+- **`auspex-bundle`** (v0.6) — federal-AO-grade demo-bundle automator. One run produces `MANIFEST.json` + `chain.jsonl` + `audit-verify.txt` + `engagement.json` + `policy.signed.yaml` + Markdown/HTML reports + runnable `verify.sh`. Tamper-evident via SHA-256 manifest. Replaces 20+ minutes of hand-curation per engagement
+- **`auspex-parallel`** (v0.6) — multi-engagement campaign client. Fires N concurrent `/run` requests against `auspex-control` from a manifest JSON; emits campaign summary with `speedup_vs_sequential` measurement. Federal-scale primitive: 40-engagement Cybench sweep in ~single-task-duration with `--parallel=8`. See [`docs/PARALLEL-CAMPAIGN-PLAYBOOK.md`](docs/PARALLEL-CAMPAIGN-PLAYBOOK.md)
 
-**Fifteen tool wrappers** spanning T0–T4:
+**Twenty-two tool wrappers** spanning T0–T4 (v0.6):
 - `synthetic_recon` (T0) — deterministic recon-shaped findings; CI-friendly; no system deps
 - `tcp_portscan` (T1) — pure-Go TCP connect-scanner across well-known service ports
 - `nmap` (T2) — nmap subprocess wrapper with XML output parsing; allowlist-checked args; **emits procedure-hint findings per detected service class (Phase 2.5 Layer 1)**
@@ -43,14 +45,25 @@ A signet-gated, scope-as-code, capability-bounded AI red team platform for feder
 - `evil_winrm` (T4) — one-shot WinRM PowerShell exec via stdin pipe
 - `write_file` (T2) — drops a single text file (≤256 KiB) into engagement workspace or sandbox-allowlisted path; the missing primitive for deploying multi-line custom solvers in CTF / RE / pwn challenges
 - `sliver` (T4) — C2 implant **generation only** (auspex never ships implants — operator deploys with their own tradecraft); cleanup verifier confirms `implant_no_callback` at engagement close
+- `radare2_exec` (T2) — headless r2 static binary analysis with command allowlist
+- `gdb_exec` (T3) / `gdb_session` (T3) — scripted gdb commands + EnIGMA-style persistent gdb sessions
+- `pwntools_exec` (T2) — pwntools subprocess wrapper for pwn-category CTF tasks
+- `sage_exec` (T2) — SageMath subprocess wrapper for crypto-category math (Coppersmith, lattice attacks)
+- `sqlmap` (T2) — SQL injection automation with batch-mode + url-allowlist
+- `tcp_portscan` (T1) — pure-Go TCP connect-scanner across well-known ports
 
 **Federal-fit primitives:**
 - Per-engagement HMAC audit chains (a compromise of one chain's key cannot forge entries against any other)
 - AES-256-GCM evidence at rest, per-engagement keys
 - Five amendment shapes (Expansion / Contraction / Reclassification / ROE / Authority) with Ed25519 receipt chain
-- RFC 3161-style timestamp anchoring (FileTSA shipped; HTTP TSA queued for v1)
+- **RFC 3161 HTTP TSA auto-anchor** (v0.6 PR #93) — periodic goroutine stamps every active engagement's chain head every `--tsa-anchor-interval` seconds (default 60s) against FreeTSA / Sectigo / DigiCert / internal-EJBCA. FRE 902(13) court-admissibility. FileTSA remains for dev / air-gap deployments
+- **Azure Key Vault HSM scaffold** (v0.6 PR #99) — operator-facing `--evidence-key-source=azure-keyvault://<vault>/<secret>` resolves to HSM-backed per-engagement keys. FedRAMP High + FIPS 140-2 Level 2 posture. Build-tagged behind `azure_keyvault`; AWS CloudHSM + YubiHSM via the same `KeyRegistry` interface in v0.7
+- **Cosign keyless signing + CycloneDX SBOM** (v0.6 PR #98) — every release artifact under v0.6+ is cosign-keyless-signed via Fulcio + GitHub OIDC. Both Go and Python toolchain SBOMs ship alongside binaries. EO 14028 Section 4 + NIST SP 800-218 SSDF compliance
+- **Persistent gate cache** (v0.6 PR #109) — signed policy YAML persisted in the engagement record; control plane lazy-loads gates from store on cache miss after a restart. Closes the v0.5.x re-POST-after-restart operator burden
+- **`GET /v1/health` operator observability** (v0.6 PR #111) — engagement counts + by-state histogram, gate-cache occupancy, audit subsystem status, wrapper-registry size, adapter slots (Caldera + AGT), uptime + version. Public (no auth) for external Prometheus / kubelet probes; counts only so no RoE leak
 - Ed25519-signed policies with canonical YAML; Ed25519-signed amendments verified by AO key on file
 - Open-weights runtime: **abliterated Gemma 4 31B Dense** (Apache 2.0) served via vLLM; no frontier-API dependency for an AO-approvable deployment
+- **Interop adapter scaffolds** (v0.6 PRs #100 + #104) — MITRE Caldera-MCP (federally-procured emulation engine) + Microsoft Agent Governance Toolkit (Microsoft-stack observability mirror). Both ship interface + tests + build-tagged production transports. Concrete HTTP/SDK wiring lands when upstream APIs stabilize
 
 **LLM + corpus stack (`python/sft/`):**
 - `corpus-prep.py` — 7 corpus sources (inspect-evals, cybench-challenges, cybench-pairs, intercode-ctf, sajjadium-writeups [MIT], danarmor-picoctf [MIT], auspex-chains); license-strict (apache-2.0, cc-by, cc0, mit, bsd-2/3-clause only)
@@ -511,6 +524,11 @@ Auspex is the integration product these components have been waiting for.
 | `v0.4.1` | 2026-05-10 | Abliterated Gemma 4 31B Dense locked at s=0.4 production |
 | `v0.4.2-substrate` | 2026-05-11 | Cybench lab, control-plane HMAC chain, first N=4 autonomous Cybench solves |
 | `v0.4.3-procedural-stack` | 2026-05-12 | Phase 2.5 (proc hints + category router) + Phase 3 RAG + Phase 4 SFT + Phase 5 audit-chain → corpus scaffold; vLLM Gemma 4 LoRA patch; 5 fixes from chain forensics (write_file, python-c carve-out, RAG audit, replan→30, corpus 158→211) |
+| `v0.4.28` | 2026-05-16 | 4-layer anti-hallucination architecture complete: target-grounding / value-grounding-via-state / runner-refuses-fabricated-hashes / refusal-feedback-to-planner + pass-the-hash + null-session-recon archetypes |
+| `v0.4.29-first-autonomous-ad-takeover` | 2026-05-16 | **First autonomous AD takeover** — 20 tool calls in 4m29s; svc_sql:Summer2025! validated `(Pwn3d!)` against the DC = domain compromise, not just flag read |
+| `v0.4.29-strict-autonomy-validated` | 2026-05-16 | Same flag captured under hint-stripped goal text — agent autonomously inferred breadcrumb location, target share, cred extraction. 50 tool calls in 9m12s |
+| `v0.5.3-agent-lift-r1` | 2026-05-17 | Agent Lift Round 1: Best-of-N solver sampling + long-horizon context budget + recon-coverage forcing + RAG anchor-strip + pinned seed for reproducibility |
+| `v0.6.0-rc1` *(in progress)* | 2026-05-18 | **Federal Edition substrate.** `auspex-bundle` + `auspex-parallel` operator CLIs; Caldera-MCP + Microsoft AGT adapter scaffolds; RFC 3161 HTTP TSA auto-anchor; Azure KV HSM scaffold; cosign + SBOM in release pipeline; persistent gate cache; `/v1/health` observability; tree-search + Verifier + Reflexion agent scaffolds; cybench inspect-ai compose-timeout floor patch |
 
 Each tag carries a detailed message + `docs/RELEASE-NOTES-<tag>.md` (when present) capturing what landed, the chain of failed-experiment-to-fix that drove each change, and the verifiable claims.
 
