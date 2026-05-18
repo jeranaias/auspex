@@ -12,15 +12,15 @@ import (
 // stubCalderaClient is an in-memory CalderaMCPClient for tests. Tracks
 // every call so tests can assert invocation count + ordering.
 type stubCalderaClient struct {
-	mu             sync.Mutex
-	abilities      []CalderaAbility
-	results        map[string]*CalderaInvocationResult
-	listCalls      int
-	invokeCalls    int
-	invokeAbility  string
-	invokeTarget   string
-	listErr        error
-	invokeErr      error
+	mu            sync.Mutex
+	abilities     []CalderaAbility
+	results       map[string]*CalderaInvocationResult
+	listCalls     int
+	invokeCalls   int
+	invokeAbility string
+	invokeTarget  string
+	listErr       error
+	invokeErr     error
 }
 
 func newStubCalderaClient() *stubCalderaClient {
@@ -144,10 +144,10 @@ func TestAdapter_FindByTechnique_PlatformFilter(t *testing.T) {
 func TestAdapter_Invoke_EmitsThreeFindings(t *testing.T) {
 	stub := newStubCalderaClient()
 	stub.results["ab-001"] = &CalderaInvocationResult{
-		AbilityID: "ab-001",
-		Stdout:    "Shares discovered: ADMIN$, C$, IPC$",
-		ExitCode:  0,
-		StartedAt: time.Date(2026, 5, 17, 12, 0, 0, 0, time.UTC),
+		AbilityID:   "ab-001",
+		Stdout:      "Shares discovered: ADMIN$, C$, IPC$",
+		ExitCode:    0,
+		StartedAt:   time.Date(2026, 5, 17, 12, 0, 0, 0, time.UTC),
 		CompletedAt: time.Date(2026, 5, 17, 12, 0, 5, 0, time.UTC),
 	}
 	a, _ := NewCalderaMCPAdapter(stub)
