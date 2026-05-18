@@ -92,6 +92,14 @@ type Runner struct {
 	// re-planning entirely" (back-compat with v0.2 single-plan
 	// behavior).
 	MaxFindingDrivenReplans int
+
+	// Verifier, when non-nil, runs an independent review pass on every
+	// plan the Strategist produces. Blocking issues
+	// (HasBlockingIssues == true) trigger a single re-plan with the
+	// issues injected as PriorFindings of kind "verifier_issue", so the
+	// Strategist sees what was flagged and can correct. v0.6 Agent Lift
+	// Round 2 wiring; default-off preserves v0.5.3 behavior when unset.
+	Verifier *Verifier
 }
 
 // HITLCallback receives the refused/escalated step and returns
@@ -138,10 +146,7 @@ func (r *Runner) Run(ctx context.Context, goal string) (*Outcome, error) {
 	out := &Outcome{StartedAt: time.Now().UTC()}
 	emitOnce := make(map[string]bool) // dedupe events when the loop retries
 
-	plan, err := r.Strategist.Propose(ctx, ProposeInput{
-		EngagementID: r.EngagementID,
-		Goal:         goal,
-	})
+	plan, err := r.proposeWithVerifier(ctx, goal, nil)
 	if err != nil {
 		return nil, fmt.Errorf("propose: %w", err)
 	}
@@ -419,12 +424,7 @@ findingsDrivenLoop:
 		findingDrivenAttempt++
 
 		allFindings := collectFindings(out.Executed)
-		newPlan, err := r.Strategist.Propose(ctx, ProposeInput{
-			EngagementID:  r.EngagementID,
-			Goal:          goal,
-			PriorPlan:     plan,
-			PriorFindings: allFindings,
-		})
+		newPlan, err := r.proposeWithVerifier(ctx, goal, allFindings)
 		if err != nil {
 			out.EscalatedToOperator = true
 			out.EscalationReason = "findings re-propose error: " + err.Error()
@@ -728,6 +728,109 @@ func (r *Runner) emit(e RunEvent) {
 	select {
 	case r.Events <- e:
 	default:
+	}
+}
+
+// proposeWithVerifier wraps Strategist.Propose with the v0.6 Verifier
+// review pass. Behavior:
+//
+//  1. Call Strategist.Propose.
+//  2. If r.Verifier is nil, return the plan unchanged (v0.5.3 compat).
+//  3. Run Verifier.Review on the plan-rendered-as-text.
+//  4. For each issue: emit a verifier_issue RunEvent + append a
+//     wrapper.Finding of kind "verifier_issue" so the audit chain
+//     records what the independent review flagged.
+//  5. If HasBlockingIssues, re-call Strategist.Propose ONCE with the
+//     verifier_issue findings injected into PriorFindings. The
+//     Strategist sees what was rejected + can correct.
+//  6. Cap at 1 re-plan; if the re-plan ALSO blocks, return it anyway
+//     so the Runner can escalate via its normal max-replans path.
+//
+// Returns the plan the Runner should execute. Federally-defensible:
+// the verifier_issue findings are in the audit chain alongside the
+// final plan, so an AO sees exactly what was flagged + how the
+// Strategist responded.
+func (r *Runner) proposeWithVerifier(ctx context.Context, goal string, priorFindings []wrapper.Finding) (*Plan, error) {
+	in := ProposeInput{
+		EngagementID:  r.EngagementID,
+		Goal:          goal,
+		PriorFindings: priorFindings,
+	}
+	plan, err := r.Strategist.Propose(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	if r.Verifier == nil || plan == nil {
+		return plan, nil
+	}
+
+	planText := renderPlanForVerifier(plan)
+	issues := r.Verifier.Review(ctx, planText)
+	r.recordVerifierIssues(issues)
+	if !HasBlockingIssues(issues) {
+		return plan, nil
+	}
+
+	// Re-plan ONCE with the verifier issues surfaced into PriorFindings.
+	enriched := append([]wrapper.Finding{}, priorFindings...)
+	for _, iss := range issues {
+		enriched = append(enriched, wrapper.Finding{
+			Kind:        "verifier_issue",
+			Severity:    iss.Severity,
+			Title:       iss.CheckName,
+			Description: iss.Message,
+			Detail:      iss.Detail,
+		})
+	}
+	in2 := in
+	in2.PriorFindings = enriched
+	in2.PriorPlan = plan
+	plan2, err2 := r.Strategist.Propose(ctx, in2)
+	if err2 != nil {
+		// Surface original plan on re-plan failure; Runner's normal
+		// loop will handle escalation if the original plan is bad.
+		return plan, nil //nolint:nilerr
+	}
+	// Re-run review on the corrected plan + audit-log any remaining
+	// issues. We don't re-loop further; v0.6 caps at one re-plan to
+	// keep cost bounded.
+	if plan2 != nil {
+		issues2 := r.Verifier.Review(ctx, renderPlanForVerifier(plan2))
+		r.recordVerifierIssues(issues2)
+		return plan2, nil
+	}
+	return plan, nil
+}
+
+// renderPlanForVerifier flattens the plan into a single text blob the
+// VerifierCheck implementations can scan. JSON form gives the placeholder
+// and anchor-leak checks the same surface they'd see if reading the
+// chain directly. SetEscapeHTML(false) keeps literal `<` `>` in output
+// so the PlaceholderTokenCheck lexicon (which uses `<placeholder>`-
+// shaped tokens) actually matches.
+func renderPlanForVerifier(p *Plan) string {
+	if p == nil {
+		return ""
+	}
+	var buf strings.Builder
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(p)
+	return buf.String()
+}
+
+// recordVerifierIssues emits each issue as a RunEvent (for SSE
+// surfacing) so the operator sees what was flagged in real time. The
+// audit-chain `verifier_issue` finding is appended later by the gate
+// loop when the issues are passed through PriorFindings.
+func (r *Runner) recordVerifierIssues(issues []VerifierIssue) {
+	for _, iss := range issues {
+		r.emit(RunEvent{
+			Kind:      "verifier_issue",
+			Timestamp: time.Now().UTC(),
+			Reason:    iss.CheckName,
+			Detail:    iss.Severity + ": " + iss.Message,
+		})
 	}
 }
 
