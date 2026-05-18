@@ -104,6 +104,17 @@ CREATE INDEX IF NOT EXISTS idx_engagements_state ON engagements(state);
 	); err != nil {
 		return fmt.Errorf("migrate idx_engagements_tenant: %w", err)
 	}
+	// v0.6: persistent gate cache substrate. Stores the signed policy
+	// YAML so a restarted control plane can rebuild gates lazily from
+	// store lookup instead of forcing operators to re-POST every active
+	// engagement (closes the "gate cache lost on restart" caveat in
+	// CHANGELOG + v0.6.0-rc1 release notes). Empty default preserves
+	// back-compat with rows written before this column existed.
+	if _, err := s.db.ExecContext(ctx,
+		`ALTER TABLE engagements ADD COLUMN policy_content TEXT NOT NULL DEFAULT ''`,
+	); err != nil && !isDuplicateColumnError(err) {
+		return fmt.Errorf("migrate policy_content: %w", err)
+	}
 	return nil
 }
 
@@ -162,14 +173,14 @@ func (s *SQLiteStore) Create(ctx context.Context, eng Engagement) error {
 
 	const stmt = `INSERT INTO engagements
 		(id, state, policy_hash, policy_signature, policy_signed_by, policy_version,
-		 created_at, state_changed_at, metadata, evidence_key_ref, pending_amendment_id, tenant)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		 created_at, state_changed_at, metadata, evidence_key_ref, pending_amendment_id, tenant, policy_content)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 	_, err = s.db.ExecContext(ctx, stmt,
 		eng.ID, string(eng.State), eng.PolicyHash, eng.PolicySignature,
 		eng.PolicySignedBy, policyVersionOrDefault(eng.PolicyVersion),
 		eng.CreatedAt.UTC(), eng.StateChangedAt.UTC(), mdJSON, eng.EvidenceKeyRef,
-		eng.PendingAmendmentID, eng.Tenant)
+		eng.PendingAmendmentID, eng.Tenant, eng.PolicyContent)
 
 	if err != nil {
 		// SQLite constraint violation maps to ErrAlreadyExists for cleaner UX.
@@ -185,7 +196,7 @@ func (s *SQLiteStore) Create(ctx context.Context, eng Engagement) error {
 func (s *SQLiteStore) Get(ctx context.Context, id string) (*Engagement, error) {
 	const stmt = `SELECT id, state, policy_hash, policy_signature, policy_signed_by,
 		policy_version, created_at, state_changed_at, metadata, evidence_key_ref,
-		pending_amendment_id, tenant
+		pending_amendment_id, tenant, policy_content
 		FROM engagements WHERE id = ?`
 
 	row := s.db.QueryRowContext(ctx, stmt, id)
@@ -198,7 +209,7 @@ func (s *SQLiteStore) Get(ctx context.Context, id string) (*Engagement, error) {
 func (s *SQLiteStore) List(ctx context.Context) ([]Engagement, error) {
 	const stmt = `SELECT id, state, policy_hash, policy_signature, policy_signed_by,
 		policy_version, created_at, state_changed_at, metadata, evidence_key_ref,
-		pending_amendment_id, tenant
+		pending_amendment_id, tenant, policy_content
 		FROM engagements ORDER BY created_at ASC`
 
 	rows, err := s.db.QueryContext(ctx, stmt)
@@ -226,7 +237,7 @@ func (s *SQLiteStore) List(ctx context.Context) ([]Engagement, error) {
 func (s *SQLiteStore) ListByTenant(ctx context.Context, tenant string) ([]Engagement, error) {
 	const stmt = `SELECT id, state, policy_hash, policy_signature, policy_signed_by,
 		policy_version, created_at, state_changed_at, metadata, evidence_key_ref,
-		pending_amendment_id, tenant
+		pending_amendment_id, tenant, policy_content
 		FROM engagements WHERE tenant = ? ORDER BY created_at ASC`
 
 	rows, err := s.db.QueryContext(ctx, stmt, tenant)
@@ -376,7 +387,7 @@ func scanEngagement(row rowScanner) (*Engagement, error) {
 	err := row.Scan(
 		&eng.ID, &stateS, &eng.PolicyHash, &eng.PolicySignature, &eng.PolicySignedBy,
 		&eng.PolicyVersion, &created, &changed, &mdJSON, &eng.EvidenceKeyRef,
-		&eng.PendingAmendmentID, &eng.Tenant,
+		&eng.PendingAmendmentID, &eng.Tenant, &eng.PolicyContent,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -404,7 +415,7 @@ func scanEngagement(row rowScanner) (*Engagement, error) {
 func getInTx(ctx context.Context, tx *sql.Tx, id string) (*Engagement, error) {
 	const stmt = `SELECT id, state, policy_hash, policy_signature, policy_signed_by,
 		policy_version, created_at, state_changed_at, metadata, evidence_key_ref,
-		pending_amendment_id, tenant
+		pending_amendment_id, tenant, policy_content
 		FROM engagements WHERE id = ?`
 	return scanEngagement(tx.QueryRowContext(ctx, stmt, id))
 }
