@@ -151,14 +151,14 @@ type HealthResponse struct {
 // per-subsystem readiness without exposing engagement-specific detail
 // (so it can be polled by external monitoring without leaking RoE).
 type DetailedHealthResponse struct {
-	Status    string                 `json:"status"`
-	Version   string                 `json:"version"`
-	Uptime    string                 `json:"uptime"`
-	Engagements EngagementHealth     `json:"engagements"`
-	Gates     GateCacheHealth        `json:"gates"`
-	Audit     AuditHealth            `json:"audit"`
-	Adapters  AdapterHealth          `json:"adapters"`
-	Wrappers  WrapperHealth          `json:"wrappers"`
+	Status      string           `json:"status"`
+	Version     string           `json:"version"`
+	Uptime      string           `json:"uptime"`
+	Engagements EngagementHealth `json:"engagements"`
+	Gates       GateCacheHealth  `json:"gates"`
+	Audit       AuditHealth      `json:"audit"`
+	Adapters    AdapterHealth    `json:"adapters"`
+	Wrappers    WrapperHealth    `json:"wrappers"`
 }
 
 // EngagementHealth aggregates engagement-store counts.
@@ -189,10 +189,10 @@ type AdapterHealth struct {
 
 // CalderaAdapterHealth -- nil when the adapter is not configured.
 type CalderaAdapterHealth struct {
-	Configured     bool `json:"configured"`
-	CatalogLoaded  bool `json:"catalog_loaded"`
-	AbilityCount   int  `json:"ability_count"`
-	UniqueTechIDs  int  `json:"unique_tech_ids"`
+	Configured    bool `json:"configured"`
+	CatalogLoaded bool `json:"catalog_loaded"`
+	AbilityCount  int  `json:"ability_count"`
+	UniqueTechIDs int  `json:"unique_tech_ids"`
 }
 
 // AGTAdapterHealth -- nil when the adapter is not configured.
