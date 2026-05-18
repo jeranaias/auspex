@@ -105,6 +105,10 @@ type Server struct {
 	// anchorWG tracks active anchor goroutines for graceful shutdown.
 	anchorWG sync.WaitGroup
 
+	// startedAt is the wall-clock instant the Server was constructed.
+	// Used by /v1/health to surface uptime as a human-readable string.
+	startedAt time.Time
+
 	logger *log.Logger
 }
 
@@ -225,6 +229,7 @@ func New(cfg ServerConfig) (*Server, error) {
 		tsa:                 cfg.TSA,
 		tsaAnchorInterval:   cfg.TSAAnchorInterval,
 		anchorStop:          make(chan struct{}),
+		startedAt:           time.Now().UTC(),
 		logger:              cfg.Logger,
 	}, nil
 }
@@ -237,6 +242,7 @@ func (s *Server) Handler() http.Handler {
 
 	// Public endpoints (no auth)
 	mux.HandleFunc("GET /healthz", s.handleHealth)
+	mux.HandleFunc("GET /v1/health", s.handleDetailedHealth)
 	mux.HandleFunc("GET /v1/version", s.handleVersion)
 
 	// Authenticated endpoints
