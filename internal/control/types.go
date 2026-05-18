@@ -146,6 +146,72 @@ type HealthResponse struct {
 	Status string `json:"status"`
 }
 
+// DetailedHealthResponse is the /v1/health payload — operator-facing
+// observability surface for federal deployments. Returns counts +
+// per-subsystem readiness without exposing engagement-specific detail
+// (so it can be polled by external monitoring without leaking RoE).
+type DetailedHealthResponse struct {
+	Status    string                 `json:"status"`
+	Version   string                 `json:"version"`
+	Uptime    string                 `json:"uptime"`
+	Engagements EngagementHealth     `json:"engagements"`
+	Gates     GateCacheHealth        `json:"gates"`
+	Audit     AuditHealth            `json:"audit"`
+	Adapters  AdapterHealth          `json:"adapters"`
+	Wrappers  WrapperHealth          `json:"wrappers"`
+}
+
+// EngagementHealth aggregates engagement-store counts.
+type EngagementHealth struct {
+	Total   int            `json:"total"`
+	ByState map[string]int `json:"by_state,omitempty"`
+}
+
+// GateCacheHealth reports in-memory gate-cache occupancy + the
+// persistent-cache backstop (v0.6 PR #109).
+type GateCacheHealth struct {
+	Cached            int  `json:"cached"`
+	PersistentEnabled bool `json:"persistent_enabled"`
+}
+
+// AuditHealth surfaces audit-chain + RFC 3161 anchor stats.
+type AuditHealth struct {
+	AnchorLoopRunning bool   `json:"anchor_loop_running"`
+	TSAConfigured     bool   `json:"tsa_configured"`
+	TSAIssuer         string `json:"tsa_issuer,omitempty"`
+}
+
+// AdapterHealth aggregates interop adapter status.
+type AdapterHealth struct {
+	Caldera *CalderaAdapterHealth `json:"caldera,omitempty"`
+	AGT     *AGTAdapterHealth     `json:"agt,omitempty"`
+}
+
+// CalderaAdapterHealth -- nil when the adapter is not configured.
+type CalderaAdapterHealth struct {
+	Configured     bool `json:"configured"`
+	CatalogLoaded  bool `json:"catalog_loaded"`
+	AbilityCount   int  `json:"ability_count"`
+	UniqueTechIDs  int  `json:"unique_tech_ids"`
+}
+
+// AGTAdapterHealth -- nil when the adapter is not configured.
+type AGTAdapterHealth struct {
+	Configured bool  `json:"configured"`
+	Submitted  int64 `json:"submitted"`
+	Accepted   int64 `json:"accepted"`
+	Rejected   int64 `json:"rejected"`
+	Queued     int64 `json:"queued"`
+	Failed     int64 `json:"failed"`
+}
+
+// WrapperHealth reports wrapper-registry size + names (sorted for
+// stable diffability across requests).
+type WrapperHealth struct {
+	Count int      `json:"count"`
+	Names []string `json:"names,omitempty"`
+}
+
 // ErrorResponse is the structured error returned by the API.
 type ErrorResponse struct {
 	Error   string `json:"error"`             // machine-readable code
