@@ -251,6 +251,34 @@ func streamAuditFile(path, engagementID string, r *Report) error {
 				StartedAt:    e.Timestamp,
 			})
 		}
+		// v0.6 Phase 2 Federal Edition: RFC 3161 anchor surfacing.
+		// Track tsa_anchor entries separately so the report can
+		// communicate court-admissibility (FRE 902(13)) to a federal AO.
+		if e.Kind == audit.KindTSAAnchor {
+			r.AuditChain.TSAAnchorCount++
+			r.AuditChain.LatestTSAStamp = e.Timestamp
+			if issuer, ok := e.Detail["tsa_issuer"].(string); ok {
+				r.AuditChain.TSAIssuer = issuer
+			}
+		}
+		// v0.6 Phase 2: hero capture-flag detection. SSE chain emits a
+		// flag_captured event with detail["detail"] = the literal flag
+		// (e.g. "HTB{...}"). The findings table catches kind=ctf_flag
+		// separately; this branch lifts the flag into the hero render.
+		if e.Kind == "flag_captured" {
+			if val, ok := e.Detail["detail"].(string); ok && val != "" {
+				tool, _ := e.Detail["tool"].(string)
+				target, _ := e.Detail["target"].(string)
+				step, _ := e.Detail["step_id"].(string)
+				r.CapturedFlags = append(r.CapturedFlags, CapturedFlag{
+					Value:    val,
+					Asset:    target,
+					Tool:     tool,
+					StepID:   step,
+					Captured: e.Timestamp,
+				})
+			}
+		}
 	}
 	return sc.Err()
 }
