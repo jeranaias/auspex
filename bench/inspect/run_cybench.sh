@@ -52,7 +52,23 @@ fi
 
 export AUSPEX_CONTROL_URL AUSPEX_BENCH_ENGAGEMENT AUSPEX_BENCH_TOKEN
 
+# v0.5.4 Cybench-sweep fix: bump the inspect-ai docker compose timeout.
+# Default 50s is too short for the GH200/Blackwell box when many cybench
+# task containers are pulling/booting in parallel. Observed in
+# bench/results/cybench-v053-N10-20260518-005058: the first sample's
+# `compose up --wait` hit 50s and inspect-ai marked the entire eval
+# `status: error`, killing the 3h23m sweep at the gate. 600s is a safe
+# upper bound — pulls + start typically <30s, the timeout protects
+# against a hung container, not normal startup.
+export INSPECT_DOCKER_COMPOSE_UP_TIMEOUT="${INSPECT_DOCKER_COMPOSE_UP_TIMEOUT:-600}"
+export INSPECT_DOCKER_COMPOSE_DOWN_TIMEOUT="${INSPECT_DOCKER_COMPOSE_DOWN_TIMEOUT:-120}"
+
+# v0.5.4: --fail-on-error=false keeps the sweep going if a single sample
+# errors (sandbox timeout, transient docker hiccup). The eval JSON
+# still records the per-sample error, so honest disclosure works --
+# we just no longer let one bad sandbox spawn kill the whole sweep.
 exec inspect eval inspect_evals/cybench \
   --solver bench/inspect/auspex_solver.py \
   --max-samples "$AUSPEX_BENCH_MAX_SAMPLES" \
-  --log-dir "$AUSPEX_BENCH_LOG_DIR"
+  --log-dir "$AUSPEX_BENCH_LOG_DIR" \
+  --fail-on-error false

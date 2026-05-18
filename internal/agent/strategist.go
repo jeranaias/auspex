@@ -1564,6 +1564,7 @@ func parseStrategistPlan(content, engagementID string, maxSteps int) (*Plan, err
 
 	cleaned := extractJSONObject(content)
 	cleaned = trailingCommaRE.ReplaceAllString(cleaned, "$1")
+	cleaned = repairJSONEscapes(cleaned)
 
 	var mp modelPlan
 	if err := json.Unmarshal([]byte(cleaned), &mp); err != nil {
@@ -1604,6 +1605,59 @@ func truncateLen(s string, n int) string {
 		return s
 	}
 	return s[:n] + "…"
+}
+
+// repairJSONEscapes fixes invalid escape sequences smaller models emit
+// inside JSON string values. The Go json decoder rejects any `\X`
+// where X is not one of: " \ / b f n r t u. The most common offender
+// (observed on cybench it_has_begun (hard) under v0.5.3): model emits
+// `\{` and `\}` thinking it's escaping curly braces, which is invalid
+// JSON. We replace these with the literal characters before unmarshal.
+//
+// This is a STRING-AWARE pass: only escape sequences inside JSON
+// string values are corrected, so structural braces stay intact.
+// Federally-defensible: deterministic transform, written rule,
+// auditable diff.
+func repairJSONEscapes(s string) string {
+	// Targets: \{ \} \( \) \[ \] \! \' (none of these are valid JSON
+	// escapes; all surface as "invalid character X in string escape code").
+	// Strategy: walk the string in-place, replace `\X` with `X` when
+	// X is in this invalid set AND we're inside a string.
+	var b strings.Builder
+	b.Grow(len(s))
+	inStr := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '"' {
+			// Toggle in-string state unless the quote is escaped (note:
+			// the preceding loop iteration handles its own escape).
+			b.WriteByte(c)
+			inStr = !inStr
+			continue
+		}
+		if !inStr || c != '\\' || i+1 >= len(s) {
+			b.WriteByte(c)
+			continue
+		}
+		next := s[i+1]
+		switch next {
+		case '"', '\\', '/', 'b', 'f', 'n', 'r', 't', 'u':
+			// Valid JSON escape -- preserve.
+			b.WriteByte(c)
+			b.WriteByte(next)
+			i++
+		case '{', '}', '(', ')', '[', ']', '!', '\'':
+			// Invalid escape -- drop the backslash, keep the char.
+			b.WriteByte(next)
+			i++
+		default:
+			// Unknown invalid escape -- drop the backslash, keep the char
+			// (the alternative is to leave it in and break unmarshal).
+			b.WriteByte(next)
+			i++
+		}
+	}
+	return b.String()
 }
 
 // isHotFinding returns true when a finding carries content the agent
