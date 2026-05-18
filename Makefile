@@ -1,16 +1,43 @@
-.PHONY: build test test-verbose vet fmt lint tidy clean install sbom sbom-go sbom-python release-sign
+.PHONY: build build-all test test-verbose vet fmt lint tidy clean install sbom sbom-go sbom-python release-sign
 
 GO ?= go
 BIN_DIR := bin
-POLICYC_BIN := $(BIN_DIR)/auspex-policyc
 SBOM_DIR := sbom
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 
+POLICYC_BIN := $(BIN_DIR)/auspex-policyc
+
+# v0.6 federal-edition CLIs. Each maps to a cmd/<name>/ package; binary
+# name == package name so `go install` and `go build -o` produce the
+# same artifact path. Keeping the list explicit (vs `cmd/*` glob) makes
+# the build/release surface auditable.
+FEDERAL_BINS := \
+  $(BIN_DIR)/auspex-policyc \
+  $(BIN_DIR)/auspex-control \
+  $(BIN_DIR)/auspex-engagement \
+  $(BIN_DIR)/auspex-audit \
+  $(BIN_DIR)/auspex-agent \
+  $(BIN_DIR)/auspex-report \
+  $(BIN_DIR)/auspex-bundle \
+  $(BIN_DIR)/auspex-parallel \
+  $(BIN_DIR)/auspex-bench \
+  $(BIN_DIR)/auspex-gate \
+  $(BIN_DIR)/auspex-corpus \
+  $(BIN_DIR)/auspex-commit \
+  $(BIN_DIR)/auspex-chat \
+  $(BIN_DIR)/auspex-run
+
 build: $(POLICYC_BIN)
 
-$(POLICYC_BIN):
+# build-all compiles every federal-edition CLI in one pass. Used by the
+# release pipeline + by operators standing up a full deployment.
+build-all: $(FEDERAL_BINS)
+
+# Generic per-cmd build rule. `make bin/auspex-bundle` builds
+# ./cmd/auspex-bundle, dropping the binary at bin/auspex-bundle.
+$(BIN_DIR)/%:
 	@mkdir -p $(BIN_DIR)
-	$(GO) build -trimpath -ldflags "-s -w" -o $(POLICYC_BIN) ./cmd/auspex-policyc
+	$(GO) build -trimpath -ldflags "-s -w -X main.Version=$(VERSION)" -o $@ ./cmd/$*
 
 test:
 	$(GO) test ./...
@@ -38,6 +65,24 @@ clean:
 
 install:
 	$(GO) install ./cmd/auspex-policyc
+
+# install-all is the operator-deploy verb: drops every federal-edition
+# CLI into $GOBIN so the engagement workflow can be driven from PATH.
+install-all:
+	$(GO) install ./cmd/auspex-policyc
+	$(GO) install ./cmd/auspex-control
+	$(GO) install ./cmd/auspex-engagement
+	$(GO) install ./cmd/auspex-audit
+	$(GO) install ./cmd/auspex-agent
+	$(GO) install ./cmd/auspex-report
+	$(GO) install ./cmd/auspex-bundle
+	$(GO) install ./cmd/auspex-parallel
+	$(GO) install ./cmd/auspex-bench
+	$(GO) install ./cmd/auspex-gate
+	$(GO) install ./cmd/auspex-corpus
+	$(GO) install ./cmd/auspex-commit
+	$(GO) install ./cmd/auspex-chat
+	$(GO) install ./cmd/auspex-run
 
 # v0.6 Phase 2 Federal Edition: CycloneDX SBOM emission.
 #
