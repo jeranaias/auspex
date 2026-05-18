@@ -18,12 +18,13 @@ type Report struct {
 	GeneratedAt   time.Time `yaml:"generated_at" json:"generated_at"`
 	GeneratedBy   string    `yaml:"generated_by,omitempty" json:"generated_by,omitempty"`
 
-	Engagement    EngagementSummary   `yaml:"engagement" json:"engagement"`
-	StateTimeline []StateTransition   `yaml:"state_timeline" json:"state_timeline"`
-	GateActivity  GateActivitySummary `yaml:"gate_activity" json:"gate_activity"`
-	Invocations   []InvocationSummary `yaml:"invocations" json:"invocations"`
-	Findings      []FindingSummary    `yaml:"findings" json:"findings"`
-	AuditChain    AuditChainSummary   `yaml:"audit_chain" json:"audit_chain"`
+	Engagement     EngagementSummary   `yaml:"engagement" json:"engagement"`
+	StateTimeline  []StateTransition   `yaml:"state_timeline" json:"state_timeline"`
+	GateActivity   GateActivitySummary `yaml:"gate_activity" json:"gate_activity"`
+	Invocations    []InvocationSummary `yaml:"invocations" json:"invocations"`
+	Findings       []FindingSummary    `yaml:"findings" json:"findings"`
+	AuditChain     AuditChainSummary   `yaml:"audit_chain" json:"audit_chain"`
+	CapturedFlags  []CapturedFlag      `yaml:"captured_flags,omitempty" json:"captured_flags,omitempty"`
 
 	// Narrative is the Mercury-generated prose bundle. Optional;
 	// reports built without an agent run leave it nil and the
@@ -114,4 +115,32 @@ type AuditChainSummary struct {
 	LatestEntry   time.Time `yaml:"latest_entry,omitempty" json:"latest_entry,omitempty"`
 	Verified      bool      `yaml:"verified" json:"verified"`
 	VerifyDetail  string    `yaml:"verify_detail,omitempty" json:"verify_detail,omitempty"`
+
+	// TSAAnchorCount is the number of RFC 3161 tsa_anchor entries in
+	// the chain. v0.6 Phase 2 Federal Edition: every active engagement
+	// gets stamped every --tsa-anchor-interval seconds (default 60s).
+	// A federal AO reading this report sees this number and knows the
+	// chain is court-admissible per FRE 902(13).
+	TSAAnchorCount int `yaml:"tsa_anchor_count" json:"tsa_anchor_count"`
+
+	// LatestTSAStamp is the timestamp on the most recent tsa_anchor
+	// entry (the time at which the chain head was last externally
+	// witnessed). Zero if no anchors present.
+	LatestTSAStamp time.Time `yaml:"latest_tsa_stamp,omitempty" json:"latest_tsa_stamp,omitempty"`
+
+	// TSAIssuer is the issuer string from the most-recent anchor
+	// (e.g. "rfc3161:https://freetsa.org/tsr"). Empty when no anchors.
+	TSAIssuer string `yaml:"tsa_issuer,omitempty" json:"tsa_issuer,omitempty"`
+}
+
+// CapturedFlag is a hero-render entry for findings the engagement
+// resolved with a captured flag. Federal demos lead with this: the
+// "auspex captured HTB{...} at <time> with HMAC + RFC 3161 receipts"
+// punchline that NodeZero's marketing-blog GOAD claim cannot match.
+type CapturedFlag struct {
+	Value    string    `yaml:"value" json:"value"`
+	Asset    string    `yaml:"asset,omitempty" json:"asset,omitempty"`
+	Tool     string    `yaml:"tool,omitempty" json:"tool,omitempty"`
+	StepID   string    `yaml:"step_id,omitempty" json:"step_id,omitempty"`
+	Captured time.Time `yaml:"captured,omitempty" json:"captured,omitempty"`
 }
