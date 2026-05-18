@@ -1201,6 +1201,17 @@ func strategistRetryReminder() string {
 // strategistUserPrompt assembles the per-call dynamic content.
 func strategistUserPrompt(in ProposeInput) string {
 	var b strings.Builder
+
+	// v0.6 Reflexion: lessons distilled from prior failed attempts on
+	// this engagement land at the TOP of the prompt so the planner sees
+	// "what went wrong" before any new context. Severity-ranked
+	// (must_avoid > warn > note) by ReflexionBank.Render. Empty when
+	// no bank wired or no prior lessons recorded.
+	if in.ReflexionBlock != "" {
+		b.WriteString(in.ReflexionBlock)
+		b.WriteString("\n")
+	}
+
 	b.WriteString("engagement_id: ")
 	b.WriteString(in.EngagementID)
 

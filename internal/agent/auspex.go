@@ -100,6 +100,15 @@ type Runner struct {
 	// Strategist sees what was flagged and can correct. v0.6 Agent Lift
 	// Round 2 wiring; default-off preserves v0.5.3 behavior when unset.
 	Verifier *Verifier
+
+	// Reflexion, when non-nil, surfaces per-engagement lessons from
+	// prior failed attempts into every Propose call's user prompt.
+	// v0.6 Agent Lift Round 2: federally-defensible after-action-
+	// review shape applied to autonomous planning. Default nil =
+	// v0.5.3 behavior unchanged. The same bank is shared across
+	// engagements on a single control-plane process; per-engagement
+	// isolation lives inside the bank's internal map.
+	Reflexion *ReflexionBank
 }
 
 // HITLCallback receives the refused/escalated step and returns
@@ -752,9 +761,10 @@ func (r *Runner) emit(e RunEvent) {
 // Strategist responded.
 func (r *Runner) proposeWithVerifier(ctx context.Context, goal string, priorFindings []wrapper.Finding) (*Plan, error) {
 	in := ProposeInput{
-		EngagementID:  r.EngagementID,
-		Goal:          goal,
-		PriorFindings: priorFindings,
+		EngagementID:   r.EngagementID,
+		Goal:           goal,
+		PriorFindings:  priorFindings,
+		ReflexionBlock: r.renderReflexion(),
 	}
 	plan, err := r.Strategist.Propose(ctx, in)
 	if err != nil {
@@ -800,6 +810,16 @@ func (r *Runner) proposeWithVerifier(ctx context.Context, goal string, priorFind
 		return plan2, nil
 	}
 	return plan, nil
+}
+
+// renderReflexion returns the per-engagement lessons block prepended
+// to every Strategist user prompt. Empty string when no Reflexion bank
+// is wired or the bank has no lessons recorded for this engagement.
+func (r *Runner) renderReflexion() string {
+	if r.Reflexion == nil {
+		return ""
+	}
+	return r.Reflexion.Render(r.EngagementID)
 }
 
 // renderPlanForVerifier flattens the plan into a single text blob the
