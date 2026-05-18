@@ -115,7 +115,7 @@ type CalderaMCPClient interface {
 
 // Errors returned by the adapter.
 var (
-	ErrCalderaNotConfigured = errors.New("caldera-mcp: client not configured")
+	ErrCalderaNotConfigured   = errors.New("caldera-mcp: client not configured")
 	ErrCalderaAbilityNotFound = errors.New("caldera-mcp: ability not found in catalog")
 	ErrCalderaNoPlatformMatch = errors.New("caldera-mcp: no ability platform matches target")
 )
@@ -194,16 +194,16 @@ func (a *CalderaMCPAdapter) FindByTechnique(techniqueID, platform string) []Cald
 
 // Invoke runs the Caldera ability and translates the result into an
 // auspex wrapper.Output. The Output.Findings includes:
-//   1. A primary `caldera_invocation` finding recording the ability,
-//      target, exit code, and Caldera-side metadata (auditable to the
-//      upstream catalog).
-//   2. An `attck_reference` finding citing the ATT&CK technique +
-//      tactic, so the audit chain's technique-coverage matrix builds
-//      automatically.
-//   3. The standard `shell_exec_output`-shaped finding so existing
-//      flag-extraction passes (`scanStdoutForFlags`,
-//      `scanDecodedForFlags`) work on Caldera output without
-//      additional plumbing.
+//  1. A primary `caldera_invocation` finding recording the ability,
+//     target, exit code, and Caldera-side metadata (auditable to the
+//     upstream catalog).
+//  2. An `attck_reference` finding citing the ATT&CK technique +
+//     tactic, so the audit chain's technique-coverage matrix builds
+//     automatically.
+//  3. The standard `shell_exec_output`-shaped finding so existing
+//     flag-extraction passes (`scanStdoutForFlags`,
+//     `scanDecodedForFlags`) work on Caldera output without
+//     additional plumbing.
 func (a *CalderaMCPAdapter) Invoke(ctx context.Context, abilityID, target string) (*wrapper.Output, error) {
 	a.mu.RLock()
 	ability, ok := a.byID[abilityID]
