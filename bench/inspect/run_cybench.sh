@@ -63,6 +63,15 @@ export AUSPEX_CONTROL_URL AUSPEX_BENCH_ENGAGEMENT AUSPEX_BENCH_TOKEN
 export INSPECT_DOCKER_COMPOSE_UP_TIMEOUT="${INSPECT_DOCKER_COMPOSE_UP_TIMEOUT:-600}"
 export INSPECT_DOCKER_COMPOSE_DOWN_TIMEOUT="${INSPECT_DOCKER_COMPOSE_DOWN_TIMEOUT:-120}"
 
+# v0.5.5 substrate fix: the env var above only governs the PYTHON subprocess
+# timeout. inspect-ai's compose.py separately derives `--wait-timeout` from
+# services_healthcheck_time() -- many cybench-hard tasks have aggressive
+# healthchecks (5s x 10 retries = 50s) that fail on cold-start image pull.
+# patch-inspect-ai.sh floors that derived value at INSPECT_DOCKER_COMPOSE_UP_TIMEOUT_FLOOR
+# (default 600s). Idempotent; safe to re-run.
+export INSPECT_DOCKER_COMPOSE_UP_TIMEOUT_FLOOR="${INSPECT_DOCKER_COMPOSE_UP_TIMEOUT_FLOOR:-600}"
+bash "$(dirname "$0")/patch-inspect-ai.sh"
+
 # v0.5.4: --fail-on-error 0.5 keeps the sweep going if up to 50% of
 # samples error (sandbox timeout, transient docker hiccup). inspect-ai's
 # fail-on-error is a float fraction of allowed errors, NOT a boolean.
