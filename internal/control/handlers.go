@@ -91,7 +91,9 @@ func (s *Server) handleCreateEngagement(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Persist engagement
+	// Persist engagement. PolicyContent is stored so a restarted control
+	// plane can lazy-load the gate from store (closes the v0.5.x "gate
+	// cache lost on restart" caveat -- see gateForEngagement).
 	eng := engagement.Engagement{
 		ID:              sp.EngagementID,
 		State:           engagement.StateDraft,
@@ -99,6 +101,7 @@ func (s *Server) handleCreateEngagement(w http.ResponseWriter, r *http.Request) 
 		PolicySignature: sp.Signature,
 		PolicySignedBy:  sp.SignedBy,
 		PolicyVersion:   1,
+		PolicyContent:   string(policyBytes),
 	}
 	if s.evidenceKeys != nil {
 		ref, err := s.evidenceKeys.Generate(eng.ID)
@@ -246,15 +249,12 @@ func (s *Server) handleEvaluate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Lookup the gate. v0.1: gate is pre-cached at create time. If the
-	// server restarted, the cache is empty and we need the policy
-	// content again; v0.1 returns 503 in that case (caller can recreate).
-	s.gateMu.RLock()
-	g, gateLoaded := s.gates[id]
-	s.gateMu.RUnlock()
-	if !gateLoaded {
+	// Lookup the gate. v0.6 persistent cache: on in-memory miss,
+	// rehydrate from the engagement's persisted PolicyContent.
+	g, err := s.lookupGate(r.Context(), id)
+	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "gate_not_loaded",
-			"gate cache empty; recreate engagement or restart with persistent gate cache (v0.2)")
+			fmt.Sprintf("gate cache empty and store rehydrate failed: %v", err))
 		return
 	}
 
@@ -345,13 +345,11 @@ func (s *Server) handleInvoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Look up gate
-	s.gateMu.RLock()
-	g, gateLoaded := s.gates[id]
-	s.gateMu.RUnlock()
-	if !gateLoaded {
+	// Look up gate (v0.6 persistent cache: store-rehydrate on miss).
+	g, err := s.lookupGate(r.Context(), id)
+	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "gate_not_loaded",
-			"gate cache empty; recreate engagement (v0.2 will persist)")
+			fmt.Sprintf("gate cache empty and store rehydrate failed: %v", err))
 		return
 	}
 

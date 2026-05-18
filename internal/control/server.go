@@ -425,3 +425,49 @@ func (s *Server) gateFor(engagementID, policyContent string) (*gate.Gate, error)
 	s.gates[engagementID] = g
 	return g, nil
 }
+
+// lookupGate is the v0.6 persistent-gate-cache entry point used by every
+// /v1/engagements/{id}/{evaluate,invoke,run} handler. Two-tier lookup:
+//
+//  1. In-memory cache (s.gates) -- the fast path; gate built once per
+//     control-plane lifetime per engagement.
+//  2. Engagement store fallback -- on cache miss, look up the engagement
+//     record + its persisted PolicyContent, then rebuild + cache the gate.
+//     Closes the "gate cache lost on restart" caveat from v0.5.x: a
+//     restarted control plane no longer requires operators to re-POST
+//     every active engagement.
+//
+// Returns ErrGateNotLoaded when the engagement exists but its
+// PolicyContent is empty (predates the persistent-cache lifecycle) AND
+// the in-memory cache is empty. Callers surface this as a 503 with the
+// recovery-procedure message.
+func (s *Server) lookupGate(ctx context.Context, engagementID string) (*gate.Gate, error) {
+	s.gateMu.RLock()
+	g, ok := s.gates[engagementID]
+	s.gateMu.RUnlock()
+	if ok {
+		return g, nil
+	}
+
+	// Fall through to store. The engagement record's PolicyContent is
+	// the source of truth for the gate definition.
+	eng, err := s.store.Get(ctx, engagementID)
+	if err != nil {
+		return nil, fmt.Errorf("lookup engagement %s: %w", engagementID, err)
+	}
+	if eng == nil || eng.PolicyContent == "" {
+		// Either the engagement doesn't exist, or it predates persistent
+		// cache lifecycle. In both cases the caller should treat it the
+		// same: gate not loaded; recovery is to re-POST the policy.
+		return nil, ErrGateNotLoaded
+	}
+
+	// Rehydrate via gateFor (which handles the double-checked-lock
+	// caching). gateFor refuses concurrent loads via its write lock.
+	return s.gateFor(engagementID, eng.PolicyContent)
+}
+
+// ErrGateNotLoaded is returned by lookupGate when an engagement's gate
+// can't be produced from cache or store. The control-plane handlers
+// translate this into HTTP 503 gate_not_loaded.
+var ErrGateNotLoaded = errors.New("gate not loaded")
