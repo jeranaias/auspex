@@ -77,6 +77,16 @@ type ProposeInput struct {
 	// exploration: tech_detection of nginx 1.16 -> propose nuclei
 	// with nginx-1.x templates, etc.
 	PriorFindings []wrapper.Finding
+
+	// ReflexionBlock is a pre-rendered block of lessons-learned from
+	// prior failed attempts on this engagement. v0.6 Agent Lift
+	// Round 2: the Runner queries ReflexionBank.Render(engagementID)
+	// before each Propose and passes the result here. Empty string
+	// means "no prior lessons" (first attempt, no bank wired, or
+	// bank has no recorded lessons for this engagement). The
+	// Strategist prepends this to the user prompt so the planner
+	// sees "what went wrong last time" before drafting the new plan.
+	ReflexionBlock string
 }
 
 // CritiqueInput is the agent's view when re-planning after a refuse.
