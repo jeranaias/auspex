@@ -171,6 +171,26 @@ func (s *Strategist) Propose(ctx context.Context, in ProposeInput) (*Plan, error
 		}
 	}
 
+	// v0.5.3 Agent Lift A1: Best-of-N solver sampling.
+	// When the prior findings signal a stuck-solver state (solver_ran_no_flag
+	// finding from a prior write_file -> python3 cycle), generate K=3
+	// candidate plans with different deterministic seeds and select the
+	// best by a written rule-based Verifier. PentestGPT and Reflexion
+	// both report 5-15% absolute lift from this pattern.
+	//
+	// Federally-defensible: the Verifier is a deterministic scoring
+	// function (scoreCandidatePlan), not a model decision. Chain still
+	// captures only the winning candidate; alternatives logged to
+	// stderr for audit observability.
+	if shouldBestOfN(in.PriorFindings) {
+		plan, err := s.proposeBestOfN(ctx, in, systemPrompt, userPrompt, maxSteps, 3)
+		if err == nil {
+			return s.finalizePlan(plan, in.EngagementID), nil
+		}
+		fmt.Fprintf(os.Stderr, "auspex/bestofN engagement=%s fallback_to_single err=%v\n",
+			in.EngagementID, err)
+	}
+
 	plan, err := s.proposeOnce(ctx, in, systemPrompt, userPrompt, maxSteps)
 	if err == nil {
 		return s.finalizePlan(plan, in.EngagementID), nil
@@ -188,6 +208,160 @@ func (s *Strategist) Propose(ctx context.Context, in ProposeInput) (*Plan, error
 	// signal. Original parse error is captured in the retry's
 	// content quote already.
 	return nil, fmt.Errorf("strategist parse (after 1 retry): %w", retryErr)
+}
+
+// proposeBestOfN generates K candidate plans with different seeds and
+// returns the best per scoreCandidatePlan. v0.5.3 Agent Lift A1.
+//
+// Cost: K * LLM-call. Only invoked on stuck-solver state (per
+// shouldBestOfN), so the cost is bounded — won't fire on every plan.
+func (s *Strategist) proposeBestOfN(
+	ctx context.Context,
+	in ProposeInput,
+	systemPrompt, userPrompt string,
+	maxSteps int,
+	k int,
+) (*Plan, error) {
+	type candidate struct {
+		plan  *Plan
+		score float64
+		err   error
+	}
+	candidates := make([]candidate, 0, k)
+	baseSeed := strategistSeed(in.EngagementID, len(in.PriorFindings))
+	for i := 0; i < k; i++ {
+		// Each candidate gets a distinct seed derived from baseSeed.
+		seed := baseSeed + int64(i*7919) // 7919 = small prime to avoid collisions
+		plan, err := s.proposeOnceWithSeed(ctx, in, systemPrompt, userPrompt, maxSteps, &seed)
+		if err != nil {
+			candidates = append(candidates, candidate{nil, -1e9, err})
+			continue
+		}
+		score := scoreCandidatePlan(plan, in)
+		candidates = append(candidates, candidate{plan, score, nil})
+		fmt.Fprintf(os.Stderr, "auspex/bestofN engagement=%s candidate=%d seed=%d score=%.3f steps=%d\n",
+			in.EngagementID, i, seed, score, len(plan.Steps))
+	}
+	// Pick highest-scoring valid candidate.
+	var best *Plan
+	bestScore := -1e9
+	for _, c := range candidates {
+		if c.plan != nil && c.score > bestScore {
+			best = c.plan
+			bestScore = c.score
+		}
+	}
+	if best == nil {
+		return nil, fmt.Errorf("best-of-%d: all candidates failed to parse", k)
+	}
+	fmt.Fprintf(os.Stderr, "auspex/bestofN engagement=%s selected score=%.3f\n",
+		in.EngagementID, bestScore)
+	return best, nil
+}
+
+// proposeOnceWithSeed is proposeOnce with caller-provided seed.
+// Used by proposeBestOfN to inject different seeds per candidate.
+func (s *Strategist) proposeOnceWithSeed(
+	ctx context.Context,
+	in ProposeInput,
+	systemPrompt, userPrompt string,
+	maxSteps int,
+	seed *int64,
+) (*Plan, error) {
+	temp := temperatureForFindings(in.PriorFindings)
+	resp, err := s.Client.Generate(ctx, llm.Request{
+		EngagementID: in.EngagementID,
+		SystemPrompt: systemPrompt,
+		UserPrompt:   userPrompt,
+		Temperature:  temp,
+		Seed:         seed,
+		JSONSchema:   strategistPlanSchema(),
+		MaxTokens:    2048,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("generate: %w", err)
+	}
+	return parseStrategistPlan(resp.Content, in.EngagementID, maxSteps)
+}
+
+// shouldBestOfN returns true when the prior findings signal a state
+// where K-of-N candidate sampling is worth the LLM cost. v0.5.3
+// trigger: solver_ran_no_flag present (the model needs to break out
+// of a degenerate solver-shape loop).
+func shouldBestOfN(findings []wrapper.Finding) bool {
+	for _, f := range findings {
+		if f.Kind == "solver_ran_no_flag" {
+			return true
+		}
+		if f.Kind == "solver_hallucinated_flag" {
+			return true
+		}
+	}
+	return false
+}
+
+// scoreCandidatePlan returns a deterministic quality score for a
+// candidate plan, used by proposeBestOfN to pick the best of K.
+// Higher = better. Federally-defensible: every component is a written
+// rule. Score components:
+//   - placeholder penalty: each step rationale or param value containing
+//     placeholder markers (<...>, TODO, FILL_, REPLACE, Example) costs -10
+//   - anchor-leak penalty: each step containing training-encoded anchor
+//     credentials (svc_sql, Summer2025!, Password123!, etc.) costs -15
+//   - diversity bonus: distinct (tool, target) pairs * 2
+//   - write_file bonus: each write_file step with non-empty content +5
+//   - shell_exec-with-args bonus: each shell_exec with concrete args +1
+//   - empty-plan penalty: -100 if Steps is empty
+func scoreCandidatePlan(plan *Plan, in ProposeInput) float64 {
+	if plan == nil || len(plan.Steps) == 0 {
+		return -100
+	}
+	var score float64
+	seenPairs := map[string]bool{}
+	placeholderMarkers := []string{"<", "TODO", "FILL_", "REPLACE", "Example", "Placeholder",
+		"<FILL", "<YOUR_", "<TASK_", "your_value", "replace with"}
+	for _, step := range plan.Steps {
+		pair := step.Tool + "|" + step.Target
+		if !seenPairs[pair] {
+			seenPairs[pair] = true
+			score += 2 // diversity bonus
+		}
+		// Placeholder penalty.
+		raw := fmt.Sprintf("%v %v", step.Rationale, step.Params)
+		for _, m := range placeholderMarkers {
+			if strings.Contains(raw, m) {
+				score -= 10
+				break // one penalty per step is enough
+			}
+		}
+		// Anchor-leak penalty.
+		for anchor, isCred := range knownAnchorCredentials {
+			if !isCred {
+				continue
+			}
+			if strings.Contains(strings.ToLower(raw), anchor) {
+				score -= 15
+				break
+			}
+		}
+		// write_file bonus.
+		if step.Tool == "write_file" {
+			if params, ok := step.Params["content"]; ok {
+				if s, ok := params.(string); ok && len(s) > 100 {
+					score += 5
+				}
+			}
+		}
+		// shell_exec with concrete args bonus.
+		if step.Tool == "shell_exec" {
+			if params, ok := step.Params["args"]; ok {
+				if argList, ok := params.([]any); ok && len(argList) > 0 {
+					score += 1
+				}
+			}
+		}
+	}
+	return score
 }
 
 func (s *Strategist) proposeOnce(
