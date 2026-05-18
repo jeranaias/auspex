@@ -11,7 +11,7 @@ that eliminates the cybench-hard timeout-error class observed in
 v0.5.4.
 
 This release tag captures the state of `origin/main` after PRs
-#100-#107 (8 PRs) land on the v0.5.3-agent-lift-r1 base.
+#100-#109 (10 PRs) land on the v0.5.3-agent-lift-r1 base.
 
 ## What "Federal Edition" means
 
@@ -32,6 +32,7 @@ would raise during ATO:
 | Evidence keys on disk | Azure Key Vault HSM scaffold (FedRAMP High posture) |
 | No CHANGELOG | First CHANGELOG.md, Keep-a-Changelog format |
 | Cybench N=10 errored at 7/10 (substrate) | inspect-ai timeout floor patch — error class eliminated |
+| Gate cache lost on control-plane restart | Persistent gate cache via `engagement.policy_content` — rehydrates lazily |
 
 ## PRs in this release
 
@@ -45,6 +46,8 @@ would raise during ATO:
 | #105 | fix(bench): floor docker compose --wait-timeout at 600s | fix | LARGE — eliminates the 7-sample-error class on cybench-hard |
 | #106 | fix(bench): bake CYBENCH_ACKNOWLEDGE_RISKS + venv auto-activate | fix | SMALL — operator-ergonomics follow-up to #105 |
 | #107 | docs: CHANGELOG.md (Federal Edition v0.6 + history through v0.4.28) | docs | MEDIUM — auditable release-history surface |
+| #108 | docs: v0.6.0-rc1 Federal Edition release notes draft | docs | MEDIUM — operator-facing release artifact |
+| #109 | feat(control): persistent gate cache via engagement.PolicyContent | feat | LARGE — eliminates re-POST-on-restart operator burden |
 
 ## Capabilities delivered
 
@@ -210,15 +213,19 @@ VENV=/path/to/auspex/bench/inspect/venv bash bench/inspect/patch-inspect-ai.sh
 `run_cybench.sh` auto-invokes the patch on each run — safe to re-run
 (marker-comment idempotency).
 
-## Gate-cache caveat
+## Persistent gate cache (PR #109)
 
-The control-plane gate cache is in-memory. Restart of `auspex-control
-serve` loses every cached engagement gate; affected engagements must
-be re-`POST`ed to `/v1/engagements` (with `policy_path` or
-`policy_content`) to re-populate. The CHANGELOG entry for v0.6
-documents this; the operator playbook references the recovery procedure.
+PR #109 closes the "gate cache lost on restart" gap that v0.5.x left
+open. The signed policy YAML is now persisted in the engagement record
+(`engagement.policy_content` column, idempotently migrated). On
+`/evaluate` / `/invoke` / `/run` cache miss, `lookupGate` rehydrates
+from the store transparently. A restarted control plane therefore
+serves the next request correctly without operator action.
 
-A persistent gate-cache backed by sqlite is on the v0.7 backlog.
+Back-compat: engagements written before the migration have empty
+`PolicyContent` and continue to receive `gate_not_loaded` on cache miss
+until they are re-POSTed once (the legacy recovery procedure). Any
+engagement created on v0.6+ rehydrates automatically.
 
 ## Validation status at release-candidate time
 

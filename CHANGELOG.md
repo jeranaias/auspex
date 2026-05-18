@@ -13,6 +13,14 @@ code, not field results.
 ## [Unreleased] — Federal Edition v0.6 substrate
 
 ### Added
+- **`internal/control/server.go` — persistent gate cache** (PR #109).
+  Two-tier `lookupGate(ctx, id)` helper: in-memory cache fast path, then
+  store-lookup fallback that rebuilds the gate from a new
+  `engagement.policy_content` column. Closes the "gate cache lost on
+  restart" caveat: a restarted control plane no longer requires
+  operators to re-POST every active engagement. Idempotent migration;
+  rows written before the column existed surface `ErrGateNotLoaded` on
+  cache miss and follow the legacy recovery procedure.
 - **`cmd/auspex-bundle`** — federal-AO-grade demo-bundle automator
   (PR #101). One run emits `chain.jsonl`, `audit-verify.txt`,
   `engagement.json`, `policy.signed.yaml`, Markdown + HTML reports,
