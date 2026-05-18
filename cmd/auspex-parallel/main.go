@@ -274,11 +274,25 @@ func loadManifest(path string) (*Manifest, error) {
 
 // campaignRunner holds the shared HTTP machinery so individual workers
 // don't redo client setup per call.
+//
+// stderrMu serializes writes to stderr. Workers run in their own
+// goroutines and otherwise race on a non-thread-safe writer (tests
+// inject strings.Builder; production stderr is os.Stderr which IS
+// thread-safe for write but custom writers may not be).
 type campaignRunner struct {
 	client     *http.Client
 	controlURL string
 	token      string
 	stderr     io.Writer
+	stderrMu   sync.Mutex
+}
+
+// logf is the serialized fmt.Fprintf wrapper. All worker-side stderr
+// writes go through this to keep concurrent runs race-free.
+func (c *campaignRunner) logf(format string, args ...any) {
+	c.stderrMu.Lock()
+	defer c.stderrMu.Unlock()
+	fmt.Fprintf(c.stderr, format, args...)
 }
 
 // runOne fires one /run request and translates the JSON response into a
@@ -317,13 +331,13 @@ func (c *campaignRunner) runOne(ctx context.Context, spec EngagementSpec, worker
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
 
-	fmt.Fprintf(c.stderr, "  [worker %d] -> %s\n", workerID, spec.EngagementID)
+	c.logf("  [worker %d] -> %s\n", workerID, spec.EngagementID)
 	resp, err := c.client.Do(req)
 	if err != nil {
 		r.ErrorBody = fmt.Sprintf("http: %v", err)
 		r.CompletedAt = time.Now().UTC()
 		r.DurationMS = r.CompletedAt.Sub(start).Milliseconds()
-		fmt.Fprintf(c.stderr, "  [worker %d] x %s: %v\n", workerID, spec.EngagementID, err)
+		c.logf("  [worker %d] x %s: %v\n", workerID, spec.EngagementID, err)
 		return r
 	}
 	defer resp.Body.Close() //nolint:errcheck
@@ -355,7 +369,7 @@ func (c *campaignRunner) runOne(ctx context.Context, spec EngagementSpec, worker
 	}
 	r.CompletedAt = time.Now().UTC()
 	r.DurationMS = r.CompletedAt.Sub(start).Milliseconds()
-	fmt.Fprintf(c.stderr, "  [worker %d] < %s status=%d %dms\n",
+	c.logf("  [worker %d] < %s status=%d %dms\n",
 		workerID, spec.EngagementID, r.HTTPStatus, r.DurationMS)
 	return r
 }
