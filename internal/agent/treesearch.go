@@ -218,7 +218,7 @@ func TreeSearch(
 	return &TreeSearchResult{Best: best, Nodes: all, Pruned: pruned}, nil
 }
 
-// staticExpander is a deterministic in-memory Expander used by tests
+// StaticExpander is a deterministic in-memory Expander used by tests
 // and by the v0.6 scaffold-mode integration (no LLM round-trip per
 // node). Stores precomputed expansions keyed on parent.PlanFragment;
 // missing keys return empty.
@@ -227,8 +227,8 @@ func TreeSearch(
 // Useful for deterministic regression tests + benchmarks of the search
 // algorithm itself (independent of LLM nondeterminism).
 type StaticExpander struct {
-	mu          sync.RWMutex
-	expansions  map[string][]string
+	mu         sync.RWMutex
+	expansions map[string][]string
 }
 
 // NewStaticExpander returns a deterministic expander. expansions maps

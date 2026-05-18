@@ -121,10 +121,10 @@ func LoadKeywordRetrieverFiltered(path string, excludeContains []string) (*Keywo
 	}
 
 	r := &KeywordRetriever{
-		docFreq:           map[string]int{},
-		k1:                1.5,
-		b:                 0.75,
-		excludePatterns:   patterns,
+		docFreq:         map[string]int{},
+		k1:              1.5,
+		b:               0.75,
+		excludePatterns: patterns,
 	}
 
 	scanner := bufio.NewScanner(f)

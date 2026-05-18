@@ -21,10 +21,10 @@ var _ = ed25519.PublicKeySize // silence unused import linter (used via Generate
 // We only care that the anchor loop calls it once per tick per active
 // engagement.
 type fakeTSA struct {
-	mu       sync.Mutex
-	issuer   string
-	signs    int
-	digests  [][]byte
+	mu      sync.Mutex
+	issuer  string
+	signs   int
+	digests [][]byte
 }
 
 func newFakeTSA() *fakeTSA {

@@ -18,13 +18,13 @@ type Report struct {
 	GeneratedAt   time.Time `yaml:"generated_at" json:"generated_at"`
 	GeneratedBy   string    `yaml:"generated_by,omitempty" json:"generated_by,omitempty"`
 
-	Engagement     EngagementSummary   `yaml:"engagement" json:"engagement"`
-	StateTimeline  []StateTransition   `yaml:"state_timeline" json:"state_timeline"`
-	GateActivity   GateActivitySummary `yaml:"gate_activity" json:"gate_activity"`
-	Invocations    []InvocationSummary `yaml:"invocations" json:"invocations"`
-	Findings       []FindingSummary    `yaml:"findings" json:"findings"`
-	AuditChain     AuditChainSummary   `yaml:"audit_chain" json:"audit_chain"`
-	CapturedFlags  []CapturedFlag      `yaml:"captured_flags,omitempty" json:"captured_flags,omitempty"`
+	Engagement    EngagementSummary   `yaml:"engagement" json:"engagement"`
+	StateTimeline []StateTransition   `yaml:"state_timeline" json:"state_timeline"`
+	GateActivity  GateActivitySummary `yaml:"gate_activity" json:"gate_activity"`
+	Invocations   []InvocationSummary `yaml:"invocations" json:"invocations"`
+	Findings      []FindingSummary    `yaml:"findings" json:"findings"`
+	AuditChain    AuditChainSummary   `yaml:"audit_chain" json:"audit_chain"`
+	CapturedFlags []CapturedFlag      `yaml:"captured_flags,omitempty" json:"captured_flags,omitempty"`
 
 	// Narrative is the Mercury-generated prose bundle. Optional;
 	// reports built without an agent run leave it nil and the
