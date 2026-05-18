@@ -88,6 +88,23 @@ type Server struct {
 	// "cc0", "mit"] to keep AO-reviewable provenance only.
 	ragLicenseAllowlist []string
 
+	// tsa, when set, drives the per-engagement audit-chain anchor
+	// goroutine. nil disables auto-anchoring (operators can still
+	// stamp post-engagement via auspex-audit anchor).
+	tsa audit.TSA
+
+	// tsaAnchorInterval is how often anchorLoop stamps each active
+	// engagement's chain head when tsa is non-nil.
+	tsaAnchorInterval time.Duration
+
+	// anchorStop signals the auto-anchor goroutine to terminate
+	// during graceful shutdown. Buffered? No -- close() is the
+	// signal; recv on a closed channel always succeeds.
+	anchorStop chan struct{}
+
+	// anchorWG tracks active anchor goroutines for graceful shutdown.
+	anchorWG sync.WaitGroup
+
 	logger *log.Logger
 }
 
@@ -150,6 +167,23 @@ type ServerConfig struct {
 	// licenses may surface into the engagement chain. Empty (any).
 	RAGLicenseAllowlist []string
 
+	// TSA (optional) is the timestamp authority used for periodic
+	// audit-chain anchoring during active engagements. When set, the
+	// server runs a per-engagement anchor goroutine that stamps the
+	// chain head every TSAAnchorInterval. nil disables auto-anchoring
+	// (operators can still anchor post-engagement via auspex-audit).
+	//
+	// Federally-defensible: RFC 3161 anchoring proves no entries
+	// existed before the stamp without TSA complicity -- the legally-
+	// defensible chain primitive federal AOs ask about (per
+	// docs/HARMBENCH-RATIONALE.md three-question framing).
+	TSA audit.TSA
+
+	// TSAAnchorInterval is how often to stamp the chain head when TSA
+	// is set. Defaults to 60 seconds when TSA is non-nil + interval
+	// is zero. Set to 0 with non-nil TSA = use the default.
+	TSAAnchorInterval time.Duration
+
 	// Logger; defaults to stderr.
 	Logger *log.Logger
 }
@@ -168,6 +202,10 @@ func New(cfg ServerConfig) (*Server, error) {
 	if cfg.Logger == nil {
 		cfg.Logger = log.Default()
 	}
+	// Default TSA anchor interval = 60s when TSA is set + interval is zero.
+	if cfg.TSA != nil && cfg.TSAAnchorInterval == 0 {
+		cfg.TSAAnchorInterval = 60 * time.Second
+	}
 	return &Server{
 		cfg:                 cfg,
 		store:               cfg.EngagementStore,
@@ -184,6 +222,9 @@ func New(cfg ServerConfig) (*Server, error) {
 		llmClient:           cfg.LLMClient,
 		ragRetriever:        cfg.RAGRetriever,
 		ragLicenseAllowlist: cfg.RAGLicenseAllowlist,
+		tsa:                 cfg.TSA,
+		tsaAnchorInterval:   cfg.TSAAnchorInterval,
+		anchorStop:          make(chan struct{}),
 		logger:              cfg.Logger,
 	}, nil
 }

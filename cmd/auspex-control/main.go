@@ -32,6 +32,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
@@ -147,6 +148,18 @@ func newServeCmd() *cobra.Command {
 			"from pulling the agent toward training-substrate values when running "+
 			"against a novel target. The excluded-record count + patterns are "+
 			"emitted in the control-plane startup log for AO replay audit.")
+	tsaURL := cmd.Flags().String("tsa-url", "",
+		"v0.6 Phase 2 Federal Edition: RFC 3161 HTTP TSA endpoint. When "+
+			"set, the control plane runs a periodic per-engagement anchor "+
+			"goroutine that stamps each active engagement's audit chain "+
+			"head every --tsa-anchor-interval. FreeTSA, DigiCert, Sectigo, "+
+			"and EJBCA-backed enterprise TSAs all work. Empty disables "+
+			"auto-anchoring (operators can still anchor post-engagement "+
+			"via auspex-audit anchor --tsa-url).")
+	tsaAnchorInterval := cmd.Flags().Duration("tsa-anchor-interval", 60*time.Second,
+		"Auto-anchor cadence. Default 60s. Federal AOs typically want this "+
+			"<= 300s so the chain head is never more than ~5 minutes from a "+
+			"TSA stamp. Has no effect when --tsa-url is empty.")
 
 	_ = cmd.MarkFlagRequired("operator-pubkey")
 	_ = cmd.MarkFlagRequired("auth-tokens")
@@ -283,6 +296,16 @@ func newServeCmd() *cobra.Command {
 			fmt.Fprintf(os.Stderr, "  rag: %s\n", kr.Stats())
 		}
 
+		// v0.6 Phase 2 Federal Edition: RFC 3161 HTTP TSA. When --tsa-url
+		// is set, the control plane runs a periodic anchor goroutine
+		// that stamps every active engagement's chain head, providing
+		// legally-defensible audit-trail evidence (chain head existed
+		// at TSA-stamped time without TSA complicity).
+		var tsaImpl audit.TSA
+		if *tsaURL != "" {
+			tsaImpl = &audit.HTTPTSA{URL: *tsaURL}
+		}
+
 		srv, err := control.New(control.ServerConfig{
 			EngagementStore:     store,
 			AuditRegistry:       auditReg,
@@ -297,10 +320,19 @@ func newServeCmd() *cobra.Command {
 			LLMClient:           llmClient,
 			RAGRetriever:        ragRetriever,
 			RAGLicenseAllowlist: *ragLicenseAllow,
+			TSA:                 tsaImpl,
+			TSAAnchorInterval:   *tsaAnchorInterval,
 			Logger:              log.New(os.Stderr, "auspex-control ", log.LstdFlags),
 		})
 		if err != nil {
 			return fmt.Errorf("server: %w", err)
+		}
+
+		// Start RFC 3161 anchor goroutine if TSA configured.
+		anchorCtx, cancelAnchor := context.WithCancel(context.Background())
+		defer cancelAnchor()
+		if tsaImpl != nil {
+			go srv.RunAnchorLoop(anchorCtx)
 		}
 
 		s := &http.Server{
@@ -319,6 +351,11 @@ func newServeCmd() *cobra.Command {
 			"auspex-control %s listening on %s\n  store: %s\n  audit (%s): %s\n  operator pubkey: %s\n  approvers: %d\n  auth tokens: %d\n",
 			Version, *listen, *storePath, auditMode, auditDesc,
 			*operatorPubPath, len(approverKeys), len(authTokens))
+		if tsaImpl != nil {
+			fmt.Fprintf(cmd.OutOrStdout(),
+				"  tsa: %s interval=%s (RFC 3161 anchoring active)\n",
+				tsaImpl.Issuer(), *tsaAnchorInterval)
+		}
 
 		if *tlsCert != "" && *tlsKey != "" {
 			return s.ListenAndServeTLS(*tlsCert, *tlsKey)
