@@ -124,6 +124,9 @@ func (s *Server) handleRunEngagement(w http.ResponseWriter, r *http.Request) {
 		Client:                    s.llmClient,
 		Retriever:                 s.ragRetriever,
 		RetrieverLicenseAllowlist: s.ragLicenseAllowlist,
+		// v0.6 Agent Lift Round 2: tree-search fallback when Best-of-N
+		// produces a low-scoring plan. Opt-in via ServerConfig flag.
+		UseTreeSearch: s.enableTreeSearch,
 	}
 	mercury := &agent.Mercury{Client: s.llmClient}
 
@@ -140,6 +143,10 @@ func (s *Server) handleRunEngagement(w http.ResponseWriter, r *http.Request) {
 		AmendmentProposedAt: eng.StateChangedAt,
 		MaxReplans:          maxReplans,
 		SandboxContainer:    req.SandboxContainer,
+		// v0.6 Agent Lift Round 2 wiring. Both nil-safe: Runner falls
+		// back to v0.5.3 behavior when these are nil.
+		Verifier:  s.buildVerifier(),
+		Reflexion: s.reflexionBank,
 	}
 
 	wantsSSE := strings.Contains(r.Header.Get("Accept"), "text/event-stream")
