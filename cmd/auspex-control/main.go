@@ -161,6 +161,26 @@ func newServeCmd() *cobra.Command {
 			"<= 300s so the chain head is never more than ~5 minutes from a "+
 			"TSA stamp. Has no effect when --tsa-url is empty.")
 
+	// v0.6 Agent Lift Round 2 opt-in toggles. All default-off so v0.5.3
+	// reproducibility is preserved; enable individually for benchmark
+	// A/B or production deployment.
+	enableTreeSearch := cmd.Flags().Bool("enable-treesearch", false,
+		"v0.6 Agent Lift Round 2: enable tree-search fallback in the "+
+			"Strategist. Fires when Best-of-N's winning candidate scores "+
+			"below TreeSearchScoreFloor (-5 default). Bounded to ~13 LLM "+
+			"calls per Propose. Default off.")
+	enableVerifier := cmd.Flags().Bool("enable-verifier", false,
+		"v0.6 Agent Lift Round 2: enable pre-execution Verifier review "+
+			"of every Strategist plan. Default chain: PlaceholderTokenCheck "+
+			"(catches `<credential>`-shape hallucinations before they hit "+
+			"a wrapper). Blocking issues trigger a single re-plan. Default off.")
+	enableReflexion := cmd.Flags().Bool("enable-reflexion", false,
+		"v0.6 Agent Lift Round 2: enable per-engagement Reflexion bank. "+
+			"Lessons from prior failed attempts surface at the top of every "+
+			"Strategist user prompt. Bank is in-memory + shared across all "+
+			"engagements on this control plane (per-engagement isolation "+
+			"lives inside the bank). Default off.")
+
 	_ = cmd.MarkFlagRequired("operator-pubkey")
 	_ = cmd.MarkFlagRequired("auth-tokens")
 
@@ -322,6 +342,9 @@ func newServeCmd() *cobra.Command {
 			RAGLicenseAllowlist: *ragLicenseAllow,
 			TSA:                 tsaImpl,
 			TSAAnchorInterval:   *tsaAnchorInterval,
+			EnableTreeSearch:    *enableTreeSearch,
+			EnableVerifier:      *enableVerifier,
+			EnableReflexion:     *enableReflexion,
 			Logger:              log.New(os.Stderr, "auspex-control ", log.LstdFlags),
 		})
 		if err != nil {
