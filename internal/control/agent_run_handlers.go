@@ -104,12 +104,13 @@ func (s *Server) handleRunEngagement(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.gateMu.RLock()
-	g, gateLoaded := s.gates[id]
-	s.gateMu.RUnlock()
-	if !gateLoaded {
+	// v0.6 persistent gate cache: on in-memory miss, rehydrate from the
+	// engagement's persisted PolicyContent (closes the "gate cache lost
+	// on restart" caveat).
+	g, err := s.lookupGate(r.Context(), id)
+	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "gate_not_loaded",
-			"gate cache empty; recreate engagement")
+			fmt.Sprintf("gate cache empty and store rehydrate failed: %v", err))
 		return
 	}
 

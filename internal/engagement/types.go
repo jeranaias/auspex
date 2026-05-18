@@ -65,9 +65,19 @@ type Engagement struct {
 	PolicySignature string // ed25519:<base64url> signature
 	PolicySignedBy  string // operator identifier
 	PolicyVersion   int    // increments on amendments
-	CreatedAt       time.Time
-	StateChangedAt  time.Time
-	Metadata        map[string]string
+
+	// PolicyContent is the YAML serialization of the signed signet
+	// policy, persisted at engagement creation. Lets the control plane
+	// rebuild its in-memory gate cache after a restart without requiring
+	// operators to re-POST every active engagement (closes the "gate
+	// cache lost on restart" caveat in v0.5.x). Empty for engagements
+	// created before the persistent-cache lifecycle was wired -- they
+	// continue to hit the in-memory cache only.
+	PolicyContent string
+
+	CreatedAt      time.Time
+	StateChangedAt time.Time
+	Metadata       map[string]string
 
 	// EvidenceKeyRef is an opaque reference to the per-engagement
 	// evidence-bundle encryption key, generated at engagement creation
