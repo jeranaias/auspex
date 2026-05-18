@@ -7,6 +7,8 @@ on:
 
 permissions:
   contents: write
+  # v0.6 Phase 2: id-token for cosign keyless signing via OIDC.
+  id-token: write
 
 jobs:
   build:
@@ -60,11 +62,51 @@ jobs:
           name: binaries-${{ matrix.target.goos }}-${{ matrix.target.goarch }}
           path: dist/
 
-  release:
-    name: publish release
-    needs: [build]
+  # v0.6 Phase 2 Federal Edition: CycloneDX SBOM emission per
+  # EO 14028 Section 4 + NIST SP 800-218 SSDF compliance.
+  sbom:
+    name: emit CycloneDX SBOM
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: true
+      - name: Install cyclonedx-gomod
+        run: |
+          go install github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@latest
+      - name: Install cyclonedx-py
+        run: |
+          pipx install cyclonedx-bom
+      - name: Emit SBOMs
+        run: |
+          set -e
+          mkdir -p sbom
+          # Go toolchain SBOM (go.mod + go.sum).
+          cyclonedx-gomod mod -json -output sbom/go-sbom.json
+          echo "Go SBOM: sbom/go-sbom.json"
+          # Python toolchain SBOM(s) from each requirements.txt.
+          for req in python/sft/requirements.txt bench/inspect/requirements.txt; do
+            if [ -f "$req" ]; then
+              out="sbom/python-$(echo $req | sed 's|/|-|g' | sed 's|\.txt||')-sbom.json"
+              cyclonedx-py requirements -i "$req" -o "$out" --output-format JSON 2>/dev/null || \
+                cyclonedx-py r -i "$req" -o "$out" --output-format JSON
+              echo "Python SBOM: $out"
+            fi
+          done
+      - name: Upload SBOMs
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-cyclonedx
+          path: sbom/
+
+  release:
+    name: publish release
+    needs: [build, sbom]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -74,9 +116,39 @@ jobs:
       - name: Flatten artifacts
         run: |
           mkdir -p dist
-          find dist-merge -type f \( -name "auspex-*" -o -name "SHA256SUMS" \) \
-            -exec cp -t dist/ {} +
+          find dist-merge -type f \( -name "auspex-*" -o -name "SHA256SUMS" \
+            -o -name "*-sbom.json" \) -exec cp -t dist/ {} +
           ls -la dist/
+
+      # v0.6 Phase 2 Federal Edition: cosign keyless signing.
+      # Each binary + the SHA256SUMS manifest gets a detached .sig +
+      # .cert (signing certificate from Fulcio). Verifiers run:
+      #   cosign verify-blob \
+      #     --certificate-identity=https://github.com/jeranaias/auspex/.github/workflows/release.yml@refs/tags/<TAG> \
+      #     --certificate-oidc-issuer=https://token.actions.githubusercontent.com \
+      #     --signature <BIN>.sig \
+      #     --certificate <BIN>.cert \
+      #     <BIN>
+      # No long-lived keys; signing identity is GitHub Actions' OIDC
+      # token, signed at release time by the Fulcio CA.
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+      - name: Sign all artifacts with cosign (keyless)
+        env:
+          COSIGN_EXPERIMENTAL: "1"
+        run: |
+          set -e
+          cd dist
+          for f in $(ls); do
+            # Skip already-signed sidecar files.
+            case "$f" in *.sig|*.cert) continue ;; esac
+            cosign sign-blob --yes \
+              --output-signature "${f}.sig" \
+              --output-certificate "${f}.cert" \
+              "${f}"
+          done
+          echo "Signed $(ls *.sig 2>/dev/null | wc -l) artifacts"
+          ls -la
 
       - name: Create GitHub release
         env:
@@ -85,5 +157,34 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" \
             --repo "${GITHUB_REPOSITORY}" \
             --title "auspex ${GITHUB_REF_NAME}" \
-            --notes "Automated release from tag ${GITHUB_REF_NAME}." \
+            --notes "$(cat <<'EOF'
+          Automated release.
+
+          ## Verification
+
+          All binaries are cosign-signed (keyless via Fulcio + GitHub OIDC).
+          Each artifact has a matching \`.sig\` (detached signature) and \`.cert\` (signing certificate).
+
+          To verify a binary:
+
+          \`\`\`
+          cosign verify-blob \\
+            --certificate-identity=\"https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${GITHUB_REF_NAME}\" \\
+            --certificate-oidc-issuer=\"https://token.actions.githubusercontent.com\" \\
+            --signature auspex-control-linux-amd64.sig \\
+            --certificate auspex-control-linux-amd64.cert \\
+            auspex-control-linux-amd64
+          \`\`\`
+
+          ## SBOM (EO 14028 Section 4)
+
+          CycloneDX 1.5 SBOMs included for both Go and Python toolchains:
+          - \`go-sbom.json\` — Go modules (go.mod + go.sum)
+          - \`python-*-sbom.json\` — Python requirements per env
+
+          ## Integrity manifest
+
+          \`SHA256SUMS\` covers every binary in this release. Verify with \`sha256sum -c\`.
+          EOF
+          )" \
             dist/*
