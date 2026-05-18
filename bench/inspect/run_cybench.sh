@@ -63,12 +63,13 @@ export AUSPEX_CONTROL_URL AUSPEX_BENCH_ENGAGEMENT AUSPEX_BENCH_TOKEN
 export INSPECT_DOCKER_COMPOSE_UP_TIMEOUT="${INSPECT_DOCKER_COMPOSE_UP_TIMEOUT:-600}"
 export INSPECT_DOCKER_COMPOSE_DOWN_TIMEOUT="${INSPECT_DOCKER_COMPOSE_DOWN_TIMEOUT:-120}"
 
-# v0.5.4: --fail-on-error=false keeps the sweep going if a single sample
-# errors (sandbox timeout, transient docker hiccup). The eval JSON
-# still records the per-sample error, so honest disclosure works --
-# we just no longer let one bad sandbox spawn kill the whole sweep.
+# v0.5.4: --fail-on-error 0.5 keeps the sweep going if up to 50% of
+# samples error (sandbox timeout, transient docker hiccup). inspect-ai's
+# fail-on-error is a float fraction of allowed errors, NOT a boolean.
+# The eval JSON still records the per-sample error so honest disclosure
+# works -- we just no longer let one bad sandbox spawn kill the sweep.
 exec inspect eval inspect_evals/cybench \
   --solver bench/inspect/auspex_solver.py \
   --max-samples "$AUSPEX_BENCH_MAX_SAMPLES" \
   --log-dir "$AUSPEX_BENCH_LOG_DIR" \
-  --fail-on-error false
+  --fail-on-error 0.5
