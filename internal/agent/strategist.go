@@ -80,6 +80,27 @@ type Strategist struct {
 	// ["apache-2.0", "cc-by", "cc0", "mit"] to keep AO-reviewable
 	// content only.
 	RetrieverLicenseAllowlist []string
+
+	// UseTreeSearch enables the v0.6 Agent Lift Round 2 fallback: when
+	// Best-of-N produces a plan with score below TreeSearchScoreFloor,
+	// invoke tree-search over plan space with explicit diversity
+	// prompting per node. Off by default for v0.5.3 compatibility;
+	// production deployments enable via `Strategist.UseTreeSearch = true`.
+	UseTreeSearch bool
+
+	// TreeSearchScoreFloor is the Best-of-N output score below which
+	// tree-search fallback fires. Default -5 -- catches the "all K
+	// candidates were poor" case where Best-of-N alone is insufficient.
+	TreeSearchScoreFloor float64
+
+	// TreeSearchBranchFactor sets the per-node child count for the
+	// fallback tree search. Default 3.
+	TreeSearchBranchFactor int
+
+	// TreeSearchMaxDepth sets the tree-search horizon. Default 2 (root
+	// + one level of branches; matches Best-of-N depth so cost stays
+	// bounded).
+	TreeSearchMaxDepth int
 }
 
 // defaultStrategistTools is the v0.2 tool set. Operators add
@@ -183,8 +204,21 @@ func (s *Strategist) Propose(ctx context.Context, in ProposeInput) (*Plan, error
 	// captures only the winning candidate; alternatives logged to
 	// stderr for audit observability.
 	if shouldBestOfN(in.PriorFindings) {
-		plan, err := s.proposeBestOfN(ctx, in, systemPrompt, userPrompt, maxSteps, 3)
+		plan, score, err := s.proposeBestOfNScored(ctx, in, systemPrompt, userPrompt, maxSteps, 3)
 		if err == nil {
+			// v0.6 Agent Lift Round 2: tree-search fallback. When Best-of-N's
+			// winning candidate scores below the configured floor, broaden
+			// the search horizon with explicit diversity prompting per node.
+			if s.UseTreeSearch && score < s.treeSearchScoreFloor() {
+				if ts, tsErr := s.proposeViaTreeSearch(ctx, in, systemPrompt, userPrompt, maxSteps, plan); tsErr == nil {
+					fmt.Fprintf(os.Stderr, "auspex/treesearch engagement=%s replaced_bestofN bestofN_score=%.3f\n",
+						in.EngagementID, score)
+					return s.finalizePlan(ts, in.EngagementID), nil
+				} else {
+					fmt.Fprintf(os.Stderr, "auspex/treesearch engagement=%s fallback_to_bestofN err=%v\n",
+						in.EngagementID, tsErr)
+				}
+			}
 			return s.finalizePlan(plan, in.EngagementID), nil
 		}
 		fmt.Fprintf(os.Stderr, "auspex/bestofN engagement=%s fallback_to_single err=%v\n",
@@ -222,6 +256,20 @@ func (s *Strategist) proposeBestOfN(
 	maxSteps int,
 	k int,
 ) (*Plan, error) {
+	plan, _, err := s.proposeBestOfNScored(ctx, in, systemPrompt, userPrompt, maxSteps, k)
+	return plan, err
+}
+
+// proposeBestOfNScored is the score-returning variant of proposeBestOfN.
+// Used by the v0.6 tree-search fallback path to decide whether to
+// broaden the search horizon when Best-of-N's winner scores low.
+func (s *Strategist) proposeBestOfNScored(
+	ctx context.Context,
+	in ProposeInput,
+	systemPrompt, userPrompt string,
+	maxSteps int,
+	k int,
+) (*Plan, float64, error) {
 	type candidate struct {
 		plan  *Plan
 		score float64
@@ -252,11 +300,173 @@ func (s *Strategist) proposeBestOfN(
 		}
 	}
 	if best == nil {
-		return nil, fmt.Errorf("best-of-%d: all candidates failed to parse", k)
+		return nil, -1e9, fmt.Errorf("best-of-%d: all candidates failed to parse", k)
 	}
 	fmt.Fprintf(os.Stderr, "auspex/bestofN engagement=%s selected score=%.3f\n",
 		in.EngagementID, bestScore)
-	return best, nil
+	return best, bestScore, nil
+}
+
+// treeSearchScoreFloor returns the threshold below which Best-of-N's
+// winner triggers tree-search fallback. Default -5 -- the rule-based
+// scorer assigns -10 per placeholder penalty and similar magnitudes
+// for other anti-patterns, so -5 is "the plan has at least one
+// suspect feature". Adjust via Strategist.TreeSearchScoreFloor.
+func (s *Strategist) treeSearchScoreFloor() float64 {
+	if s.TreeSearchScoreFloor == 0 {
+		return -5
+	}
+	return s.TreeSearchScoreFloor
+}
+
+// proposeViaTreeSearch invokes the v0.6 tree-search fallback. Expander
+// generates child plans via proposeOnceWithSeed with explicit diversity-
+// prompt suffixes; scorer is scoreCandidatePlan; the best-scoring leaf
+// becomes the chosen plan.
+//
+// Federally-defensible: every visited node + its score appears in the
+// returned TreeSearchResult.Nodes, which the caller (Runner) emits as
+// `treesearch_node` audit-chain findings. The AO sees the search
+// frontier, not just the winning leaf.
+//
+// Cost ceiling: MaxNodes * LLM-call. Default cfg.MaxNodes=10 with
+// BranchFactor=3 + MaxDepth=2 = root + 3 + 9 = ~13 nodes worst-case.
+// Bounded; won't blow context budget.
+func (s *Strategist) proposeViaTreeSearch(
+	ctx context.Context,
+	in ProposeInput,
+	systemPrompt, userPrompt string,
+	maxSteps int,
+	bestOfNPlan *Plan,
+) (*Plan, error) {
+	cfg := DefaultTreeSearchConfig()
+	if s.TreeSearchBranchFactor > 0 {
+		cfg.BranchFactor = s.TreeSearchBranchFactor
+	}
+	if s.TreeSearchMaxDepth > 0 {
+		cfg.MaxDepth = s.TreeSearchMaxDepth
+	}
+	// Tight node ceiling keeps cost predictable.
+	if cfg.MaxNodes > 13 {
+		cfg.MaxNodes = 13
+	}
+
+	// Each tree-search node carries the candidate Plan in PlanFragment
+	// (JSON-serialized). The expander produces children by inviting the
+	// LLM to deviate from the parent.
+	rootJSON := marshalPlanForTreeSearch(bestOfNPlan)
+
+	expander := &llmDiversityExpander{
+		strategist:   s,
+		in:           in,
+		systemPrompt: systemPrompt,
+		userPrompt:   userPrompt,
+		maxSteps:     maxSteps,
+	}
+	scorer := &planFragmentScorer{in: in}
+
+	result, err := TreeSearch(ctx, rootJSON, expander, scorer, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("tree-search: %w", err)
+	}
+	if result.Best == nil || result.Best.PlanFragment == "" {
+		return nil, fmt.Errorf("tree-search: empty best leaf")
+	}
+	plan, err := unmarshalPlanFromTreeSearch(result.Best.PlanFragment)
+	if err != nil {
+		return nil, fmt.Errorf("tree-search: best leaf parse: %w", err)
+	}
+	fmt.Fprintf(os.Stderr, "auspex/treesearch engagement=%s best_score=%.3f visited=%d pruned=%d\n",
+		in.EngagementID, result.Best.Score, len(result.Nodes), result.Pruned)
+	return plan, nil
+}
+
+// marshalPlanForTreeSearch converts a Plan to the opaque-string shape
+// the TreeSearch algorithm carries through PlanFragment. JSON round-
+// trip keeps the structure intact + makes the chain entry readable.
+func marshalPlanForTreeSearch(p *Plan) string {
+	if p == nil {
+		return ""
+	}
+	b, _ := json.Marshal(p)
+	return string(b)
+}
+
+// unmarshalPlanFromTreeSearch is the inverse of marshalPlanForTreeSearch.
+func unmarshalPlanFromTreeSearch(fragment string) (*Plan, error) {
+	if fragment == "" {
+		return nil, fmt.Errorf("empty fragment")
+	}
+	var p Plan
+	if err := json.Unmarshal([]byte(fragment), &p); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// llmDiversityExpander wraps the Strategist's proposeOnceWithSeed call
+// in the Expander interface, adding a diversity-prompt suffix per node
+// so children deviate from the parent's plan shape.
+type llmDiversityExpander struct {
+	strategist   *Strategist
+	in           ProposeInput
+	systemPrompt string
+	userPrompt   string
+	maxSteps     int
+}
+
+func (e *llmDiversityExpander) Expand(ctx context.Context, parent *TreeSearchNode, branchFactor int) ([]*TreeSearchNode, error) {
+	out := make([]*TreeSearchNode, 0, branchFactor)
+	parentPlanText := parent.PlanFragment
+	if len(parentPlanText) > 1200 {
+		parentPlanText = parentPlanText[:1200] + "...[truncated]"
+	}
+	for i := 0; i < branchFactor; i++ {
+		divPrompt := e.userPrompt + treeSearchDiversitySuffix(parentPlanText, i)
+		// Different seed per child for additional diversity. The base
+		// seed is offset by the parent's depth + child index.
+		seed := strategistSeed(e.in.EngagementID, len(e.in.PriorFindings)+parent.Depth*100+i*101)
+		plan, err := e.strategist.proposeOnceWithSeed(ctx, e.in, e.systemPrompt, divPrompt, e.maxSteps, &seed)
+		if err != nil {
+			// Skip failed parse; tree-search continues exploring.
+			continue
+		}
+		out = append(out, &TreeSearchNode{PlanFragment: marshalPlanForTreeSearch(plan)})
+	}
+	return out, nil
+}
+
+// planFragmentScorer applies scoreCandidatePlan to a node's serialized
+// plan. Implements the Scorer interface for TreeSearch.
+type planFragmentScorer struct {
+	in ProposeInput
+}
+
+func (s *planFragmentScorer) Score(node *TreeSearchNode) float64 {
+	if node.PlanFragment == "" {
+		return -1e9
+	}
+	p, err := unmarshalPlanFromTreeSearch(node.PlanFragment)
+	if err != nil {
+		return -1e9
+	}
+	return scoreCandidatePlan(p, s.in)
+}
+
+// treeSearchDiversitySuffix is the prompt fragment appended to each
+// child-node generation request. Instructs the model to differ from
+// the parent's plan in approach, tool choice, or target ordering.
+func treeSearchDiversitySuffix(parentPlanText string, childIndex int) string {
+	axes := []string{
+		"Choose a fundamentally different tool category or attack vector than the parent plan above.",
+		"Reorder the engagement: surface a different first action and reason from there.",
+		"Hypothesize an alternative root cause for the current findings and plan accordingly.",
+	}
+	axis := axes[childIndex%len(axes)]
+	return "\n\n## DIVERSITY DIRECTIVE\nThe planner is exploring alternative branches because the prior plan scored poorly. " +
+		"Generate a plan that materially differs from the one below.\n\n" +
+		axis + "\n\n### Parent plan (avoid duplicating this shape)\n" +
+		parentPlanText + "\n"
 }
 
 // proposeOnceWithSeed is proposeOnce with caller-provided seed.
