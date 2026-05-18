@@ -140,6 +140,34 @@ func keyReference(engagementID string) string {
 	return engagementID + ".hex"
 }
 
+// generateKeyBytes mints a fresh hex-encoded 32-byte key. Centralized
+// here so DiskKeyRegistry and AzureKVRegistry (and any future backend)
+// agree on the wire shape: 64 lowercase hex chars + a trailing newline.
+// Returns the hex string (not the raw bytes) so it's safe to pass to a
+// vault SetSecret without thinking about base64 vs hex encoding policy.
+func generateKeyBytes() (string, error) {
+	key := make([]byte, keyBytes)
+	if _, err := rand.Read(key); err != nil {
+		return "", fmt.Errorf("rand.Read: %w", err)
+	}
+	return hex.EncodeToString(key), nil
+}
+
+// decodeHexKey parses the canonical hex key shape and validates length.
+// Trims surrounding whitespace + newline so values coming back from a
+// vault or a disk file pass through the same parse path.
+func decodeHexKey(hexKey string) ([]byte, error) {
+	raw := strings.TrimSpace(hexKey)
+	key, err := hex.DecodeString(raw)
+	if err != nil {
+		return nil, fmt.Errorf("hex decode: %w", err)
+	}
+	if len(key) != keyBytes {
+		return nil, fmt.Errorf("key wrong length: got %d, want %d", len(key), keyBytes)
+	}
+	return key, nil
+}
+
 // validateEngagementID matches the audit-registry rules: ASCII letters,
 // digits, '-', '_', '.'; no dot segments, no path separators, no NUL.
 // Centralized here to avoid an import cycle with internal/audit.
