@@ -19,11 +19,11 @@ import (
 // down on graceful shutdown (ctx cancel).
 //
 // Mechanism per tick (every s.tsaAnchorInterval):
-//   1. List active engagements from the store
-//   2. For each, get the per-engagement audit Writer from the registry
-//   3. Call Writer.Anchor(s.tsa) -- which signs the current chain head
-//      and appends a tsa_anchor entry chained to the prior head
-//   4. Log a single auspex/anchor line per stamp for operator visibility
+//  1. List active engagements from the store
+//  2. For each, get the per-engagement audit Writer from the registry
+//  3. Call Writer.Anchor(s.tsa) -- which signs the current chain head
+//     and appends a tsa_anchor entry chained to the prior head
+//  4. Log a single auspex/anchor line per stamp for operator visibility
 //
 // Errors are logged + skipped (one engagement's TSA hiccup does not
 // stop anchoring for the rest). Federal-defensible: every anchor

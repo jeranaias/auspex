@@ -80,9 +80,9 @@ type AzureKVCredentialFactory interface {
 
 // Errors returned by the Azure path.
 var (
-	ErrAzureKVNotConfigured = errors.New("azure key vault: not configured")
+	ErrAzureKVNotConfigured  = errors.New("azure key vault: not configured")
 	ErrAzureKVSecretNotFound = errors.New("azure key vault: secret not found")
-	ErrAzureKVSecretExists = errors.New("azure key vault: secret already exists with different value")
+	ErrAzureKVSecretExists   = errors.New("azure key vault: secret already exists with different value")
 )
 
 // DefaultAzureSecretPrefix is the default per-engagement secret name prefix.

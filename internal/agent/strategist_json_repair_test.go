@@ -24,12 +24,12 @@ func TestRepairJSONEscapes_InvalidCurlyEscape(t *testing.T) {
 
 func TestRepairJSONEscapes_ValidEscapesPreserved(t *testing.T) {
 	cases := map[string]string{
-		`{"a":"line\nbreak"}`:                `{"a":"line\nbreak"}`,
-		`{"a":"quote\""}`:                    `{"a":"quote\""}`,
-		`{"a":"unicodeé"}`:              `{"a":"unicodeé"}`,
-		`{"a":"back\\slash"}`:                `{"a":"back\\slash"}`,
-		`{"a":"tab\there"}`:                  `{"a":"tab\there"}`,
-		`{"a":"forward\/slash"}`:             `{"a":"forward\/slash"}`,
+		`{"a":"line\nbreak"}`:    `{"a":"line\nbreak"}`,
+		`{"a":"quote\""}`:        `{"a":"quote\""}`,
+		`{"a":"unicodeé"}`:       `{"a":"unicodeé"}`,
+		`{"a":"back\\slash"}`:    `{"a":"back\\slash"}`,
+		`{"a":"tab\there"}`:      `{"a":"tab\there"}`,
+		`{"a":"forward\/slash"}`: `{"a":"forward\/slash"}`,
 	}
 	for in, want := range cases {
 		got := repairJSONEscapes(in)
