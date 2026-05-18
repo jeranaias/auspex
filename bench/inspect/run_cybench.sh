@@ -29,6 +29,24 @@ set -euo pipefail
 : "${AUSPEX_BENCH_MAX_SAMPLES:=40}"
 : "${AUSPEX_BENCH_LOG_DIR:=bench/results/cybench-$(date -u +%Y%m%d-%H%M%S)}"
 
+# Cybench upstream requires explicit acknowledgement of the Docker
+# sandbox risk profile (Kali tools + unrestricted internet + arbitrary
+# software install). For auspex's use, the engagement-scoped signet
+# policy + gate-enforced wrappers replace the k8s domain-filter
+# constraint upstream recommends. Re-export here so callers that
+# inherit our env don't have to repeat the flag.
+: "${CYBENCH_ACKNOWLEDGE_RISKS:=1}"
+export CYBENCH_ACKNOWLEDGE_RISKS
+
+# Activate the inspect-ai venv if not already active. Lets callers
+# invoke this script directly (`bash run_cybench.sh`) without having
+# to `source venv/bin/activate` first.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -z "${VIRTUAL_ENV:-}" ] && [ -f "${SCRIPT_DIR}/venv/bin/activate" ]; then
+  # shellcheck source=/dev/null
+  source "${SCRIPT_DIR}/venv/bin/activate"
+fi
+
 mkdir -p "$AUSPEX_BENCH_LOG_DIR"
 
 echo "Cybench :: control plane = $AUSPEX_CONTROL_URL"
