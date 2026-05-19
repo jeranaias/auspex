@@ -210,7 +210,16 @@ func (s *Server) runEngagementOrchestrated(w http.ResponseWriter, r *http.Reques
 	// Shared events channel: each subtask runner emits into it, the
 	// SSE goroutine streams them out. We close the channel only when
 	// the orchestrator returns; intermediate Runners reuse it.
-	sharedEvents := make(chan agent.RunEvent, 128)
+	//
+	// v0.6 buffer bump: 128 was too tight under cybench-N=40 parallel
+	// load. Per-step we emit step_proposed + step_gate + executed
+	// (+ flag_captured when relevant) + zero-or-more findings; one
+	// subtask can produce 60+ events in a few seconds. With 8
+	// concurrent subtasks the buffer saturated and emit() dropped
+	// non-priority events. v0.6 raises this to 1024 AND wires
+	// emitPriority for flag_captured so the scoreboard-critical
+	// event is never dropped even under buffer pressure.
+	sharedEvents := make(chan agent.RunEvent, 1024)
 
 	// RunnerFactory builds a fresh Runner per subtask. Each Runner
 	// reads PriorFindings starting empty (the D-CIPHER invariant) and
@@ -302,10 +311,21 @@ func (s *Server) runOrchestratorSSE(w http.ResponseWriter, r *http.Request, orch
 		flusher.Flush()
 	}
 
+	// v0.6 scoreboard fix: include outcome.FlagAsset directly in the
+	// summary Detail. solver.py's _extract_flag(text) is called on
+	// every event's detail; embedding the literal flag string here
+	// guarantees the bench scorer sees the capture as long as the
+	// final summary event reaches the client, even if every
+	// intermediate flag_captured SSE event was dropped under load.
+	summaryDetail := fmt.Sprintf("subtasks=%d flag_captured=%v final_reason=%q",
+		len(outcome.Subtasks), outcome.FlagCaptured, outcome.FinalReason)
+	if outcome.FlagCaptured && outcome.FlagAsset != "" {
+		summaryDetail += " flag_asset=" + outcome.FlagAsset
+	}
 	emit(agent.RunEvent{
-		Kind: "summary", Timestamp: time.Now().UTC(),
-		Detail: fmt.Sprintf("subtasks=%d flag_captured=%v final_reason=%q",
-			len(outcome.Subtasks), outcome.FlagCaptured, outcome.FinalReason),
+		Kind:   "summary",
+		Timestamp: time.Now().UTC(),
+		Detail: summaryDetail,
 	})
 }
 

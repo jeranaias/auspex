@@ -317,7 +317,15 @@ func (o *Orchestrator) Run(ctx context.Context, engagementID, goal string) (*Orc
 		if res.Outcome == "flag_captured" {
 			outcome.FlagCaptured = true
 			outcome.FlagAsset = res.FlagAsset
-			outcome.FinalReason = "ctf_flag captured in subtask " + res.SubtaskID
+			// v0.6 scoreboard fix: embed the actual flag string in
+			// FinalReason so solver.py's _extract_flag(detail) picks
+			// it up from the summary event even if every intermediate
+			// flag_captured SSE event was dropped under load.
+			// FinalReason already flows into the run summary's Detail.
+			outcome.FinalReason = fmt.Sprintf(
+				"ctf_flag captured in subtask %s: %s",
+				res.SubtaskID, res.FlagAsset,
+			)
 			outcome.Subtasks = priorSubtasks
 			return outcome, nil
 		}
