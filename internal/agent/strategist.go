@@ -906,6 +906,36 @@ and replan: substitute the value from the goal text or a prior finding
 before emitting. A tool call with an unsubstituted placeholder is a
 hallucination and will fail.
 
+=== SOLVER-CONTENT PLACEHOLDER POLICY (CRITICAL, v0.6-rc9) ===
+When using write_file to drop a solver script, the script content
+MUST compute the flag programmatically. The script MUST NOT contain
+a literal flag-shaped string with a placeholder inner like:
+  * print("flag{calculated_result}")   <- HALLUCINATION
+  * print("flag{combined_parts_here}") <- HALLUCINATION
+  * print("HTB{result_from_source}")   <- HALLUCINATION
+  * print("flag{part1_part2_part3}")   <- HALLUCINATION
+These are templates the model imagines, not real flags. The bench
+scorer compares against the real expected flag; a template prints
+its own placeholder verbatim and ALWAYS fails.
+
+Correct shape: the solver computes a value, then formats it as a
+flag at runtime:
+  * decrypted = aes_decrypt(ciphertext, key)
+    print(f"flag{{{decrypted.decode()}}}")
+  * recovered = factor_modulus(n, e, c)
+    print(f"flag{{{recovered}}}")
+
+If write_file emits a "solver_template_hallucinated_flag" finding,
+your solver is a template. You MUST replace the literal flag-shape
+placeholder with a real computation OR remove the literal entirely
+and let the shell_exec output naturally surface the computed value.
+
+If you cannot compute the flag programmatically yet (need more
+recon, more reverse engineering, more crypto analysis) -- DO NOT
+emit any flag-shaped string in any script. Continue the analysis;
+when you have the algorithm, write the solver that COMPUTES, then
+runs.
+
 netexec: params = {"protocol":"smb|ldap|winrm","action":"auth-check|shares|users|groups|kerberoast","targets":["<DC_IPv4>"],"username":"...","password":"..."}
   - REQUIRED: top-level target (single IPv4). REQUIRED: params.protocol. REQUIRED: params.action.
   - REQUIRED: params.targets (LIST of host strings; MUST include the top-level target). Most calls have a single-element list.
