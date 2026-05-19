@@ -242,6 +242,10 @@ func (s *Server) runEngagementOrchestrated(w http.ResponseWriter, r *http.Reques
 			AmendmentProposedAt: c.eng.StateChangedAt,
 			MaxReplans:          c.maxReplans,
 			SandboxContainer:    c.sandbox,
+			// v0.6 Phase 2: forward the server's TSA so each subtask's
+			// runner can fire immediate-anchor-on-flag-capture. nil-safe
+			// when --tsa-url is not set.
+			TSA: s.tsa,
 		}
 	})
 

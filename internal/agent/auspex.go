@@ -109,6 +109,19 @@ type Runner struct {
 	// engagements on a single control-plane process; per-engagement
 	// isolation lives inside the bank's internal map.
 	Reflexion *ReflexionBank
+
+	// TSA, when non-nil, is invoked immediately after every
+	// flag_captured chain entry to stamp the chain head with an RFC
+	// 3161 timestamp token. This makes the capture moment cryptographically
+	// timestamped by a third-party authority -- the strongest possible
+	// audit-trail evidence for "we captured this flag at exactly this
+	// time" claims. The periodic anchor goroutine still runs on
+	// interval; this is an *additional* immediate-anchor on capture.
+	// The Sign call happens in a goroutine so the agent loop is never
+	// blocked on TSA network latency.
+	//
+	// v0.6 Phase 2 Federal Edition wiring.
+	TSA audit.TSA
 }
 
 // HITLCallback receives the refused/escalated step and returns
@@ -811,6 +824,21 @@ func (r *Runner) appendFlagCapturedAudit(step Step, f wrapper.Finding) {
 			"finding_title":  f.Title,
 		},
 	})
+
+	// v0.6 Phase 2 Federal Edition: immediate-anchor-on-capture.
+	// When the runner is configured with a TSA, kick off an
+	// out-of-band RFC 3161 anchor right now so the capture moment is
+	// cryptographically timestamped by a third-party authority --
+	// not whenever the next periodic anchor tick fires (could be
+	// up to 60s later). Federal AOs reading the chain want
+	// receipts inside seconds of "this flag was captured at time
+	// T," not "T+1min was the next interval." Goroutine isolates
+	// the agent loop from FreeTSA's typical 200-2000ms POST.
+	if r.TSA != nil {
+		go func(w *audit.Writer, tsa audit.TSA) {
+			_, _ = w.Anchor(tsa)
+		}(w, r.TSA)
+	}
 }
 
 // proposeWithVerifier wraps Strategist.Propose with the v0.6 Verifier

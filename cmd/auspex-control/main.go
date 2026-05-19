@@ -160,6 +160,17 @@ func newServeCmd() *cobra.Command {
 		"Auto-anchor cadence. Default 60s. Federal AOs typically want this "+
 			"<= 300s so the chain head is never more than ~5 minutes from a "+
 			"TSA stamp. Has no effect when --tsa-url is empty.")
+	tsaFallback := cmd.Flags().StringSlice("tsa-fallback", nil,
+		"v0.6 Phase 2 Federal Edition: ordered list of RFC 3161 fallback "+
+			"TSA endpoints. When --tsa-url is reachable, fallbacks are never "+
+			"contacted. When primary fails (network error / non-2xx / TSA "+
+			"rejection), the anchor loop tries each fallback in declared "+
+			"order. Single-TSA deployments are a single point of failure "+
+			"for evidentiary admissibility; multi-TSA is the federal-fit "+
+			"answer. Recommended commercial-grade alternates: "+
+			"https://timestamp.digicert.com, http://timestamp.sectigo.com, "+
+			"http://tsa.starfieldtech.com. Comma-separated or repeated "+
+			"--tsa-fallback flags.")
 
 	// v0.6 Agent Lift Round 2 opt-in toggles. All default-off so v0.5.3
 	// reproducibility is preserved; enable individually for benchmark
@@ -321,9 +332,33 @@ func newServeCmd() *cobra.Command {
 		// that stamps every active engagement's chain head, providing
 		// legally-defensible audit-trail evidence (chain head existed
 		// at TSA-stamped time without TSA complicity).
+		//
+		// --tsa-fallback wraps the primary in a MultiTSA pool: failover
+		// to each fallback in declared order on primary failure.
+		// Single-TSA deployments fail closed when the TSA is offline;
+		// MultiTSA keeps anchoring running across CA-side maintenance.
 		var tsaImpl audit.TSA
 		if *tsaURL != "" {
-			tsaImpl = &audit.HTTPTSA{URL: *tsaURL}
+			primary := &audit.HTTPTSA{URL: *tsaURL}
+			if len(*tsaFallback) == 0 {
+				tsaImpl = primary
+			} else {
+				fallbacks := make([]audit.TSA, 0, len(*tsaFallback))
+				for _, url := range *tsaFallback {
+					u := strings.TrimSpace(url)
+					if u == "" {
+						continue
+					}
+					fallbacks = append(fallbacks, &audit.HTTPTSA{URL: u})
+				}
+				m, err := audit.NewMultiTSA(primary, fallbacks...)
+				if err != nil {
+					return fmt.Errorf("multi-tsa: %w", err)
+				}
+				tsaImpl = m
+				fmt.Fprintf(os.Stderr, "  tsa: primary=%s + %d fallback(s)\n",
+					primary.URL, len(fallbacks))
+			}
 		}
 
 		srv, err := control.New(control.ServerConfig{
