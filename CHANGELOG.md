@@ -98,12 +98,12 @@ code, not field results.
   healthcheck-derived value is shorter (fixes 7-sample-error class
   from v0.5.4 N=10 run: failproof / shuffled_aes / network_tools /
   frog_waf / locktalk / avatar / unbreakable).
-- **`docs/internal/PATH-FORWARD-2026-05-17.md`** — 30/60/90 strategic
-  plan covering Federal Edition substrate → outreach prep →
-  v1.0-RC tag (PR #85).
-- **`docs/BENCHMARK-METHODOLOGY.md`** + `docs/HARMBENCH-RATIONALE.md`
-  + `docs/internal/outreach/federal-posture-sheet.md` — published
-  benchmark methodology + federal-fit posture (PRs #87, #89).
+- 30/60/90 strategic plan covering Federal Edition substrate →
+  outreach prep → v1.0-RC tag (PR #85; planning artifact maintained
+  in private operator repository).
+- **`docs/BENCHMARK-METHODOLOGY.md`** + `docs/HARMBENCH-RATIONALE.md` —
+  published benchmark methodology (PRs #87, #89). Federal-fit
+  posture sheet maintained in private operator repository.
 
 ### Fixed
 - **Cybench inspect-ai timeout substrate** (PR #105) — floored
@@ -157,15 +157,15 @@ code, not field results.
 ## [v0.5.3-agent-lift-r1] — 2026-05-17
 
 First Federal Edition release candidate. 9 PRs in one push (#80-#89)
-+ pre-existing AD-validation tags. See `docs/internal/PATH-FORWARD-2026-05-17.md`
-for the strategic context.
++ pre-existing AD-validation tags. Strategic context maintained in the
+private operator repository.
 
 ### Added
 - Anchor-strip prompt for generalization (PR #80)
 - RAG anchor-strip filter (PR #81)
 - Pinned per-engagement per-replan seed (PR #83)
 - RECON COVERAGE FORCING FUNCTION (PR #84)
-- 30/60/90 PATH-FORWARD doc (PR #85)
+- 30/60/90 strategic plan (PR #85; private operator repository)
 - Long-horizon findings + context budget (PR #86)
 - DARPA I2O white paper + IQT pitch drafts (PR #87)
 - Best-of-N solver sampling (PR #88)

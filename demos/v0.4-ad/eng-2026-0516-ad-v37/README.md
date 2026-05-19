@@ -90,4 +90,4 @@ in this directory.
 - Mercury narrative (applies to v32 and v37 alike — same path, same
   archetype): `../eng-2026-0516-ad-v32/mercury-narrative.md`
 - Generalization roadmap: `../SCENARIOS.md`
-- May 2026 playing field: `../../docs/internal/outreach/playing-field-may2026.md`
+- May 2026 playing field analysis: maintained in the private operator repository.

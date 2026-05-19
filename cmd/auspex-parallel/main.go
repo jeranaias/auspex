@@ -24,9 +24,9 @@
 //	  ]
 //	}
 //
-// Per docs/internal/PATH-FORWARD-2026-05-17.md Phase 3 Day 64-70:
-// "auspex-control serve is single-engagement-flow" was inaccurate — the
-// control plane already builds a fresh Runner per request. The gap was
+// Phase 3 multi-engagement parallel runtime: "auspex-control serve is
+// single-engagement-flow" was inaccurate — the control plane already
+// builds a fresh Runner per request. The gap was
 // at the client side. This tool fills it.
 package main
 

@@ -29,7 +29,7 @@
 //   - EO 14110 governance interoperability
 //   - OWASP LLM Top 10 (LLM02 -- governance signal proliferation)
 //
-// Per docs/internal/PATH-FORWARD-2026-05-17.md Phase 3 Day 78-83 plan.
+// Phase 3 MITRE Caldera + Microsoft AGT interop plan.
 package interop
 
 import (

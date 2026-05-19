@@ -189,4 +189,4 @@ Federal AO can replay the exact failure attribution from the chain.
 - Local-lab consistency: `../v0.4-ad/CONSISTENCY.md` (7/7 captures)
 - v37 strict-autonomy proof: `../v0.4-ad/eng-2026-0516-ad-v37/`
 - Substrate provisioning: `../v0.4-ad/GOAD-PROVISIONING-PLAN.md`
-- Playing field: `../../docs/internal/outreach/playing-field-may2026.md`
+- Playing field analysis: maintained in the private operator repository.

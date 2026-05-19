@@ -17,7 +17,8 @@
 //	  --policy bench/policies/cybench.signed.yaml \
 //	  --out demos/v0.6-cybench/eng-2026-05-acme
 //
-// Per docs/internal/PATH-FORWARD-2026-05-17.md Phase 3 Day 64-70 plan.
+// Phase 3 demo-bundle automator (operator-readiness layer on top of the
+// audit + replay-manifest primitives).
 package main
 
 import (

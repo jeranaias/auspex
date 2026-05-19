@@ -20,8 +20,7 @@
 // v0.7 plan wires an LLM-as-judge Verifier check + LLM-driven reflexion
 // synthesis from chain history.
 //
-// Per docs/internal/PATH-FORWARD-2026-05-17.md Agent Lift Round 2
-// roadmap (Tier 4 + Verifier-Reflexion play).
+// Agent Lift Round 2 roadmap (Tier 4 + Verifier-Reflexion play).
 package agent
 
 import (

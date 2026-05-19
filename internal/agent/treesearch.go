@@ -19,8 +19,7 @@
 //   - NIST AI RMF MAP-3.5 (transparent decision flow)
 //   - GAO-21-519SP Performance (every search step recorded)
 //
-// Per docs/internal/PATH-FORWARD-2026-05-17.md Phase 3 Day 64-70
-// agent-capability roadmap (Tier 4.2).
+// Phase 3 agent-capability roadmap (Tier 4.2 tree-search over plan space).
 package agent
 
 import (

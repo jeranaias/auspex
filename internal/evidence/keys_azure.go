@@ -34,7 +34,7 @@
 // Azure SDK call site is gated by a build tag (`//go:build
 // azure_keyvault`) so the default `go build` does NOT pull in the
 // Azure SDK transitive dep until a deployment opts in.
-// Per docs/internal/PATH-FORWARD-2026-05-17.md Phase 2 Days 26-31.
+// Phase 2 federal-fit HSM-backed evidence-key path.
 package evidence
 
 import (

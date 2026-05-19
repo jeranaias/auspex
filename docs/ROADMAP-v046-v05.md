@@ -249,7 +249,7 @@
 
 ### Tag `v0.5.0-federal-ready`
 
-**v0.5.0 deliverable:** Production-ready release. Federally-deployable autonomous red team. Every artifact for Jesse's outbound staged in `docs/internal/outreach/`.
+**v0.5.0 deliverable:** Production-ready release. Federally-deployable autonomous red team. Outreach artifacts maintained in the private operator repository.
 
 ---
 

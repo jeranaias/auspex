@@ -1,8 +1,8 @@
 # GOAD on rigrun — provisioning plan (next session)
 
-GOAD is the strategic generalization target (per
-[playing-field-may2026.md](../../docs/internal/outreach/playing-field-may2026.md))
-because NodeZero published a 14-min solve Aug 14, 2025 and Happe & Cito
+GOAD is the strategic generalization target (per the private operator
+repository's May 2026 playing-field analysis) because NodeZero published
+a 14-min solve Aug 14, 2025 and Happe & Cito
 arXiv 2502.04227 used the same range. A successful auspex run against
 GOAD is the single most-citable generalization result we can publish.
 

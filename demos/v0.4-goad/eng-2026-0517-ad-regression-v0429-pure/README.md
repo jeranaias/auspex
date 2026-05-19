@@ -104,8 +104,8 @@ Status: VERIFIED
 
 ## Next action
 
-See `docs/internal/STRATEGIC-REBASE-2026-05-17.md` Part V, Phase 0
-(Days 1-3): the reproducibility crisis fix. Cold-vLLM-restart
+See the private operator repository's strategic rebase doc (Part V,
+Phase 0, Days 1-3): the reproducibility crisis fix. Cold-vLLM-restart
 diagnostic first. If that fails, build a deterministic eval harness
 (`auspex-eval` CLI + `replay_manifest.yaml`) before any further
 architecture work.
@@ -118,5 +118,4 @@ architecture work.
   `../eng-2026-0517-ad-regression-v0431/`
 - v0.4.32 local-lab regression (PR #82):
   *not bundled — same wrong-host pattern, see strategic-rebase doc*
-- Strategic rebase 30-day plan:
-  `../../../docs/internal/STRATEGIC-REBASE-2026-05-17.md`
+- Strategic rebase 30-day plan: private operator repository.

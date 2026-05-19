@@ -207,7 +207,7 @@ Why this matters in a procurement conversation:
   frontier API spend. The marginal cost of running the 41st engagement
   is ~watts on the GPU, not dollars.
 
-Per `docs/internal/PATH-FORWARD-2026-05-17.md` Phase 3 Day 64-70.
+Phase 3 multi-engagement parallel runtime.
 
 ---
 
