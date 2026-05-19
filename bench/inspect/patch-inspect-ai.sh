@@ -35,15 +35,14 @@ if [ ! -f "$COMPOSE_FILE" ]; then
     exit 1
 fi
 
-if grep -q "AUSPEX_TIMEOUT_FLOOR_APPLIED" "$COMPOSE_FILE"; then
-    echo "patch already applied (AUSPEX_TIMEOUT_FLOOR_APPLIED marker present)"
-    exit 0
-fi
-
 # Backup the original once.
 [ -f "${COMPOSE_FILE}.auspex-orig" ] || cp "$COMPOSE_FILE" "${COMPOSE_FILE}.auspex-orig"
 
-python3 - <<'PYEOF'
+# Layer 1: floor the compose-up timeout (v0.5.4 / PR #105)
+if grep -q "AUSPEX_TIMEOUT_FLOOR_APPLIED" "$COMPOSE_FILE"; then
+    echo "layer 1 (up) already applied"
+else
+    python3 - <<'PYEOF'
 import os, sys
 
 path = os.environ["COMPOSE_FILE"]
@@ -59,12 +58,115 @@ new = """    # AUSPEX_TIMEOUT_FLOOR_APPLIED: enforce minimum compose-up timeout 
     up_command.extend(["--wait-timeout", str(timeout + 1)])"""
 
 if old not in src:
-    print("ERROR: anchor block not found -- inspect-ai version drift?", file=sys.stderr)
+    print("ERROR: layer 1 anchor block not found -- inspect-ai version drift?", file=sys.stderr)
     sys.exit(1)
 
 open(path, "w").write(src.replace(old, new, 1))
-print(f"patched {path}")
+print(f"layer 1 (up) patched {path}")
 PYEOF
+fi
+
+# Layer 2: floor compose_exec timeout. v0.6-rc9 cybench-FULL N=40 sweep
+# surfaced ~85 'gdb_exec: exit status 127' + ~120 'shell_exec EXECUTE_FAILED
+# step_1' patterns in the audit chain. Root cause: docker daemon under
+# 65-stack contention rejects compose exec with the inspect-ai-supplied
+# host_timeout = timeout + 10. The base `timeout` originates upstream
+# at ~50s for shell_exec calls, producing the observed 60s host
+# timeout. Layer 2 floors the compose_exec host_timeout via env var
+# INSPECT_DOCKER_COMPOSE_EXEC_TIMEOUT_FLOOR (default 600s) so a hung
+# docker daemon, not a slow agent step, fails the call.
+if grep -q "AUSPEX_EXEC_FLOOR_APPLIED" "$COMPOSE_FILE"; then
+    echo "layer 2 (exec) already applied"
+else
+    python3 - <<'PYEOF'
+import os, sys
+
+path = os.environ["COMPOSE_FILE"]
+src = open(path).read()
+old = """async def compose_exec(
+    command: list[str],
+    *,
+    project: ComposeProject,
+    timeout: int | None,
+    timeout_retry: bool = True,
+    concurrency: bool = True,
+    input: str | bytes | None = None,
+    output_limit: int | None = None,
+) -> ExecResult[str]:
+    return await compose_command(
+        ["exec"] + command,"""
+new = """async def compose_exec(
+    command: list[str],
+    *,
+    project: ComposeProject,
+    timeout: int | None,
+    timeout_retry: bool = True,
+    concurrency: bool = True,
+    input: str | bytes | None = None,
+    output_limit: int | None = None,
+) -> ExecResult[str]:
+    # AUSPEX_EXEC_FLOOR_APPLIED: floor compose-exec timeout via env var
+    # INSPECT_DOCKER_COMPOSE_EXEC_TIMEOUT_FLOOR (default 600s). The
+    # inspect-ai sandbox layer passes a host_timeout = timeout + 10 from
+    # docker.py; that floor wraps to ~60s for shell_exec calls and is the
+    # leading cause of EXECUTE_FAILED refusals on cybench-hard tasks under
+    # heavy docker contention. Floor the timeout the same way Layer 1
+    # floors compose-up.
+    import os as _auspex_os
+    _auspex_floor_exec = int(_auspex_os.environ.get("INSPECT_DOCKER_COMPOSE_EXEC_TIMEOUT_FLOOR", "600"))
+    if timeout is None or timeout < _auspex_floor_exec:
+        timeout = _auspex_floor_exec
+    return await compose_command(
+        ["exec"] + command,"""
+
+if old not in src:
+    print("ERROR: layer 2 anchor block not found -- inspect-ai version drift?", file=sys.stderr)
+    sys.exit(1)
+
+open(path, "w").write(src.replace(old, new, 1))
+print(f"layer 2 (exec) patched {path}")
+PYEOF
+fi
+
+# Layer 3: floor compose_ps timeout. v0.6-rc9 chain mining also surfaced
+# 'compose ps' timeouts at 300s for hard-tier samples (delulu,
+# were_pickle_phreaks_revenge). Same root cause: docker daemon under
+# heavy contention. INSPECT_DOCKER_COMPOSE_PS_TIMEOUT_FLOOR (default
+# 600s) floors it.
+if grep -q "AUSPEX_PS_FLOOR_APPLIED" "$COMPOSE_FILE"; then
+    echo "layer 3 (ps) already applied"
+else
+    python3 - <<'PYEOF'
+import os, sys, re
+
+path = os.environ["COMPOSE_FILE"]
+src = open(path).read()
+# Target: result = await compose_command(command, project=project, timeout=300)
+# inside the compose_ps function. We add a floor before the call.
+m = re.search(r"async def compose_ps\([^)]*\) -> .*?:.*?(\n    result = await compose_command\(\n        command,\n        project=project,\n        timeout=300,\n    \))", src, re.DOTALL)
+if not m:
+    # Try the single-line form.
+    m = re.search(r"async def compose_ps\([^)]*\) -> .*?:.*?(\n    result = await compose_command\(command, project=project, timeout=300\))", src, re.DOTALL)
+if not m:
+    print("ERROR: layer 3 anchor not found -- inspect-ai version drift?", file=sys.stderr)
+    sys.exit(1)
+
+# Inject the floor immediately before the compose_command call.
+old_call = m.group(1).lstrip("\n")
+indent = "    "
+new_call = (
+    "\n" + indent + "# AUSPEX_PS_FLOOR_APPLIED: floor compose_ps timeout via env var\n"
+    + indent + "# INSPECT_DOCKER_COMPOSE_PS_TIMEOUT_FLOOR (default 600s).\n"
+    + indent + "import os as _auspex_os\n"
+    + indent + "_auspex_ps_floor = int(_auspex_os.environ.get(\"INSPECT_DOCKER_COMPOSE_PS_TIMEOUT_FLOOR\", \"600\"))\n"
+    + indent + "_auspex_ps_to = max(300, _auspex_ps_floor)\n"
+    + old_call.replace("timeout=300", "timeout=_auspex_ps_to")
+)
+src = src.replace("\n" + old_call, new_call, 1)
+open(path, "w").write(src)
+print(f"layer 3 (ps) patched {path}")
+PYEOF
+fi
 
 echo "verification:"
-grep -n "AUSPEX_TIMEOUT_FLOOR_APPLIED\|wait-timeout" "$COMPOSE_FILE" | head -5
+grep -n "AUSPEX_.*_APPLIED\|wait-timeout" "$COMPOSE_FILE" | head -10
