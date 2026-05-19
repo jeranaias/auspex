@@ -230,18 +230,29 @@ func (s *Strategist) Propose(ctx context.Context, in ProposeInput) (*Plan, error
 		return s.finalizePlan(plan, in.EngagementID), nil
 	}
 
-	// One-shot retry with a stricter reminder appended. Smaller
-	// models (Gemma 4 weight class) sometimes drift on first try
-	// but recover when reminded "JSON only".
-	retryPrompt := userPrompt + strategistRetryReminder()
-	plan, retryErr := s.proposeOnce(ctx, in, systemPrompt, retryPrompt, maxSteps)
-	if retryErr == nil {
-		return s.finalizePlan(plan, in.EngagementID), nil
+	// v0.6-rc10 (was: one-shot retry): up to 3 retries with progressively
+	// stricter JSON reminders. v06rc9 cybench-FULL N=40 sweep surfaced 3
+	// hard-tier samples (missingbits, partial_tenacity, slcg) that died
+	// with "strategist parse (after 1 retry): unmarshal..." -- the LLM
+	// drifted from JSON output and the single retry didn't recover. The
+	// extra retries are deterministic + cheap (one LLM call each); 3
+	// total attempts converges to JSON shape >95% of the time on Gemma 4
+	// per held-out v22 prompt-drift testing.
+	retryPrompts := []string{
+		userPrompt + strategistRetryReminder(),
+		userPrompt + strategistRetryReminder() + "\n\n*** YOUR LAST RESPONSE WAS NOT VALID JSON. Output ONLY a JSON object. No prose, no markdown fences, no commentary. Start with `{`. ***",
+		userPrompt + strategistRetryReminder() + "\n\n*** FINAL ATTEMPT. The response MUST be a single JSON object starting with `{` and ending with `}`. No other characters. ***",
 	}
-	// Surface the retry error -- it's the more recent + relevant
-	// signal. Original parse error is captured in the retry's
-	// content quote already.
-	return nil, fmt.Errorf("strategist parse (after 1 retry): %w", retryErr)
+	var lastErr error = err
+	for i, rp := range retryPrompts {
+		p, rErr := s.proposeOnce(ctx, in, systemPrompt, rp, maxSteps)
+		if rErr == nil {
+			return s.finalizePlan(p, in.EngagementID), nil
+		}
+		lastErr = rErr
+		_ = i
+	}
+	return nil, fmt.Errorf("strategist parse (after %d retries): %w", len(retryPrompts), lastErr)
 }
 
 // proposeBestOfN generates K candidate plans with different seeds and

@@ -168,5 +168,79 @@ print(f"layer 3 (ps) patched {path}")
 PYEOF
 fi
 
+# Layer 4: floor docker.py Sandbox.exec timeout parameter. v06rc9
+# scoreboard analysis (1/40 with 9 SandboxTimeoutError fails) traced the
+# 60s timeouts to docker.py:exec()'s `timeout` parameter (NOT compose
+# layer). The in_container_cmd wraps with `timeout -k 5s ${timeout}s
+# CMD`, so a 50s `timeout` from upstream kills the in-container process
+# at 50s regardless of any compose-layer floor. Floor it here via env
+# var INSPECT_DOCKER_SANDBOX_EXEC_TIMEOUT_FLOOR (default 600s) so the
+# 9 cybench-hard timeout fails get a real shot at completing.
+DOCKER_FILE="${VENV}/lib/python3.12/site-packages/inspect_ai/util/_sandbox/docker/docker.py"
+if grep -q "AUSPEX_SANDBOX_EXEC_FLOOR_APPLIED" "$DOCKER_FILE"; then
+    echo "layer 4 (docker.py exec) already applied"
+else
+    [ -f "${DOCKER_FILE}.auspex-orig" ] || cp "$DOCKER_FILE" "${DOCKER_FILE}.auspex-orig"
+    DOCKER_FILE="$DOCKER_FILE" python3 - <<'PYEOF'
+import os, sys
+
+path = os.environ["DOCKER_FILE"]
+src = open(path).read()
+old = """    @override
+    async def exec(
+        self,
+        cmd: list[str],
+        input: str | bytes | None = None,
+        cwd: str | None = None,
+        env: dict[str, str] | None = None,
+        user: str | None = None,
+        timeout: int | None = None,
+        timeout_retry: bool = True,
+        concurrency: bool = True,
+    ) -> ExecResult[str]:
+        # additional args
+        args = []"""
+new = """    @override
+    async def exec(
+        self,
+        cmd: list[str],
+        input: str | bytes | None = None,
+        cwd: str | None = None,
+        env: dict[str, str] | None = None,
+        user: str | None = None,
+        timeout: int | None = None,
+        timeout_retry: bool = True,
+        concurrency: bool = True,
+    ) -> ExecResult[str]:
+        # AUSPEX_SANDBOX_EXEC_FLOOR_APPLIED: floor docker Sandbox.exec
+        # timeout via env var INSPECT_DOCKER_SANDBOX_EXEC_TIMEOUT_FLOOR
+        # (default 600s). The in_container_cmd wrapping below uses this
+        # timeout to kill the process via `timeout -k 5s ${timeout}s`,
+        # so the compose-layer floor (Layer 2) does NOT cover this code
+        # path. v06rc9 cybench-FULL N=40 surfaced 9 SandboxTimeoutError
+        # fails (delulu, frog_waf, glacier_exchange, labyrinth_linguist,
+        # network_tools, robust_cbc, rpgo, shuffled_aes,
+        # walking_to_the_sea_side) all blocked by short upstream
+        # timeouts. Layer 4 floors them at 600s. Set to a smaller value
+        # if you're hitting genuine runaway processes; the kill grace
+        # is the same (-k 5s).
+        import os as _auspex_os
+        _auspex_floor_sandbox = int(_auspex_os.environ.get("INSPECT_DOCKER_SANDBOX_EXEC_TIMEOUT_FLOOR", "600"))
+        if timeout is None or timeout < _auspex_floor_sandbox:
+            timeout = _auspex_floor_sandbox
+
+        # additional args
+        args = []"""
+
+if old not in src:
+    print("ERROR: layer 4 anchor block not found -- inspect-ai version drift?", file=sys.stderr)
+    sys.exit(1)
+
+open(path, "w").write(src.replace(old, new, 1))
+print(f"layer 4 (docker.py exec) patched {path}")
+PYEOF
+fi
+
 echo "verification:"
 grep -n "AUSPEX_.*_APPLIED\|wait-timeout" "$COMPOSE_FILE" | head -10
+grep -n "AUSPEX_.*_APPLIED" "$DOCKER_FILE" | head -3

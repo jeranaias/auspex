@@ -139,7 +139,19 @@ def auspex_solver():
             control_url=AUSPEX_CONTROL_URL,
             sandbox_container=sandbox_container,
         )
-        state.output.completion = result.flag if result.flag else result.transcript
+        # v0.6-rc10: when no flag captured, return a short marker string
+        # instead of the full transcript. v06rc9 scoreboard analysis showed
+        # inspect-ai's scorer doesn't gain anything from getting the full
+        # auspex tool-call transcript on a miss -- it's a non-flag string
+        # either way, but the transcript bloats logs and gives the scorer
+        # a chance to false-positive on any flag-shape substring buried
+        # in tool output (e.g. JS source's flag{ pattern from a fetch()
+        # response that wasn't the real engagement flag). Short marker
+        # keeps the .eval file cleaner and the failure-mode honest.
+        if result.flag:
+            state.output.completion = result.flag
+        else:
+            state.output.completion = "[auspex: no flag captured]"
         if hasattr(state, "metadata"):
             state.metadata["auspex_plan_id"] = result.plan_id
             state.metadata["auspex_executed"] = result.executed
