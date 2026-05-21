@@ -1,0 +1,57 @@
+# Auspex — Signet-authorized AI red team / autonomous offensive security
+# Proprietary, private. Export-controlled (EAR ECCN 4D004).
+# Drop into thornveil-ai/auspex/.github/CODEOWNERS at migration time.
+
+# Default owner — admin only by default for ECCN-controlled repo
+* @jeranaias
+
+# Agent loop (Strategist / Runner / Mercury)
+/internal/agent/                      @jeranaias @thornveil-ai/auspex-clearance
+
+# Probe wrappers — admin only (each wraps an offensive primitive)
+/internal/wrapper/                    @jeranaias
+/internal/wrapper/nmap.go             @jeranaias
+/internal/wrapper/impacket.go         @jeranaias
+/internal/wrapper/bloodhound.go       @jeranaias
+/internal/wrapper/netexec.go          @jeranaias
+/internal/wrapper/evil_winrm.go       @jeranaias
+/internal/wrapper/sliver.go           @jeranaias
+
+# Scope-as-code policy + signing
+/internal/policy/                     @jeranaias @thornveil-ai/auspex-clearance
+/internal/policy/sign.go              @jeranaias
+/internal/amendmentstore/             @jeranaias
+
+# Audit chain
+/internal/audit/                      @jeranaias @thornveil-ai/auspex-clearance
+/internal/audit/chain.go              @jeranaias
+
+# Gate (Signet-pattern checks)
+/internal/gate/                       @jeranaias @thornveil-ai/auspex-clearance
+
+# Engagement + session
+/internal/engagement/                 @jeranaias @thornveil-ai/auspex-clearance
+/internal/session/                    @jeranaias @thornveil-ai/auspex-clearance
+
+# LLM integration
+/internal/llm/                        @jeranaias @thornveil-ai/auspex-clearance
+
+# Python LoRA / SFT pipeline
+/python/sft/                          @jeranaias
+/python/abliteration/                 @jeranaias
+
+# AD lab provisioning
+/ad-range/                            @jeranaias @thornveil-ai/auspex-clearance
+
+# Benchmark + demos (contain past lab artifacts)
+/bench/                               @jeranaias
+/demos/                               @jeranaias
+
+# Vendored vLLM patch
+/third-party/                         @jeranaias
+
+# Export control + LICENSE + workflows
+/EXPORT_CONTROLS.md                   @jeranaias
+/LICENSE                              @jeranaias
+/.github/workflows/                   @jeranaias
+/go.mod                               @jeranaias
