@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/jeranaias/auspex/internal/wrapper"
+	"github.com/thornveil-ai/auspex/internal/wrapper"
 )
 
 // TestKeywordRetrieverRealCorpus exercises the retriever against the

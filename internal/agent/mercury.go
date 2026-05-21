@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/llm"
-	"github.com/jeranaias/auspex/internal/report"
+	"github.com/thornveil-ai/auspex/internal/llm"
+	"github.com/thornveil-ai/auspex/internal/report"
 )
 
 // Mercury is the reporting agent. It takes a Runner.Outcome plus the

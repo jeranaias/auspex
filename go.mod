@@ -1,4 +1,4 @@
-module github.com/jeranaias/auspex
+module github.com/thornveil-ai/auspex
 
 go 1.26
 

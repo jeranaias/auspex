@@ -34,7 +34,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/audit"
+	"github.com/thornveil-ai/auspex/internal/audit"
 )
 
 // TestStress_ConcurrentEngagementWrites confirms 50 engagements

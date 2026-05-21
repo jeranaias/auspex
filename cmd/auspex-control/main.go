@@ -46,16 +46,16 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/jeranaias/auspex/internal/amendmentstore"
-	"github.com/jeranaias/auspex/internal/audit"
-	"github.com/jeranaias/auspex/internal/cleanup"
-	"github.com/jeranaias/auspex/internal/control"
-	"github.com/jeranaias/auspex/internal/engagement"
-	"github.com/jeranaias/auspex/internal/evidence"
-	"github.com/jeranaias/auspex/internal/llm"
-	"github.com/jeranaias/auspex/internal/policy"
-	"github.com/jeranaias/auspex/internal/rag"
-	"github.com/jeranaias/auspex/internal/wrapper"
+	"github.com/thornveil-ai/auspex/internal/amendmentstore"
+	"github.com/thornveil-ai/auspex/internal/audit"
+	"github.com/thornveil-ai/auspex/internal/cleanup"
+	"github.com/thornveil-ai/auspex/internal/control"
+	"github.com/thornveil-ai/auspex/internal/engagement"
+	"github.com/thornveil-ai/auspex/internal/evidence"
+	"github.com/thornveil-ai/auspex/internal/llm"
+	"github.com/thornveil-ai/auspex/internal/policy"
+	"github.com/thornveil-ai/auspex/internal/rag"
+	"github.com/thornveil-ai/auspex/internal/wrapper"
 )
 
 // Version is set at link time.

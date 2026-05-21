@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/wrapper"
+	"github.com/thornveil-ai/auspex/internal/wrapper"
 )
 
 // RunnerFactory builds a fresh Runner for one subtask. The Orchestrator

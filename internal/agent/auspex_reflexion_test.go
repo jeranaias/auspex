@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeranaias/auspex/internal/llm"
+	"github.com/thornveil-ai/auspex/internal/llm"
 )
 
 // TestProposeWithReflexion_BypassesWhenUnset confirms v0.5.3 backward

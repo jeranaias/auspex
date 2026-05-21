@@ -25,9 +25,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/jeranaias/auspex/internal/engagement"
-	"github.com/jeranaias/auspex/internal/evidence"
-	"github.com/jeranaias/auspex/internal/report"
+	"github.com/thornveil-ai/auspex/internal/engagement"
+	"github.com/thornveil-ai/auspex/internal/evidence"
+	"github.com/thornveil-ai/auspex/internal/report"
 )
 
 // Version is set at link time.

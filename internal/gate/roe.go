@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/policy"
+	"github.com/thornveil-ai/auspex/internal/policy"
 )
 
 // ROEViolationCheck refuses requests whose Action matches a red line

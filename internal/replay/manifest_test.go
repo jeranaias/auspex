@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/audit"
+	"github.com/thornveil-ai/auspex/internal/audit"
 )
 
 // makeChain produces a synthetic ordered slice of audit entries

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeranaias/auspex/internal/wrapper"
+	"github.com/thornveil-ai/auspex/internal/wrapper"
 )
 
 // TestRender_AllArchetypes_PresentAndStructured pins that every

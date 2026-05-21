@@ -9,9 +9,9 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/jeranaias/auspex/internal/amendmentstore"
-	"github.com/jeranaias/auspex/internal/engagement"
-	"github.com/jeranaias/auspex/internal/policy"
+	"github.com/thornveil-ai/auspex/internal/amendmentstore"
+	"github.com/thornveil-ai/auspex/internal/engagement"
+	"github.com/thornveil-ai/auspex/internal/policy"
 )
 
 // handleUIAmendments renders the amendment list page for an

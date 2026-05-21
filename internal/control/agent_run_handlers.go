@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/agent"
-	"github.com/jeranaias/auspex/internal/cleanup"
-	"github.com/jeranaias/auspex/internal/engagement"
-	"github.com/jeranaias/auspex/internal/llm"
-	"github.com/jeranaias/auspex/internal/report"
+	"github.com/thornveil-ai/auspex/internal/agent"
+	"github.com/thornveil-ai/auspex/internal/cleanup"
+	"github.com/thornveil-ai/auspex/internal/engagement"
+	"github.com/thornveil-ai/auspex/internal/llm"
+	"github.com/thornveil-ai/auspex/internal/report"
 )
 
 // AgentRunRequest is the POST /v1/engagements/{id}/run body.

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeranaias/auspex/internal/llm"
+	"github.com/thornveil-ai/auspex/internal/llm"
 )
 
 func TestStrategist_Propose_HappyPath(t *testing.T) {

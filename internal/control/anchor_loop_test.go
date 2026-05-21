@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/audit"
-	"github.com/jeranaias/auspex/internal/engagement"
+	"github.com/thornveil-ai/auspex/internal/audit"
+	"github.com/thornveil-ai/auspex/internal/engagement"
 )
 
 var _ = ed25519.PublicKeySize // silence unused import linter (used via GenerateKey)

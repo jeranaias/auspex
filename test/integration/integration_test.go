@@ -29,10 +29,10 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/jeranaias/auspex/internal/audit"
-	"github.com/jeranaias/auspex/internal/engagement"
-	"github.com/jeranaias/auspex/internal/gate"
-	"github.com/jeranaias/auspex/internal/policy"
+	"github.com/thornveil-ai/auspex/internal/audit"
+	"github.com/thornveil-ai/auspex/internal/engagement"
+	"github.com/thornveil-ai/auspex/internal/gate"
+	"github.com/thornveil-ai/auspex/internal/policy"
 )
 
 // fixedKeypair gives a deterministic operator keypair so the integration

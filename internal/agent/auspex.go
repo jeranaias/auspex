@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/audit"
-	"github.com/jeranaias/auspex/internal/gate"
-	"github.com/jeranaias/auspex/internal/wrapper"
+	"github.com/thornveil-ai/auspex/internal/audit"
+	"github.com/thornveil-ai/auspex/internal/gate"
+	"github.com/thornveil-ai/auspex/internal/wrapper"
 )
 
 // Runner is the top-level orchestrator binding Strategist + Loop

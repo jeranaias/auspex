@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeranaias/auspex/internal/llm"
+	"github.com/thornveil-ai/auspex/internal/llm"
 )
 
 // v0.5.4 Cybench fix: repairJSONEscapes handles invalid escape sequences

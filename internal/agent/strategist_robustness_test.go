@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeranaias/auspex/internal/llm"
+	"github.com/thornveil-ai/auspex/internal/llm"
 )
 
 // PR 7.8 robustness: parser tolerates prose around the JSON.

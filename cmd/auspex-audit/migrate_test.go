@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeranaias/auspex/internal/audit"
+	"github.com/thornveil-ai/auspex/internal/audit"
 )
 
 // TestMigrate_SharedToPerEngagement_RoundTrip writes a synthetic shared

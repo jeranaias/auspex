@@ -4,7 +4,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jeranaias/auspex/internal/policy"
+	"github.com/thornveil-ai/auspex/internal/policy"
 )
 
 // OwnerResolutionCheck verifies that the request target falls under

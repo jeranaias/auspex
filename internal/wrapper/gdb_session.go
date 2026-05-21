@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/session"
+	"github.com/thornveil-ai/auspex/internal/session"
 )
 
 // GDBSessionWrapper runs commands inside a *persistent* gdb session.

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeranaias/auspex/internal/amendmentstore"
+	"github.com/thornveil-ai/auspex/internal/amendmentstore"
 )
 
 // TestUI_AmendmentsList_RendersProposedAndPropose builds the

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeranaias/auspex/internal/llm"
+	"github.com/thornveil-ai/auspex/internal/llm"
 )
 
 // TestRun_NoLLMClient_Returns503 confirms the agent endpoint is

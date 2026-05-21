@@ -38,14 +38,14 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/agent"
-	"github.com/jeranaias/auspex/internal/audit"
-	"github.com/jeranaias/auspex/internal/gate"
-	"github.com/jeranaias/auspex/internal/llm"
-	"github.com/jeranaias/auspex/internal/policy"
-	"github.com/jeranaias/auspex/internal/replay"
-	"github.com/jeranaias/auspex/internal/report"
-	"github.com/jeranaias/auspex/internal/wrapper"
+	"github.com/thornveil-ai/auspex/internal/agent"
+	"github.com/thornveil-ai/auspex/internal/audit"
+	"github.com/thornveil-ai/auspex/internal/gate"
+	"github.com/thornveil-ai/auspex/internal/llm"
+	"github.com/thornveil-ai/auspex/internal/policy"
+	"github.com/thornveil-ai/auspex/internal/replay"
+	"github.com/thornveil-ai/auspex/internal/report"
+	"github.com/thornveil-ai/auspex/internal/wrapper"
 )
 
 func main() {

@@ -31,7 +31,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/audit"
+	"github.com/thornveil-ai/auspex/internal/audit"
 )
 
 // SchemaVersion is the manifest schema version this package emits.

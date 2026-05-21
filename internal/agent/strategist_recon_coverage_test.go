@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeranaias/auspex/internal/wrapper"
+	"github.com/thornveil-ai/auspex/internal/wrapper"
 )
 
 // v0.5.1 — RECON COVERAGE FORCING FUNCTION. Detector tests + user-

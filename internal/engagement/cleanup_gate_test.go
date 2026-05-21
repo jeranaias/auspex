@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/jeranaias/auspex/internal/cleanup"
+	"github.com/thornveil-ai/auspex/internal/cleanup"
 )
 
 func storeWithCleanup(t *testing.T) (*SQLiteStore, *cleanup.SQLiteStore) {

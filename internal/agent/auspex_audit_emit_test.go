@@ -5,9 +5,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/jeranaias/auspex/internal/audit"
-	"github.com/jeranaias/auspex/internal/gate"
-	"github.com/jeranaias/auspex/internal/replay"
+	"github.com/thornveil-ai/auspex/internal/audit"
+	"github.com/thornveil-ai/auspex/internal/gate"
+	"github.com/thornveil-ai/auspex/internal/replay"
 )
 
 // TestRunner_EmitsToolInvocationAndFindingRegistered confirms the

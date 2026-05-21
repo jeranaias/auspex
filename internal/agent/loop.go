@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/gate"
-	"github.com/jeranaias/auspex/internal/wrapper"
+	"github.com/thornveil-ai/auspex/internal/gate"
+	"github.com/thornveil-ai/auspex/internal/wrapper"
 )
 
 // GateEvaluator is the slice of *gate.Gate the loop depends on.

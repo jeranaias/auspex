@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeranaias/auspex/internal/llm"
-	"github.com/jeranaias/auspex/internal/report"
+	"github.com/thornveil-ai/auspex/internal/llm"
+	"github.com/thornveil-ai/auspex/internal/report"
 )
 
 func TestMercury_Compose_HappyPath(t *testing.T) {

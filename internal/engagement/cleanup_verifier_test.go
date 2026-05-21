@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/jeranaias/auspex/internal/cleanup"
+	"github.com/thornveil-ai/auspex/internal/cleanup"
 )
 
 // TestTransition_CloseRunsCleanupVerifiers confirms that when a

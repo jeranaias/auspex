@@ -18,7 +18,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/jeranaias/auspex/internal/wrapper"
+	"github.com/thornveil-ai/auspex/internal/wrapper"
 )
 
 // fakeBinaries describes wrappers that come with fake stand-ins

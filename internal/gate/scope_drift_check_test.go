@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeranaias/auspex/internal/policy"
+	"github.com/thornveil-ai/auspex/internal/policy"
 )
 
 func TestScopeDrift_Name(t *testing.T) {

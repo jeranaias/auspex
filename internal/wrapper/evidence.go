@@ -12,7 +12,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/jeranaias/auspex/internal/evidence"
+	"github.com/thornveil-ai/auspex/internal/evidence"
 )
 
 // Manifest is the per-invocation evidence summary.

@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/policy"
+	"github.com/thornveil-ai/auspex/internal/policy"
 )
 
 // RateLimitCheck enforces engagement rate budgets:

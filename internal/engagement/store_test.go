@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/jeranaias/auspex/internal/audit"
+	"github.com/thornveil-ai/auspex/internal/audit"
 )
 
 func tempStore(t *testing.T) *SQLiteStore {

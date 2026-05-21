@@ -43,7 +43,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/jeranaias/auspex/internal/wrapper"
+	"github.com/thornveil-ai/auspex/internal/wrapper"
 )
 
 // Snippet is one retrieved write-up entry surfaced to the Strategist.

@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/commitment"
-	"github.com/jeranaias/auspex/internal/policy"
+	"github.com/thornveil-ai/auspex/internal/commitment"
+	"github.com/thornveil-ai/auspex/internal/policy"
 )
 
 // fixedKeyForUser returns a deterministic Ed25519 keypair for the given

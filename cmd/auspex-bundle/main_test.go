@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/audit"
-	"github.com/jeranaias/auspex/internal/engagement"
+	"github.com/thornveil-ai/auspex/internal/audit"
+	"github.com/thornveil-ai/auspex/internal/engagement"
 )
 
 // fixture spins up a temp engagement + audit chain + key on disk so we

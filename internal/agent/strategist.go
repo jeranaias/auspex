@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/agent/skeletons"
-	"github.com/jeranaias/auspex/internal/llm"
-	"github.com/jeranaias/auspex/internal/rag"
-	"github.com/jeranaias/auspex/internal/wrapper"
+	"github.com/thornveil-ai/auspex/internal/agent/skeletons"
+	"github.com/thornveil-ai/auspex/internal/llm"
+	"github.com/thornveil-ai/auspex/internal/rag"
+	"github.com/thornveil-ai/auspex/internal/wrapper"
 )
 
 // Strategist is the planner agent. It takes the engagement's

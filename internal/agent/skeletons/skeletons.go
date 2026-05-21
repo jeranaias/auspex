@@ -32,7 +32,7 @@ package skeletons
 import (
 	"strings"
 
-	"github.com/jeranaias/auspex/internal/wrapper"
+	"github.com/thornveil-ai/auspex/internal/wrapper"
 )
 
 // Archetype is a named challenge pattern with detection + solver

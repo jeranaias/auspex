@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeranaias/auspex/internal/llm"
-	"github.com/jeranaias/auspex/internal/wrapper"
+	"github.com/thornveil-ai/auspex/internal/llm"
+	"github.com/thornveil-ai/auspex/internal/wrapper"
 )
 
 // TestProposeWithVerifier_BypassesWhenUnset confirms v0.5.3 backward

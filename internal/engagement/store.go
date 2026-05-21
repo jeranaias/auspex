@@ -12,8 +12,8 @@ import (
 
 	_ "modernc.org/sqlite" // pure-Go sqlite driver
 
-	"github.com/jeranaias/auspex/internal/audit"
-	"github.com/jeranaias/auspex/internal/cleanup"
+	"github.com/thornveil-ai/auspex/internal/audit"
+	"github.com/thornveil-ai/auspex/internal/cleanup"
 )
 
 // Store is the engagement persistence interface. SQLite-backed in v0.1;

@@ -36,10 +36,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/jeranaias/auspex/internal/audit"
-	"github.com/jeranaias/auspex/internal/engagement"
-	"github.com/jeranaias/auspex/internal/evidence"
-	"github.com/jeranaias/auspex/internal/report"
+	"github.com/thornveil-ai/auspex/internal/audit"
+	"github.com/thornveil-ai/auspex/internal/engagement"
+	"github.com/thornveil-ai/auspex/internal/evidence"
+	"github.com/thornveil-ai/auspex/internal/report"
 )
 
 // Version is set at link time.
@@ -417,7 +417,7 @@ exit 2
 # verify.sh -- engagement %s
 #
 # Re-verifies the HMAC audit chain bundled here. Requires auspex-audit
-# on $PATH; install via `+"`go install github.com/jeranaias/auspex/cmd/auspex-audit@latest`"+`
+# on $PATH; install via `+"`go install github.com/thornveil-ai/auspex/cmd/auspex-audit@latest`"+`
 set -eu
 cd "$(dirname "$0")"
 auspex-audit verify chain.jsonl --key key.hex

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeranaias/auspex/internal/llm"
-	"github.com/jeranaias/auspex/internal/wrapper"
+	"github.com/thornveil-ai/auspex/internal/llm"
+	"github.com/thornveil-ai/auspex/internal/wrapper"
 )
 
 // v0.5.3 Agent Lift A1: Best-of-N solver sampling.

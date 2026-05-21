@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/jeranaias/auspex/internal/evidence"
+	"github.com/thornveil-ai/auspex/internal/evidence"
 )
 
 // TestCreateEngagement_GeneratesEvidenceKey confirms that when a

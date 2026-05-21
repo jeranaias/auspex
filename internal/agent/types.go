@@ -18,8 +18,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/gate"
-	"github.com/jeranaias/auspex/internal/wrapper"
+	"github.com/thornveil-ai/auspex/internal/gate"
+	"github.com/thornveil-ai/auspex/internal/wrapper"
 )
 
 // Agent is the interface a planner agent implements. The shape is

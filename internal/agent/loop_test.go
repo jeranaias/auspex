@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/gate"
-	"github.com/jeranaias/auspex/internal/wrapper"
+	"github.com/thornveil-ai/auspex/internal/gate"
+	"github.com/thornveil-ai/auspex/internal/wrapper"
 )
 
 // stubAgent is a deterministic Agent for loop tests. ProposeFn and

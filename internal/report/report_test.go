@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/audit"
-	"github.com/jeranaias/auspex/internal/engagement"
-	"github.com/jeranaias/auspex/internal/wrapper"
+	"github.com/thornveil-ai/auspex/internal/audit"
+	"github.com/thornveil-ai/auspex/internal/engagement"
+	"github.com/thornveil-ai/auspex/internal/wrapper"
 )
 
 // fixedHMACKey returns a deterministic 32-byte HMAC key for tests.

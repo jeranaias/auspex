@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/audit"
-	"github.com/jeranaias/auspex/internal/engagement"
+	"github.com/thornveil-ai/auspex/internal/audit"
+	"github.com/thornveil-ai/auspex/internal/engagement"
 )
 
 // RunAnchorLoop drives the periodic RFC 3161 TSA anchoring of every

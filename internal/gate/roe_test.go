@@ -3,7 +3,7 @@ package gate
 import (
 	"testing"
 
-	"github.com/jeranaias/auspex/internal/policy"
+	"github.com/thornveil-ai/auspex/internal/policy"
 )
 
 func acmeRedLines() policy.ROEViolationCheckConfig {

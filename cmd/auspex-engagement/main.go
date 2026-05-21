@@ -26,9 +26,9 @@ import (
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 
-	"github.com/jeranaias/auspex/internal/audit"
-	"github.com/jeranaias/auspex/internal/cleanup"
-	"github.com/jeranaias/auspex/internal/engagement"
+	"github.com/thornveil-ai/auspex/internal/audit"
+	"github.com/thornveil-ai/auspex/internal/cleanup"
+	"github.com/thornveil-ai/auspex/internal/engagement"
 )
 
 // Version is set by the build at link time.

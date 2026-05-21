@@ -3,7 +3,7 @@ package gate
 import (
 	"strings"
 
-	"github.com/jeranaias/auspex/internal/policy"
+	"github.com/thornveil-ai/auspex/internal/policy"
 )
 
 // BurnRiskCheck refuses requests whose declared wrapper burn-class

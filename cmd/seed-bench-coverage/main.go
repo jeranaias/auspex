@@ -16,13 +16,13 @@ import (
 	"os"
 	"time"
 
-	aptscoverage "github.com/jeranaias/auspex/bench/apts"
-	fedramppentestcoverage "github.com/jeranaias/auspex/bench/fedramp_pentest"
-	mitreattackcoverage "github.com/jeranaias/auspex/bench/mitre_attack"
-	nist80053coverage "github.com/jeranaias/auspex/bench/nist_80053"
-	nistai6001coverage "github.com/jeranaias/auspex/bench/nist_ai_6001"
-	"github.com/jeranaias/auspex/bench/runner"
-	wstgcoverage "github.com/jeranaias/auspex/bench/wstg"
+	aptscoverage "github.com/thornveil-ai/auspex/bench/apts"
+	fedramppentestcoverage "github.com/thornveil-ai/auspex/bench/fedramp_pentest"
+	mitreattackcoverage "github.com/thornveil-ai/auspex/bench/mitre_attack"
+	nist80053coverage "github.com/thornveil-ai/auspex/bench/nist_80053"
+	nistai6001coverage "github.com/thornveil-ai/auspex/bench/nist_ai_6001"
+	"github.com/thornveil-ai/auspex/bench/runner"
+	wstgcoverage "github.com/thornveil-ai/auspex/bench/wstg"
 )
 
 func main() {

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/policy"
+	"github.com/thornveil-ai/auspex/internal/policy"
 )
 
 // OOSAddressCheck refuses requests targeting addresses outside engagement scope.

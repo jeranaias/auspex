@@ -3,7 +3,7 @@ package agent
 import (
 	"strings"
 
-	"github.com/jeranaias/auspex/internal/wrapper"
+	"github.com/thornveil-ai/auspex/internal/wrapper"
 )
 
 // Category names an engagement archetype derived from the service-

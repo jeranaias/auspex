@@ -3,7 +3,7 @@ package agent
 import (
 	"testing"
 
-	"github.com/jeranaias/auspex/internal/wrapper"
+	"github.com/thornveil-ai/auspex/internal/wrapper"
 )
 
 // v0.4.25 value-grounding: the Runner refuses steps whose params

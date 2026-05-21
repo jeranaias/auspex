@@ -149,7 +149,7 @@ func TestRenderHTML_ComplianceFooter(t *testing.T) {
 		"federally-fit autonomous offensive cyber",
 		"Apache 2.0",
 		"abliterated Gemma 4 31B",
-		"github.com/jeranaias/auspex",
+		"github.com/thornveil-ai/auspex",
 	}
 	for _, want := range wants {
 		if !strings.Contains(s, want) {

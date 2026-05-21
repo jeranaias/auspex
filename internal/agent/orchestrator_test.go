@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/wrapper"
+	"github.com/thornveil-ai/auspex/internal/wrapper"
 )
 
 // stubPlanner emits a scripted sequence of PlannerOutputs.

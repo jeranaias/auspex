@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/policy"
+	"github.com/thornveil-ai/auspex/internal/policy"
 )
 
 func smallRateConfig() policy.RateLimitCheckConfig {

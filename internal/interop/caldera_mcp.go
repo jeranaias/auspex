@@ -41,7 +41,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/wrapper"
+	"github.com/thornveil-ai/auspex/internal/wrapper"
 )
 
 // CalderaAbility is one Caldera-side ability the MCP exposes. Mirrors

@@ -9,7 +9,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/jeranaias/auspex/internal/evidence"
+	"github.com/thornveil-ai/auspex/internal/evidence"
 )
 
 // TestWriteEvidence_EncryptedBundleRoundTrip runs the synthetic recon

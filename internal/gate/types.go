@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/commitment"
+	"github.com/thornveil-ai/auspex/internal/commitment"
 )
 
 // Decision is the gate's outcome for a request.

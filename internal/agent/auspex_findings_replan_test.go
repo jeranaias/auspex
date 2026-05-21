@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/jeranaias/auspex/internal/gate"
-	"github.com/jeranaias/auspex/internal/wrapper"
+	"github.com/thornveil-ai/auspex/internal/gate"
+	"github.com/thornveil-ai/auspex/internal/wrapper"
 )
 
 // findingsAwareStub captures every ProposeInput so the test can

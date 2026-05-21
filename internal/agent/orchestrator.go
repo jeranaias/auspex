@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/wrapper"
+	"github.com/thornveil-ai/auspex/internal/wrapper"
 )
 
 // D-CIPHER planner/executor split.

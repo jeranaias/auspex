@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeranaias/auspex/internal/gate"
+	"github.com/thornveil-ai/auspex/internal/gate"
 )
 
 func TestRunner_HappyPath_EmitsEventsAndExecutes(t *testing.T) {
