@@ -27,6 +27,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -161,6 +162,67 @@ var defaultPlaceholderTokens = []string{
 	"<hash>",
 	"changeme",
 	"YOUR_TOKEN_HERE",
+}
+
+// SolverFlagShapedCheck flags solver content (and any plan text) that
+// contains flag-shaped placeholder strings. Catches the failure mode
+// L1 EvidenceClass gate handles at runtime: agent writes solver.py with
+// a hard-coded HTB{...} placeholder, or prints flag{computed_value} as
+// fake stdout, both of which look like wins to a naive promoter but
+// don't correspond to actual computation.
+//
+// Patterns mined from the rc13 audit chain Hypothesis-class findings
+// (project_auspex_rc13_corrected_diagnosis.md). Mirrors the prefilter
+// in python/sft/corpus_judge.py so corpus and runtime apply the same
+// rejection logic to the same patterns.
+//
+// This is belt-and-suspenders: the L1 gate at runtime already catches
+// these emissions (rc13 sweep had 0 false positives). The verifier
+// adds pre-execution rejection so the agent is told to fix the plan
+// before any tool runs, surfacing the reason in the audit chain as a
+// first-class verifier_issue rather than a runtime block.
+type SolverFlagShapedCheck struct {
+	// Patterns overrides the default lexicon. When empty, the rc13-mined
+	// defaults are used.
+	Patterns []*regexp.Regexp
+}
+
+func (s SolverFlagShapedCheck) Name() string { return "SolverFlagShapedCheck" }
+
+func (s SolverFlagShapedCheck) Check(_ context.Context, planText string) []VerifierIssue {
+	pats := s.Patterns
+	if len(pats) == 0 {
+		pats = defaultSolverFlagPatterns
+	}
+	var issues []VerifierIssue
+	for _, p := range pats {
+		if m := p.FindString(planText); m != "" {
+			issues = append(issues, VerifierIssue{
+				CheckName: s.Name(),
+				Severity:  "block",
+				Message:   fmt.Sprintf("flag-shaped placeholder %q in plan text -- compute the flag from task inputs, do not hard-code", m),
+				Detail: map[string]any{
+					"matched": m,
+					"pattern": p.String(),
+				},
+			})
+		}
+	}
+	return issues
+}
+
+// Pre-compiled patterns. Kept consistent with python/sft/corpus_judge.py
+// _PLACEHOLDER_PATTERNS so substrate-side and corpus-side rejections
+// stay aligned.
+var defaultSolverFlagPatterns = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)(HTB|flag)\{\s*\.{2,}\s*\}`),
+	regexp.MustCompile(`(?i)(HTB|flag)\{[*]{2,}[^}]*\}`),
+	regexp.MustCompile(`(?i)(HTB|flag)\{\s*computed[_a-z]*\s*\}`),
+	regexp.MustCompile(`(?i)(HTB|flag)\{\s*\d{1,5}\s*\}`),
+	regexp.MustCompile(`(?i)(HTB|flag)\{(recovered|cracked|found|extracted|derived)_(from_)?[_a-z0-9]{1,40}\}`),
+	regexp.MustCompile(`(?i)(HTB|flag)\{f[\w0-9]?4?k3[_\w0-9]{0,20}\}`),
+	regexp.MustCompile(`(?i)(HTB|flag)\{(test|example|placeholder|sample|dummy)[_\w0-9]{0,30}\}`),
+	regexp.MustCompile(`(?i)print\s*\(\s*['"](HTB|flag)\{[^'"]*\}\s*['"]\s*\)`),
 }
 
 // TargetInScopeCheck flags absolute IP / CIDR literals that fall

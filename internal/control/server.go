@@ -487,6 +487,7 @@ func (s *Server) buildVerifier() *agent.Verifier {
 	}
 	return agent.NewVerifier(
 		agent.PlaceholderTokenCheck{},
+		agent.SolverFlagShapedCheck{},
 		// TargetInScopeCheck left without CIDRs at this layer; the
 		// per-engagement policy already enforces scope. v0.7 will wire
 		// the policy's authorized CIDRs into this check so the verifier
