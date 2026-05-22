@@ -109,4 +109,4 @@ Status: VERIFIED
 - v2 (VOIDED -- substrate broken): `eng-2026-0516-goad-light-v2`
   in rigrun chains/ but NOT bundled here (not a valid test)
 - Full triple-anchor analysis: `../GENERALIZATION-V1-ANALYSIS.md`
-- PR #80 (Phase A code): https://github.com/jeranaias/auspex/pull/80
+- PR #80 (Phase A code): https://github.com/thornveil-ai/auspex/pull/80

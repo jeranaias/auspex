@@ -118,4 +118,4 @@ priors (RAG retrieval + LoRA weights).
 - v3 Phase A prompt-only: `../eng-2026-0516-goad-v3/`
 - Full triple-anchor analysis: `../GENERALIZATION-V1-ANALYSIS.md`
 - Research synthesis: `../RESEARCH-SYNTHESIS-2026-05-16.md`
-- PR #80 (Phase A code, 2 commits): https://github.com/jeranaias/auspex/pull/80
+- PR #80 (Phase A code, 2 commits): https://github.com/thornveil-ai/auspex/pull/80

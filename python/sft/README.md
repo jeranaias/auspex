@@ -112,7 +112,7 @@ python merge_and_eval.py \
 > targets specialized capability on authorized offensive cyber
 > tasks (Cybench, 3CB, NYU CTF). No restricted material was used in
 > training. The training pipeline is committed in
-> github.com/jeranaias/auspex/python/sft/ -- reproducible by any AO
+> github.com/thornveil-ai/auspex/python/sft/ -- reproducible by any AO
 > with the listed hardware."
 
 That's the Phase 4 deliverable.

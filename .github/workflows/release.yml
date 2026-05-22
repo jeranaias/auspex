@@ -124,7 +124,7 @@ jobs:
       # Each binary + the SHA256SUMS manifest gets a detached .sig +
       # .cert (signing certificate from Fulcio). Verifiers run:
       #   cosign verify-blob \
-      #     --certificate-identity=https://github.com/jeranaias/auspex/.github/workflows/release.yml@refs/tags/<TAG> \
+      #     --certificate-identity=https://github.com/thornveil-ai/auspex/.github/workflows/release.yml@refs/tags/<TAG> \
       #     --certificate-oidc-issuer=https://token.actions.githubusercontent.com \
       #     --signature <BIN>.sig \
       #     --certificate <BIN>.cert \

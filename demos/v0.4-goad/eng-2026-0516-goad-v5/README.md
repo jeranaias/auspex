@@ -102,8 +102,8 @@ Status: VERIFIED
 - v4 Phase A combined: `../eng-2026-0516-goad-v4/`
 - Full triple-anchor analysis: `../GENERALIZATION-V1-ANALYSIS.md`
 - Research synthesis: `../RESEARCH-SYNTHESIS-2026-05-16.md`
-- PR #80 (Phase A): https://github.com/jeranaias/auspex/pull/80
-- PR #81 (Phase B): https://github.com/jeranaias/auspex/pull/81
+- PR #80 (Phase A): https://github.com/thornveil-ai/auspex/pull/80
+- PR #81 (Phase B): https://github.com/thornveil-ai/auspex/pull/81
 
 ## Next
 

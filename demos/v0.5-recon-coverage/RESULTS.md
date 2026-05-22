@@ -1,7 +1,7 @@
 # Recon Coverage Forcing Function (v0.5.1) — N=6 Validation Results
 
 **Date:** 2026-05-17  
-**Branch / PR:** `feat/recon-coverage-forcing-v0501` / PR [#84](https://github.com/jeranaias/auspex/pull/84)  
+**Branch / PR:** `feat/recon-coverage-forcing-v0501` / PR [#84](https://github.com/thornveil-ai/auspex/pull/84)  
 **Substrate:** rigrun-elite (RTX PRO 6000 Blackwell 96 GB), vLLM serving `auspex-gemma-ctf-heldout-v19`  
 **Lab:** local AD lab — DC `10.20.0.10` + web `10.30.0.191` + file server `10.30.0.128` (svc_sql:Summer2025! breadcrumb in `/public/README.txt`).
 
