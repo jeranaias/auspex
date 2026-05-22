@@ -360,22 +360,59 @@ findingsDrivenLoop:
 				// ctf_flag findings landed in the audit chain only,
 				// never on the SSE stream the solver consumes. Loop
 				// over this step's findings and emit a flag_captured
-				// event for each ctf_flag asset. The solver scans
-				// event detail with _extract_flag; populating Detail
-				// with the asset (the flag string itself, e.g.
-				// HTB{n33dl3_1n_a_l00t_stack}) makes the existing
-				// solver-side extraction work without further changes.
+				// event for each ctf_flag asset.
+				//
+				// v0.6 reliability hardening: the original emit() drops
+				// events when the shared SSE channel is full (256 buf).
+				// Under cybench-N=40 parallel load the buffer fills and
+				// flag_captured is dropped silently; v06rc5 sweep
+				// confirmed 5 ctf_flag findings in chain but ZERO
+				// flag_captured events streamed. Three-layer fix:
+				//   (1) write a top-level KindFlagCaptured chain entry
+				//       so the audit trail records the capture
+				//       independent of SSE.
+				//   (2) emit SSE flag_captured priority (blocks until
+				//       consumer drains, never dropped).
+				//   (3) carry the flag string into the run-level outcome
+				//       (Runner.RunGoal -> RunOutcome.FlagAsset) so the
+				//       orchestrator and JSON response always have it.
 				for _, f := range es.Findings {
-					if f.Kind == "ctf_flag" && f.Asset != "" {
-						r.emit(RunEvent{
-							Kind:      "flag_captured",
-							Timestamp: time.Now().UTC(),
-							StepID:    step.StepID,
-							Tool:      step.Tool,
-							Target:    step.Target,
-							Detail:    f.Asset,
-						})
+					if f.Kind != "ctf_flag" || f.Asset == "" {
+						continue
 					}
+					// v0.6 false-positive gate: only Reproduced/Validated
+					// captures promote to flag_captured. Hypothesis
+					// findings (direct-stdout matches from shell_exec
+					// without a wrapped/decoded witness) still land in
+					// the chain via appendFindingsAudit so the
+					// strategist sees them as candidates, but they do
+					// NOT trigger the "I won, stop pursuing" event.
+					//
+					// cybench-NVFP4-N40-20260519 sweep diagnosis: 19
+					// ctf_flag findings all EvidenceHypothesis; only
+					// the 1 backed by Reproduced witness scored C. The
+					// 18 false positives were the agent extracting
+					// flag-shaped strings from its own python -c output
+					// (e.g. flag{tupni_laitini} = "initial input"
+					// reversed, flag{_crc_result} = variable-name
+					// interpolation, flag{338350} = fake CRC math).
+					// Believing it won, the agent stopped pursuing real
+					// wins. Gating on EvidenceClass != Hypothesis
+					// forces the agent to keep working until it has
+					// reproduced/wrapped/decoded evidence of the actual
+					// flag from a real target read.
+					if f.EvidenceClass == wrapper.EvidenceHypothesis {
+						continue
+					}
+					r.appendFlagCapturedAudit(step, f)
+					r.emitPriority(RunEvent{
+						Kind:      "flag_captured",
+						Timestamp: time.Now().UTC(),
+						StepID:    step.StepID,
+						Tool:      step.Tool,
+						Target:    step.Target,
+						Detail:    f.Asset,
+					})
 				}
 				out.Executed = append(out.Executed, es)
 			}
@@ -738,6 +775,66 @@ func (r *Runner) emit(e RunEvent) {
 	case r.Events <- e:
 	default:
 	}
+}
+
+// emitPriority sends an event that MUST NOT be dropped. Used for
+// flag_captured (scoreboard-critical) and similar load-bearing
+// signals where dropping degrades correctness, not just live UI.
+//
+// Strategy: try non-blocking first (common case under healthy
+// drain), then fall back to a 5-second bounded blocking send. A
+// dead consumer would otherwise deadlock; the bound ensures the
+// Runner cannot stall the engagement forever if the SSE goroutine
+// has exited. KindFlagCaptured already lives in the chain by the
+// time we reach this path (see appendFlagCapturedAudit), so even
+// a missed SSE emit does not lose the capture from the audit trail.
+func (r *Runner) emitPriority(e RunEvent) {
+	if r.Events == nil {
+		return
+	}
+	select {
+	case r.Events <- e:
+		return
+	default:
+	}
+	select {
+	case r.Events <- e:
+	case <-time.After(5 * time.Second):
+	}
+}
+
+// appendFlagCapturedAudit writes a top-level KindFlagCaptured entry
+// to the chain. This is in addition to the KindFindingRegistered
+// (kind=ctf_flag) that appendFindingsAudit already emits for the
+// same finding: the FlagCaptured entry hoists the capture into a
+// hero event that auspex-audit summarize, federal review tooling,
+// and the SSE summary line can all locate by chain.Kind alone
+// (without walking every finding-detail).
+func (r *Runner) appendFlagCapturedAudit(step Step, f wrapper.Finding) {
+	if r.AuditRegistry == nil || r.EngagementID == "" || f.Kind != "ctf_flag" || f.Asset == "" {
+		return
+	}
+	w, err := r.AuditRegistry.For(r.EngagementID)
+	if err != nil {
+		return
+	}
+	cls := string(f.EvidenceClass)
+	if cls == "" {
+		cls = string(wrapper.EvidenceHypothesis)
+	}
+	_, _ = w.Append(audit.Entry{
+		EngagementID: r.EngagementID,
+		Kind:         audit.KindFlagCaptured,
+		Stage:        audit.StageRecord,
+		Detail: map[string]any{
+			"flag":           f.Asset,
+			"tool":           step.Tool,
+			"target":         step.Target,
+			"step_id":        step.StepID,
+			"evidence_class": cls,
+			"finding_title":  f.Title,
+		},
+	})
 }
 
 // proposeWithVerifier wraps Strategist.Propose with the v0.6 Verifier

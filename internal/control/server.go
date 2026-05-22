@@ -117,6 +117,7 @@ type Server struct {
 	enableTreeSearch bool
 	enableVerifier   bool
 	enableReflexion  bool
+	alwaysBestOfN    bool
 
 	// reflexionBank, when enableReflexion is true, is the singleton
 	// per-control-plane bank shared across all engagements. Each
@@ -213,6 +214,11 @@ type ServerConfig struct {
 	// shared across all engagements on this control plane.
 	EnableReflexion bool
 
+	// AlwaysBestOfN forces Best-of-N candidate sampling on every
+	// Strategist Propose call, not just stuck-state retries. v0.6 L2
+	// opt-in. Default off. Pairs with the rc11 EvidenceClass gate.
+	AlwaysBestOfN bool
+
 	// TSAAnchorInterval is how often to stamp the chain head when TSA
 	// is set. Defaults to 60 seconds when TSA is non-nil + interval
 	// is zero. Set to 0 with non-nil TSA = use the default.
@@ -263,6 +269,7 @@ func New(cfg ServerConfig) (*Server, error) {
 		enableTreeSearch:    cfg.EnableTreeSearch,
 		enableVerifier:      cfg.EnableVerifier,
 		enableReflexion:     cfg.EnableReflexion,
+		alwaysBestOfN:       cfg.AlwaysBestOfN,
 		logger:              cfg.Logger,
 	}
 	if cfg.EnableReflexion {

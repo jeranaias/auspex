@@ -81,8 +81,8 @@ func TestStrategist_Propose_RetriesOnParseFailure(t *testing.T) {
 // this fails so the regression is visible in CI.
 func TestStrategist_SystemPromptIsTight(t *testing.T) {
 	prompt := strategistSystemPrompt(defaultStrategistTools, 10)
-	if len(prompt) > 31500 {
-		t.Errorf("system prompt is %d chars; should be <= 31500 (v0.4.30 added AD TOOL EXAMPLES + PLACEHOLDER POLICY rubric ~1800 chars; v0.5.1 added RECON COVERAGE FORCING FUNCTION terse 5-line block +750 chars; total ~31000)",
+	if len(prompt) > 33000 {
+		t.Errorf("system prompt is %d chars; should be <= 33000 (v0.4.30 +1800 AD; v0.5.1 +750 RECON COVERAGE; v0.6-rc9 +1200 SOLVER-CONTENT PLACEHOLDER POLICY)",
 			len(prompt))
 	}
 	// Sanity: it still mentions the tool list and the rationale rule.

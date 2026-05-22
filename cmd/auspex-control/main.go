@@ -164,6 +164,12 @@ func newServeCmd() *cobra.Command {
 	// v0.6 Agent Lift Round 2 opt-in toggles. All default-off so v0.5.3
 	// reproducibility is preserved; enable individually for benchmark
 	// A/B or production deployment.
+	bestOfNAlways := cmd.Flags().Bool("bestofn-always", false,
+		"v0.6 L2: enable Best-of-N candidate sampling on every Propose "+
+			"call, not just when prior findings indicate a stuck-solver "+
+			"state. Pairs with the rc11 EvidenceClass gate so first plans "+
+			"select for read-command execution witness over computational-"+
+			"binary fabrication. Cost: 3x LLM calls per Propose. Default off.")
 	enableTreeSearch := cmd.Flags().Bool("enable-treesearch", false,
 		"v0.6 Agent Lift Round 2: enable tree-search fallback in the "+
 			"Strategist. Fires when Best-of-N's winning candidate scores "+
@@ -345,6 +351,7 @@ func newServeCmd() *cobra.Command {
 			EnableTreeSearch:    *enableTreeSearch,
 			EnableVerifier:      *enableVerifier,
 			EnableReflexion:     *enableReflexion,
+			AlwaysBestOfN:       *bestOfNAlways,
 			Logger:              log.New(os.Stderr, "auspex-control ", log.LstdFlags),
 		})
 		if err != nil {

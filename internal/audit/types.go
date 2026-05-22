@@ -57,6 +57,14 @@ const (
 	KindStateTransition   Kind = "state_transition"
 	KindAmendmentProposed Kind = "amendment_proposed"
 	KindAmendmentApplied  Kind = "amendment_applied"
+	// KindFlagCaptured marks a first-class CTF-flag capture in the
+	// chain. The corresponding ctf_flag finding is still recorded
+	// separately as KindFindingRegistered; this entry hoists the
+	// capture into a top-level, auditor-visible hero event so
+	// auspex-audit summarize / federal review can report "engagement
+	// captured N flags" without walking every finding's detail.kind.
+	// Detail carries: {flag, tool, target, step_id, evidence_class}.
+	KindFlagCaptured Kind = "flag_captured"
 )
 
 // Entry is one row in an audit chain.

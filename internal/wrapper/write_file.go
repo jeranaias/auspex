@@ -277,7 +277,7 @@ func (w WriteFileWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 
 	completedAt := time.Now().UTC()
 
-	finding := Finding{
+	findings := []Finding{{
 		Kind:          "file_written",
 		Asset:         resolved,
 		Severity:      "info",
@@ -290,6 +290,39 @@ func (w WriteFileWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 			"engagement":        inv.EngagementID,
 			"sandbox_container": inv.SandboxContainer,
 		},
+	}}
+
+	// v0.6 rc9 anti-hallucination: solver-template sniff. v06rc6 chain
+	// mining (7,961 entries, 5+ unique placeholder hallucinations)
+	// showed the model writing solver scripts that LITERALLY print a
+	// placeholder flag string (`print("flag{calculated_result}")`)
+	// without executing any real computation. The downstream
+	// shell_exec then captures the placeholder as a ctf_flag --
+	// false positive that the bench scorer kills.
+	//
+	// Detect at write time: scan the content for flag-shaped string
+	// literals whose inner matches isPlaceholderFlag. If present,
+	// emit a solver_template_hallucinated_flag finding loud enough
+	// that the next replan reads "you wrote a template, not a
+	// solver." Does NOT block the write (the agent might be doing
+	// a legitimate template-then-substitute pattern); just surfaces
+	// the hallucination as an explicit signal.
+	for _, hit := range scanSolverContentForTemplateFlags(content) {
+		findings = append(findings, Finding{
+			Kind:          "solver_template_hallucinated_flag",
+			Asset:         hit,
+			Severity:      "warning",
+			Title:         "write_file content contains placeholder flag template: " + hit,
+			Description:   "the solver script written to " + resolved + " contains a literal flag-shaped string with a placeholder inner (`" + hit + "`); this is a hallucination, not a real solver. The next step must replace this with an actual computation OR avoid emitting a flag finding for this script's output.",
+			EvidenceClass: EvidenceHypothesis,
+			Detail: map[string]any{
+				"path":            resolved,
+				"placeholder":     hit,
+				"recommendation":  "rewrite solver to compute the flag programmatically; remove the literal flag{<placeholder>} string from the source",
+				"hallucination":   "solver_template",
+				"surface_source":  "write_file",
+			},
+		})
 	}
 
 	return &Output{
@@ -297,9 +330,40 @@ func (w WriteFileWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 		Duration:    completedAt.Sub(startedAt),
 		StartedAt:   startedAt,
 		CompletedAt: completedAt,
-		Findings:    []Finding{finding},
+		Findings:    findings,
 		SideEffects: []string{"filesystem_write"},
 	}, nil
+}
+
+// scanSolverContentForTemplateFlags scans solver-script content for
+// literal flag-shaped strings whose inner is a known placeholder.
+// Returns the list of matched placeholder-shape flag literals (with
+// the wrapping braces).
+//
+// Detection is conservative: only matches when the literal flag-shape
+// string appears in the content AND its inner triggers isPlaceholderFlag.
+// Real flags computed programmatically (e.g. `print(f"flag{{{val}}}")`)
+// do NOT trigger because the LITERAL string at write time is
+// `flag{` + `}` with an f-string interpolation marker, not a single
+// concrete placeholder-inner string.
+func scanSolverContentForTemplateFlags(content string) []string {
+	if len(content) == 0 {
+		return nil
+	}
+	seen := map[string]struct{}{}
+	out := []string{}
+	for _, pat := range ShellExecFlagPatterns {
+		for _, m := range pat.FindAllString(content, -1) {
+			if _, dup := seen[m]; dup {
+				continue
+			}
+			if isPlaceholderFlag(m) {
+				seen[m] = struct{}{}
+				out = append(out, m)
+			}
+		}
+	}
+	return out
 }
 
 // resolvePath enforces the path policy:
