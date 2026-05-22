@@ -164,17 +164,19 @@ func newServeCmd() *cobra.Command {
 	// v0.6 Agent Lift Round 2 opt-in toggles. All default-off so v0.5.3
 	// reproducibility is preserved; enable individually for benchmark
 	// A/B or production deployment.
-	bestOfNAlways := cmd.Flags().Bool("bestofn-always", false,
+	bestOfNAlways := cmd.Flags().Bool("bestofn-always", true,
 		"v0.6 L2: enable Best-of-N candidate sampling on every Propose "+
 			"call, not just when prior findings indicate a stuck-solver "+
 			"state. Pairs with the rc11 EvidenceClass gate so first plans "+
 			"select for read-command execution witness over computational-"+
-			"binary fabrication. Cost: 3x LLM calls per Propose. Default off.")
-	enableTreeSearch := cmd.Flags().Bool("enable-treesearch", false,
+			"binary fabrication. Cost: 3x LLM calls per Propose. "+
+			"v0.7 Lever 1C: default ON. Set --bestofn-always=false to disable.")
+	enableTreeSearch := cmd.Flags().Bool("enable-treesearch", true,
 		"v0.6 Agent Lift Round 2: enable tree-search fallback in the "+
 			"Strategist. Fires when Best-of-N's winning candidate scores "+
 			"below TreeSearchScoreFloor (-5 default). Bounded to ~13 LLM "+
-			"calls per Propose. Default off.")
+			"calls per Propose. "+
+			"v0.7 Lever 1C: default ON. Set --enable-treesearch=false to disable.")
 	enableVerifier := cmd.Flags().Bool("enable-verifier", false,
 		"v0.6 Agent Lift Round 2: enable pre-execution Verifier review "+
 			"of every Strategist plan. Default chain: PlaceholderTokenCheck "+

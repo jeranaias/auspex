@@ -176,7 +176,7 @@ func (s *Strategist) Propose(ctx context.Context, in ProposeInput) (*Plan, error
 			snippetsCap = 3
 		}
 		ragCategory := ""
-		if cat := CategorizeFindings(in.PriorFindings); cat != CategoryUnknown {
+		if cat := CategorizeWithFallback(in.PriorFindings, in.Goal); cat != CategoryUnknown {
 			ragCategory = string(cat)
 		}
 		snips, ragErr := s.Retriever.Retrieve(ctx, rag.RetrievalQuery{
@@ -1373,12 +1373,16 @@ func strategistUserPrompt(in ProposeInput) string {
 	b.WriteString("engagement_id: ")
 	b.WriteString(in.EngagementID)
 
-	// Phase 2.5 Layer 2: category router. Classify the engagement
-	// from accumulated findings and inject the matching canonical
-	// chain. This gives the model the operator-playbook reflex it
-	// lacks from pretraining alone -- CTFAgent's hierarchical
-	// prompting pattern: workflow + category-specific procedures.
-	if cat := CategorizeFindings(in.PriorFindings); cat != CategoryUnknown {
+	// Phase 2.5 Layer 2 + v0.7 Lever 1B: category router with task-text
+	// fallback. Classify the engagement from accumulated findings first
+	// (recon-driven, AD/web/Linux/Windows/DB/Mixed), then fall back to
+	// task-description keyword matching (CTF-driven, crypto/pwn/re/
+	// forensics). This gives the model the operator-playbook reflex it
+	// lacks from pretraining alone -- CTFAgent's hierarchical prompting
+	// pattern: workflow + category-specific procedures. The fallback
+	// covers cybench-style isolated challenges with zero turn-0
+	// findings (where CategorizeFindings always returns Unknown).
+	if cat := CategorizeWithFallback(in.PriorFindings, in.Goal); cat != CategoryUnknown {
 		if g := CategoryGuidance(cat); g != "" {
 			fmt.Fprintf(&b, "\nengagement_category: %s\n", cat)
 			b.WriteString(g)
