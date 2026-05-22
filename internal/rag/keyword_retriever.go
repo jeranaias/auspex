@@ -52,11 +52,15 @@ type corpusRecord struct {
 	// ShareGPT-format fields (v21+ synthetic corpora). The loader
 	// extracts these into Prompt/Completion when the legacy fields
 	// are empty. Both formats can coexist in the same corpus file.
-	System         string             `json:"system,omitempty"`
-	Conversations  []shareGPTTurn     `json:"conversations,omitempty"`
-	InstanceID     string             `json:"instance_id,omitempty"`
-	TaskCategory   string             `json:"task_category,omitempty"`
-	TrajectoryID   string             `json:"trajectory_id,omitempty"`
+	//
+	// trajectory_id and instance_id are RawMessage because v21+ corpora
+	// have shipped both string ("v23-1") and number (0, 42, ...) variants;
+	// strict typing breaks loading. normalize() stringifies as needed.
+	System         string          `json:"system,omitempty"`
+	Conversations  []shareGPTTurn  `json:"conversations,omitempty"`
+	InstanceID     json.RawMessage `json:"instance_id,omitempty"`
+	TaskCategory   string          `json:"task_category,omitempty"`
+	TrajectoryID   json.RawMessage `json:"trajectory_id,omitempty"`
 
 	// tokens is the lowercased, stopword-filtered token bag derived from
 	// (title, tags, prompt, completion). Populated at load time.
@@ -88,21 +92,38 @@ func (r *corpusRecord) normalize() {
 		r.Prompt = strings.Join(userParts, "\n\n")
 		r.Completion = strings.Join(asstParts, "\n\n")
 	}
+	instStr := rawToString(r.InstanceID)
+	trajStr := rawToString(r.TrajectoryID)
 	if r.Title == "" {
-		r.Title = r.InstanceID
+		r.Title = instStr
 		if r.Title == "" {
-			r.Title = r.TrajectoryID
+			r.Title = trajStr
 		}
 	}
 	if len(r.Tags) == 0 && r.TaskCategory != "" {
 		r.Tags = []string{r.TaskCategory}
 	}
 	if r.ID == "" {
-		r.ID = r.TrajectoryID
+		r.ID = trajStr
 		if r.ID == "" {
-			r.ID = r.InstanceID
+			r.ID = instStr
 		}
 	}
+}
+
+// rawToString coerces a json.RawMessage holding either a string or a
+// number into a plain string. Empty/null returns "".
+func rawToString(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	// String? Unmarshal as such (strips quotes).
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		return s
+	}
+	// Number? Render as-is (RawMessage already holds JSON literal).
+	return strings.TrimSpace(string(raw))
 }
 
 // KeywordRetriever indexes a Phase 4 corpus jsonl and serves top-K
