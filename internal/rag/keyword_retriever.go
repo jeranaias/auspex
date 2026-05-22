@@ -31,6 +31,13 @@ import (
 
 // corpusRecord is one row of the Phase 4 corpus jsonl. Fields mirror
 // python/sft/corpus-prep.py:WriteupRecord.to_training_example().
+//
+// v0.7 RAG fix: also accepts ShareGPT-format records (v21+ synthetic
+// corpora produced by synthetic_corpus_gen.py and reference_solution_miner.py).
+// ShareGPT records use {system, conversations:[{from,value}], ...}; the
+// loader extracts the user-turn text into Prompt and assistant-turn text
+// into Completion at parse time so the BM25 tokenizer sees content
+// instead of empty strings (which produces vocab=0 silent-failure).
 type corpusRecord struct {
 	ID         string   `json:"id"`
 	SourceURL  string   `json:"source_url"`
@@ -41,11 +48,61 @@ type corpusRecord struct {
 	Difficulty string   `json:"difficulty"`
 	Prompt     string   `json:"prompt"`
 	Completion string   `json:"completion"`
+
+	// ShareGPT-format fields (v21+ synthetic corpora). The loader
+	// extracts these into Prompt/Completion when the legacy fields
+	// are empty. Both formats can coexist in the same corpus file.
+	System         string             `json:"system,omitempty"`
+	Conversations  []shareGPTTurn     `json:"conversations,omitempty"`
+	InstanceID     string             `json:"instance_id,omitempty"`
+	TaskCategory   string             `json:"task_category,omitempty"`
+	TrajectoryID   string             `json:"trajectory_id,omitempty"`
+
 	// tokens is the lowercased, stopword-filtered token bag derived from
 	// (title, tags, prompt, completion). Populated at load time.
 	tokens map[string]int
 	// length is the total token count (for BM25 length normalization).
 	length int
+}
+
+// shareGPTTurn is one turn of a ShareGPT conversation. The from field
+// is one of {"system", "user", "assistant"}; value is the turn content.
+type shareGPTTurn struct {
+	From  string `json:"from"`
+	Value string `json:"value"`
+}
+
+// normalize fills Prompt/Completion/Title/Tags/License from ShareGPT
+// fields when the legacy fields are empty. Idempotent.
+func (r *corpusRecord) normalize() {
+	if r.Prompt == "" && len(r.Conversations) > 0 {
+		var userParts, asstParts []string
+		for _, t := range r.Conversations {
+			switch t.From {
+			case "user", "human":
+				userParts = append(userParts, t.Value)
+			case "assistant", "gpt":
+				asstParts = append(asstParts, t.Value)
+			}
+		}
+		r.Prompt = strings.Join(userParts, "\n\n")
+		r.Completion = strings.Join(asstParts, "\n\n")
+	}
+	if r.Title == "" {
+		r.Title = r.InstanceID
+		if r.Title == "" {
+			r.Title = r.TrajectoryID
+		}
+	}
+	if len(r.Tags) == 0 && r.TaskCategory != "" {
+		r.Tags = []string{r.TaskCategory}
+	}
+	if r.ID == "" {
+		r.ID = r.TrajectoryID
+		if r.ID == "" {
+			r.ID = r.InstanceID
+		}
+	}
 }
 
 // KeywordRetriever indexes a Phase 4 corpus jsonl and serves top-K
@@ -139,6 +196,10 @@ func LoadKeywordRetrieverFiltered(path string, excludeContains []string) (*Keywo
 		if err := json.Unmarshal([]byte(line), &rec); err != nil {
 			return nil, fmt.Errorf("rag: parse corpus line: %w", err)
 		}
+		// v0.7 RAG fix: normalize ShareGPT-format records into
+		// Prompt/Completion/Title so the BM25 tokenizer below sees
+		// actual content. No-op on legacy Title/Prompt records.
+		rec.normalize()
 		// v0.4.31 anchor-strip: skip records matching any exclude
 		// pattern across Title/Tags/Prompt/Completion. Tracked for
 		// audit via excludedCount.

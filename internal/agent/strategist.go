@@ -1386,6 +1386,13 @@ func strategistUserPrompt(in ProposeInput) string {
 		if g := CategoryGuidance(cat); g != "" {
 			fmt.Fprintf(&b, "\nengagement_category: %s\n", cat)
 			b.WriteString(g)
+			// v0.7 audit-visibility: log category routing fires to stderr
+			// using the same shape as auspex/skeleton and auspex/rag log
+			// lines. Post-eval analysis can grep "auspex/category" to
+			// recover per-engagement category-routing distribution and
+			// confirm Lever 1B is firing on CTF-style isolated tasks.
+			fmt.Fprintf(os.Stderr, "auspex/category engagement=%s category=%s findings=%d\n",
+				in.EngagementID, cat, len(in.PriorFindings))
 			// Web sub-chain: Spring Boot Actuator. Appended only when
 			// auspex actually detects Spring/Actuator signals; keeps
 			// the prompt budget under 7000 chars on non-Spring
