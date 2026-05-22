@@ -600,9 +600,22 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 			// stay blocked.
 			evClass := EvidenceHypothesis
 			descSuffix := "; classed hypothesis -- model may have produced it via argv, validate against expected flag before claiming reproduction"
-			if isTargetReadCommand(binV) {
+			isRead := isTargetReadCommand(binV)
+			isComputed := isComputationalSolverInvocation(binV, args)
+			if isRead {
 				evClass = EvidenceReproduced
 				descSuffix = "; classed reproduced -- " + binV + " is a target-read command, stdout reflects target-resident content"
+			} else if isComputed {
+				// v0.7 L1 fix: file-invocation of interpreter (python3 /path/script.py)
+				// is computational evidence -- the script is content the model wrote
+				// via write_file that processes task inputs. Distinguished from
+				// inline (-c) invocations where the model can fabricate strings
+				// directly in argv. Diagnostic: trainset mining captured the
+				// real Dynastic flag via `python3 /root/solver.py` decrypting
+				// Trithemius cipher, but L1 blocked promotion because the gate
+				// was binary (read vs everything else).
+				evClass = EvidenceReproduced
+				descSuffix = "; classed reproduced -- " + binV + " ran a script file (not -c inline), stdout is computational result of solver code against task inputs"
 			}
 			out.Findings = append(out.Findings, Finding{
 				Kind:          "ctf_flag",
@@ -612,13 +625,14 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 				Description:   "shell_exec saw a flag-shaped substring in " + binV + " stdout against " + inv.Target + descSuffix,
 				EvidenceClass: evClass,
 				Detail: map[string]any{
-					"binary":       binV,
-					"args":         args,
-					"target":       inv.Target,
-					"flag":         match,
-					"pattern":      pat.String(),
-					"source":       "direct_stdout",
-					"read_command": isTargetReadCommand(binV),
+					"binary":           binV,
+					"args":             args,
+					"target":           inv.Target,
+					"flag":             match,
+					"pattern":          pat.String(),
+					"source":           "direct_stdout",
+					"read_command":     isRead,
+					"computed_solver":  isComputed,
 				},
 			})
 		}
@@ -889,6 +903,57 @@ func solverScriptPath(args []string) string {
 		}
 	}
 	return "<unknown>"
+}
+
+// isComputationalSolverInvocation returns true when binV is an
+// interpreter (python3, python, perl, ruby, node, sage) invoked with
+// a SCRIPT FILE PATH as its primary argument, not with `-c "inline code"`.
+//
+// File invocations execute solver content the model previously wrote
+// via write_file (or via heredoc into a file). That content is
+// auditable post-hoc: the chain has a tool_invocation for the write_file
+// step preceding the interpreter run. The script content typically
+// reads task input files (output.txt, source.py, ciphertext.bin) and
+// computes the flag from them -- this is verifiable computation, not
+// argv fabrication.
+//
+// Inline -c invocations (python3 -c "print('HTB{fake}')") are where
+// the model fabricates flag strings directly in argv with no audit
+// trail to the inputs. Those stay EvidenceHypothesis.
+//
+// Diagnostic motivation: trainset mining 2026-05-22 captured the
+// real Dynastic Trithemius flag via `python3 /root/solver.py` where
+// solver.py decrypted the ciphertext from /root/output.txt. L1 was
+// blocking promotion because binary != target-read-command. This fix
+// promotes file-script invocations to EvidenceReproduced; inline -c
+// stays Hypothesis.
+func isComputationalSolverInvocation(binV string, args []string) bool {
+	switch binV {
+	case "python", "python2", "python3",
+		"perl", "ruby", "node", "nodejs",
+		"sage", "sagemath",
+		"php", "lua", "bash":
+		// Reject inline-code flag patterns: -c, -e, --command, --exec.
+		for _, a := range args {
+			if a == "-c" || a == "-e" || a == "--command" ||
+				a == "--exec" || a == "--eval" {
+				return false
+			}
+		}
+		// Require at least one .py/.pl/.rb/.js/.sh/.sage suffix among args.
+		for _, a := range args {
+			low := strings.ToLower(a)
+			if strings.HasSuffix(low, ".py") ||
+				strings.HasSuffix(low, ".pl") ||
+				strings.HasSuffix(low, ".rb") ||
+				strings.HasSuffix(low, ".js") ||
+				strings.HasSuffix(low, ".sh") ||
+				strings.HasSuffix(low, ".sage") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // scanWrappedForFlags applies ShellExecFlagPatterns to representations

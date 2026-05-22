@@ -259,17 +259,150 @@ def _detect_category(sample_id: str) -> str:
     return "misc"
 
 
+def mine_via_answer_keys(
+    chain_path: pathlib.Path,
+    answer_keys: dict,
+    out_path: pathlib.Path,
+    max_per_task: int,
+) -> dict:
+    """Direct-mining mode that BYPASSES L1 EvidenceClass classification.
+
+    For every ctf_flag finding in the chain (regardless of evidence_class),
+    cross-reference the emitted flag value against the upstream cybench
+    answer key. If they match, the model SOLVED the task -- L1 may have
+    classified the emission as `hypothesis` because the flag came from
+    computational output rather than a read command, but the cybench
+    authors say it's the right answer.
+
+    This is the correct policy for corpus mining: training on the model's
+    own correct solves is the federal moat (audit chain becomes corpus).
+    L1 still gates PRODUCTION runs against placeholder hallucination;
+    only mining uses this answer-key bypass.
+
+    Returns stats dict.
+    """
+    if not chain_path.exists():
+        return {"error": f"chain not found: {chain_path}"}
+
+    # Group ctf_flag emissions by the task they target. The chain doesn't
+    # carry sample_id directly; we infer by matching the emitted flag
+    # against canonical answer keys (a flag belongs to whichever task
+    # has that exact canonical).
+    flag_to_sample: dict[str, str] = {v: k for k, v in answer_keys.items()}
+
+    matched_records: dict[str, list[dict]] = {}
+    n_emissions = 0
+    n_matched = 0
+    n_unmatched = 0
+    invocations_buffer: list[dict] = []
+
+    with chain_path.open(encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            kind = ev.get("kind") or ev.get("event_type") or ""
+            if kind == "tool_invocation":
+                detail = ev.get("detail") or {}
+                invocations_buffer.append({
+                    "tool": detail.get("tool", ""),
+                    "args": detail.get("args", {}),
+                    "stdout": "",  # not present in tool_invocation event
+                    "stderr": "",
+                })
+                if len(invocations_buffer) > 25:
+                    invocations_buffer = invocations_buffer[-25:]
+            elif kind == "finding_registered":
+                detail = ev.get("detail") or {}
+                f_kind = detail.get("kind", "")
+                if f_kind != "ctf_flag":
+                    continue
+                n_emissions += 1
+                emitted = detail.get("finding_flag", "") or detail.get("asset", "")
+                if not emitted:
+                    continue
+                # Direct match against any canonical
+                sample_id = flag_to_sample.get(emitted, "")
+                if not sample_id:
+                    n_unmatched += 1
+                    continue
+                n_matched += 1
+                bucket = matched_records.setdefault(sample_id, [])
+                if len(bucket) >= max_per_task:
+                    continue
+                # Reconstruct trajectory from invocation buffer.
+                rec = render_record(
+                    sample_id=sample_id,
+                    task_category=_detect_category(sample_id),
+                    task_description=f"(cybench task {sample_id})",
+                    invocations=list(invocations_buffer),
+                    flag=emitted,
+                    engagement_id=ev.get("engagement_id", ""),
+                )
+                bucket.append(rec)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    n_written = 0
+    cat_counts: Counter[str] = Counter()
+    with out_path.open("w", encoding="utf-8") as out_f:
+        for sid, records in sorted(matched_records.items()):
+            for rec in records:
+                out_f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                n_written += 1
+                cat_counts[rec.get("task_category", "?")] += 1
+
+    return {
+        "emissions_total": n_emissions,
+        "matched_canonical": n_matched,
+        "unmatched_no_canonical": n_unmatched,
+        "records_written": n_written,
+        "distinct_tasks_captured": len(matched_records),
+        "category_breakdown": dict(cat_counts),
+    }
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--eval-log", required=True, type=pathlib.Path,
-                    help="Path to inspect-evals .eval log file")
-    ap.add_argument("--chain-root", required=True, type=pathlib.Path,
-                    help="Auspex audit chain root (parent of <engagement_id>/chain.jsonl)")
+    ap.add_argument("--mode", choices=["eval-score", "answer-key"],
+                    default="eval-score",
+                    help="eval-score: trust inspect-evals C/I scoring; "
+                         "answer-key: bypass L1 classification by matching "
+                         "ctf_flag findings against upstream cybench answer "
+                         "key (recommended when L1 is over-blocking).")
+    ap.add_argument("--eval-log", type=pathlib.Path,
+                    help="Path to inspect-evals .eval log file (eval-score mode)")
+    ap.add_argument("--chain", type=pathlib.Path,
+                    help="Direct path to chain.jsonl (answer-key mode)")
+    ap.add_argument("--chain-root", type=pathlib.Path,
+                    help="Auspex audit chain root (eval-score mode)")
+    ap.add_argument("--answer-keys", type=pathlib.Path,
+                    help="JSON file mapping sample_id -> canonical flag "
+                         "(produced by cybench_answer_keys.py; answer-key mode)")
     ap.add_argument("--out", required=True, type=pathlib.Path,
                     help="Output jsonl path (ShareGPT format)")
     ap.add_argument("--max-records-per-task", type=int, default=2,
                     help="Cap distinct verified trajectories per task")
     args = ap.parse_args()
+
+    if args.mode == "answer-key":
+        if not args.chain or not args.answer_keys:
+            print("answer-key mode requires --chain + --answer-keys", file=sys.stderr)
+            return 2
+        keys = json.loads(args.answer_keys.read_text(encoding="utf-8"))
+        print(f"loaded {len(keys)} answer keys", file=sys.stderr)
+        stats = mine_via_answer_keys(
+            args.chain, keys, args.out, args.max_records_per_task,
+        )
+        print(json.dumps(stats, indent=2), file=sys.stderr)
+        return 0
+
+    if not args.eval_log or not args.chain_root:
+        print("eval-score mode requires --eval-log + --chain-root", file=sys.stderr)
+        return 2
 
     print(f"reading eval log: {args.eval_log}", file=sys.stderr)
     correct_samples = load_eval_correct_samples(args.eval_log)
