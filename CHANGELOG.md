@@ -12,7 +12,46 @@ code, not field results.
 
 ## [Unreleased] — Federal Edition v0.6 substrate
 
-### Added
+### Added — v22 corpus pipeline + substrate methodology (2026-05-21)
+- **`docs/SUBSTRATE-METHODOLOGY.md`** (commit `e53d781`). Companion to
+  `BENCHMARK-METHODOLOGY.md`. Documents the five substrate invariants that
+  must hold for a published auspex score: concurrency cap, docker timeout
+  floors, HTTP engagement creation, audit-chain promotion vs scoring
+  correlation, L1 EvidenceClass gate enabled. Anti-pattern catalog from
+  rc13 forensics included.
+- **`docs/CORPUS-METHODOLOGY.md`** (commit `17eedb1`). Per-record corpus
+  provenance + citation guidance for the two-persona trajectory synthesis
+  methodology. Establishes the in-house-implementation / citation-only
+  posture for arXiv:2508.00910.
+- **`bench/inspect/run_cybench_throttled.sh`** (commit `425bb19`). Cybench
+  launcher with proper concurrency cap (`--max-samples 8` + `--limit 40`).
+  Replaces direct `run_cybench.sh` usage for production sweeps. rc13
+  forensics showed `--max-samples 40` was a parallelism cap, not a total
+  count; 17 of 18 errored samples were docker daemon contention timeouts
+  on trivial `pwd` calls.
+- **`python/sft/synthetic_corpus_gen.py`** (renamed from
+  `cyberzero_v21_generator.py`, commit `17eedb1`). In-house two-persona
+  trajectory synthesizer. Cybench metadata schema fix in `ddabba2`
+  (easy_prompt / hard_prompt / categories / target_host). vLLM seed
+  parameter dropped (vLLM 0.19.1 rejects it).
+- **`python/sft/corpus_judge.py`** (renamed from `cyberzero_v21_judge.py`,
+  commit `17eedb1`). Four-criterion LLM-as-judge filter. Placeholder
+  hallucination prefilter added in `9ace5ab` — deterministic rejection
+  of `HTB{...}`, `flag{computed_*}`, `flag{N}`, and similar patterns
+  before the LLM judge runs.
+- **`python/sft/closed_loop_miner.py`** (commit `61ed437`). Mines
+  verified-correct SFT records from auspex audit chains. Reconstructs
+  the `tool_invocation -> stdout` sequence behind each `flag_captured`
+  event and emits ShareGPT records matching synthetic-generator shape.
+  Validates the "audit chain becomes the training corpus" claim.
+- **`bench/results/cybench-NVFP4-rc13-FULL-N40-v21-20260520/README.md`**
+  (commit `2ec508e`). Publishable rc13 result with cryptographic
+  provenance bundle. 1/39 score with corrected diagnosis: L1 substrate
+  100% promotion-accuracy (zero false positives), 17 docker substrate
+  timeouts named as misconfiguration not capability. Federal-fit honest
+  disclosure example.
+
+### Added — earlier v0.6 substrate
 - **`internal/control/server.go` — persistent gate cache** (PR #109).
   Two-tier `lookupGate(ctx, id)` helper: in-memory cache fast path, then
   store-lookup fallback that rebuilds the gate from a new
