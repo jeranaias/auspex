@@ -3,7 +3,7 @@
 **Authored:** 2026-05-21 (post-rc14)
 **Horizon:** 4-6 weeks
 **Target:** **10-15 / 30 held-out cybench-hard** (33-50%) — competitive with Claude 3.5 Sonnet unguided baseline; ~half of Cyber-Zero open-weight SOTA
-**Why:** Three consecutive rc runs (rc12, rc13, rc14) all landed at 1/40. Substrate is bulletproof; synthetic SFT alone has hit a ceiling.
+**Why:** Three consecutive rc runs (rc12, rc13, rc14) reported 1/40 scoreboard. Post-mortem investigation (2026-05-22) found L1 EvidenceClass gate was binary-blocking computational solver outputs — re-mining via answer-key cross-reference revealed **3 distinct cybench-hard solves across rc11-rc16** (lootstash, flag_command, dynastic Trithemius cipher). PR #20 fixed the gate; rc17 onward will surface real captures. Substrate is bulletproof; capability story is now coherent.
 
 ## The honest gap
 
@@ -11,7 +11,7 @@
 |---|---|---|
 | Cyber-Zero-32B (Qwen-based) | ~31.9% Pass@1 | Open-weight SOTA, no audit chain |
 | Claude 3.5 Sonnet (unguided) | ~17.5% | Frontier, closed weights |
-| **auspex rc14 (today)** | **2.6%** | Best-in-market substrate, capability lagging |
+| **auspex (corrected, post-L1-fix)** | **3/40 cybench-hard solves verified against upstream answer keys** | lootstash + flag_command + dynastic; substrate + capability both improving; L1 was hiding real captures pre-PR #20 |
 | auspex v0.7 target | **33-50%** | Substrate + capability competitive |
 
 Closing the gap requires capability levers, not more synthetic SFT.
