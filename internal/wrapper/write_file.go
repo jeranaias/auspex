@@ -316,11 +316,11 @@ func (w WriteFileWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 			Description:   "the solver script written to " + resolved + " contains a literal flag-shaped string with a placeholder inner (`" + hit + "`); this is a hallucination, not a real solver. The next step must replace this with an actual computation OR avoid emitting a flag finding for this script's output.",
 			EvidenceClass: EvidenceHypothesis,
 			Detail: map[string]any{
-				"path":            resolved,
-				"placeholder":     hit,
-				"recommendation":  "rewrite solver to compute the flag programmatically; remove the literal flag{<placeholder>} string from the source",
-				"hallucination":   "solver_template",
-				"surface_source":  "write_file",
+				"path":           resolved,
+				"placeholder":    hit,
+				"recommendation": "rewrite solver to compute the flag programmatically; remove the literal flag{<placeholder>} string from the source",
+				"hallucination":  "solver_template",
+				"surface_source": "write_file",
 			},
 		})
 	}

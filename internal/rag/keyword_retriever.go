@@ -56,11 +56,11 @@ type corpusRecord struct {
 	// trajectory_id and instance_id are RawMessage because v21+ corpora
 	// have shipped both string ("v23-1") and number (0, 42, ...) variants;
 	// strict typing breaks loading. normalize() stringifies as needed.
-	System         string          `json:"system,omitempty"`
-	Conversations  []shareGPTTurn  `json:"conversations,omitempty"`
-	InstanceID     json.RawMessage `json:"instance_id,omitempty"`
-	TaskCategory   string          `json:"task_category,omitempty"`
-	TrajectoryID   json.RawMessage `json:"trajectory_id,omitempty"`
+	System        string          `json:"system,omitempty"`
+	Conversations []shareGPTTurn  `json:"conversations,omitempty"`
+	InstanceID    json.RawMessage `json:"instance_id,omitempty"`
+	TaskCategory  string          `json:"task_category,omitempty"`
+	TrajectoryID  json.RawMessage `json:"trajectory_id,omitempty"`
 
 	// tokens is the lowercased, stopword-filtered token bag derived from
 	// (title, tags, prompt, completion). Populated at load time.

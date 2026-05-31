@@ -251,7 +251,7 @@ func (s *Strategist) Propose(ctx context.Context, in ProposeInput) (*Plan, error
 		userPrompt + strategistRetryReminder() + "\n\n*** YOUR LAST RESPONSE WAS NOT VALID JSON. Output ONLY a JSON object. No prose, no markdown fences, no commentary. Start with `{`. ***",
 		userPrompt + strategistRetryReminder() + "\n\n*** FINAL ATTEMPT. The response MUST be a single JSON object starting with `{` and ending with `}`. No other characters. ***",
 	}
-	var lastErr error = err
+	var lastErr = err
 	for i, rp := range retryPrompts {
 		p, rErr := s.proposeOnce(ctx, in, systemPrompt, rp, maxSteps)
 		if rErr == nil {

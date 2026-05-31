@@ -327,9 +327,9 @@ func (s *Server) runOrchestratorSSE(w http.ResponseWriter, r *http.Request, orch
 		summaryDetail += " flag_asset=" + outcome.FlagAsset
 	}
 	emit(agent.RunEvent{
-		Kind:   "summary",
+		Kind:      "summary",
 		Timestamp: time.Now().UTC(),
-		Detail: summaryDetail,
+		Detail:    summaryDetail,
 	})
 }
 
