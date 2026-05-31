@@ -123,6 +123,15 @@ func (w GDBExecWrapper) Validate(inv Invocation) error {
 	if strings.ContainsAny(inv.Target, ";|`$&\n\r\"'") {
 		return fmt.Errorf("gdb_exec: target %q contains disallowed metachars", inv.Target)
 	}
+	// MED-4 mitigation (pentest 2026-05-23, Vexera): refuse targets
+	// that start with '-' or '='. gdb interprets leading-dash
+	// positionals as flag-smuggling (e.g. target=-x/tmp/evil.gdb
+	// causes gdb to read commands from a file). The exec path below
+	// also inserts a "--" separator before the target arg as a second
+	// layer of defence.
+	if strings.HasPrefix(inv.Target, "-") || strings.HasPrefix(inv.Target, "=") {
+		return fmt.Errorf("gdb_exec: target %q must not start with '-' or '=' (flag-smuggling refusal)", inv.Target)
+	}
 
 	opV, ok := inv.Params["operation"]
 	if !ok {
@@ -220,7 +229,10 @@ func (w GDBExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output, e
 	for _, c := range gdbCmds {
 		args = append(args, "-ex", c)
 	}
-	args = append(args, inv.Target)
+	// MED-4 mitigation: "--" separator stops gdb from interpreting
+	// the target as a flag even if our leading-dash refuse above
+	// gets bypassed by a future code path that constructs Target.
+	args = append(args, "--", inv.Target)
 
 	var cmd *exec.Cmd
 	if inv.SandboxContainer != "" {

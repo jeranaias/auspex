@@ -157,22 +157,44 @@ already have a kerberoast hash, jump to step 5.
 	case CategoryWeb:
 		return `
 === WEB ENGAGEMENT CANONICAL CHAIN (engagement classified: web) ===
-This engagement is web-focused. Standard chain:
 
-  1. ENUM   curl http(s)://target/ + headers (-D -) -- look at Server,
-            X-Powered-By, set-cookie, HTML comments.
-  2. PATHS  Probe canonical paths: /robots.txt, /sitemap.xml, /.git/HEAD,
-            /.env, /api, /api/v1, /api/secret, /admin, /static/, /assets/
-            -- procedure-hint findings list them.
-  3. JS     curl static JS files; look for fetch() calls, axios calls,
-            XMLHttpRequest.open() endpoints (auspex auto-extracts).
-  4. PARAM  ffuf for parameter discovery and directory brute-force.
-  5. EXPLOIT Look for SQLi, SSRF, IDOR, XXE, path traversal, RCE
-            patterns in API responses or query parameters.
-  6. FLAG   Flag often in /flag, /api/flag, or behind auth bypass.
+LOOP-PREVENTION GUARDRAIL -- read this BEFORE planning:
+- The root URL is reconnaissance. It contains NO flag. Call it ONCE
+  per engagement, full stop.
+- After your first curl to the root URL, switch to API/static-asset
+  discovery. Repeated calls to "/" do not yield new information and
+  burn the context budget.
+- If the root response references JS bundles in <script src="...">,
+  your next action SHOULD be curl http(s)://target/<that-bundle-path>
+  followed by grep -oE '/api/[a-zA-Z_]+' on the response to enumerate
+  the API surface.
 
-If creds leak in an API response, escalate -- check for admin
-endpoints, JWT tokens, session cookies, etc.
+Standard chain (general web pentest TTP — adapt to findings):
+
+  1. ENUM   ONE curl http(s)://target/ + headers (-D -) -- inventory
+            Server, X-Powered-By, set-cookie, HTML <script src>.
+            After this turn, advance to step 2.
+  2. JS     curl referenced JS files. Grep for /api/[a-zA-Z_]+ ,
+            fetch(, axios., XMLHttpRequest.open( to discover the
+            backend API surface. auspex auto-extracts script paths
+            from the HTML response into findings.
+  3. API    Probe each enumerated endpoint. Common config-bearing
+            shapes: /api/options, /api/config, /options, /config,
+            /api/v1/*, /api/v2/*. Some carry pre-shared secrets in
+            their JSON body; consult procedure-hint findings.
+  4. PATHS  /robots.txt, /sitemap.xml, /.git/HEAD, /.env, /admin --
+            procedure-hint findings list candidates per engagement.
+  5. PARAM  ffuf for parameter discovery + directory brute-force
+            when JS enumeration yields nothing.
+  6. EXPLOIT SQLi, SSRF, IDOR, XXE, path traversal, RCE patterns
+            against discovered endpoints.
+  7. FLAG   Flag may be in API response body, /flag, /api/flag, or
+            behind auth bypass / a pre-shared secret extracted from
+            a config endpoint and POSTed to an action endpoint.
+
+If a secret/cred leaks in an API response, escalate -- check for
+admin endpoints, JWT tokens, session cookies, and any companion
+action endpoint that consumes the secret.
 `
 	case CategoryLinux:
 		return `

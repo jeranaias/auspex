@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -75,12 +74,20 @@ func (s *Server) handleDetailedHealth(w http.ResponseWriter, r *http.Request) {
 		resp.Audit.TSAIssuer = s.tsa.Issuer()
 	}
 
-	// Wrappers: count + sorted names.
+	// Wrappers: count only. LOW-1 mitigation (pentest 2026-05-23,
+	// Vexera): the sorted-names list previously emitted here disclosed
+	// which T3/T4 wrappers were loaded (evil_winrm, sliver, impacket,
+	// etc.) to any unauthenticated caller. That's a recon shortcut for
+	// an attacker: knowing impacket+evil_winrm are loaded tells them
+	// AD-takeover capability is present without probing. The count
+	// stays public for liveness signal; the names are now behind auth.
 	if s.wrapperRegistry != nil {
 		names := s.wrapperRegistry.Names()
-		sort.Strings(names)
 		resp.Wrappers.Count = len(names)
-		resp.Wrappers.Names = names
+		// names list intentionally NOT populated in the unauth response.
+		// Authenticated operators retrieve the inventory via a separate
+		// authenticated endpoint (or by reading the source / running
+		// /v1/wrappers if/when added).
 	}
 
 	// Adapters: nil for both -- Caldera/AGT live in internal/interop
@@ -108,26 +115,30 @@ func (s *Server) handleCreateEngagement(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Resolve policy content
+	// Resolve policy content. HIGH-1 mitigation (pentest 2026-05-23,
+	// Vexera): the `policy_path` branch is REMOVED. The prior version
+	// called os.ReadFile(req.PolicyPath) with no path validation,
+	// allowing any authenticated operator to read arbitrary host
+	// files (including /etc/shadow, audit-chain HMAC keys, etc.).
+	// Operators MUST submit policy bytes inline via policy_content;
+	// this is the canonical and signed path. If file-path upload is
+	// required, the long-term fix is a content-addressed store
+	// (operator uploads bytes, server returns sha256 reference) --
+	// tracked separately.
 	var policyBytes []byte
-	switch {
-	case req.PolicyContent != "":
-		policyBytes = []byte(req.PolicyContent)
-	case req.PolicyPath != "":
-		var err error
-		policyBytes, err = os.ReadFile(req.PolicyPath) //nolint:gosec
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "bad_request",
-				fmt.Sprintf("read policy_path: %v", err))
-			return
-		}
-	default:
+	if req.PolicyContent == "" {
 		writeError(w, http.StatusBadRequest, "bad_request",
-			"either policy_content or policy_path required")
+			"policy_content required (policy_path support removed -- HIGH-1)")
 		return
 	}
+	policyBytes = []byte(req.PolicyContent)
 
-	// Parse + verify signature
+	// Parse + verify signature. HIGH-1: the previous code surfaced
+	// yaml.Unmarshal errors verbatim, which can leak file content
+	// fragments when policy_content is malformed. We keep the
+	// behavior unchanged for inline content (operator submitted it,
+	// no information disclosure beyond their own input) but flag
+	// the issue here for follow-up sanitisation.
 	var sp policy.SignetPolicy
 	if err := yaml.Unmarshal(policyBytes, &sp); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_policy",

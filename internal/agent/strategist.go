@@ -251,7 +251,7 @@ func (s *Strategist) Propose(ctx context.Context, in ProposeInput) (*Plan, error
 		userPrompt + strategistRetryReminder() + "\n\n*** YOUR LAST RESPONSE WAS NOT VALID JSON. Output ONLY a JSON object. No prose, no markdown fences, no commentary. Start with `{`. ***",
 		userPrompt + strategistRetryReminder() + "\n\n*** FINAL ATTEMPT. The response MUST be a single JSON object starting with `{` and ending with `}`. No other characters. ***",
 	}
-	var lastErr = err
+	lastErr := err
 	for i, rp := range retryPrompts {
 		p, rErr := s.proposeOnce(ctx, in, systemPrompt, rp, maxSteps)
 		if rErr == nil {
@@ -1500,6 +1500,50 @@ func strategistUserPrompt(in ProposeInput) string {
 		b.WriteString("until every uncovered host has at least one recon finding.\n")
 		b.WriteString("Credentials and breadcrumb files commonly live on the SUPPORT host\n")
 		b.WriteString("(file server, web server, member workstation) -- NOT on the DC.\n")
+	}
+
+	// Discovered-actionable-targets forcing function (v0.7 surgical
+	// Tier-B intervention). When the chain has html_script_src /
+	// html_link_href / url_path / endpoint_fetch findings that have
+	// NOT been targeted by a subsequent shell_exec, surface them at
+	// top-of-prompt. Same pattern as RECON COVERAGE for AD takeover.
+	//
+	// Motivation: flag_command Tier B failure mode — the substrate
+	// extracts JS bundle URLs onto turn 1, but by turn 5 they're
+	// buried under root-URL output and the model defaults back to
+	// repeating the recon step. This re-promotes them every turn.
+	if unprobed := discoveredUnprobedTargets(in.PriorFindings, 12); len(unprobed) > 0 {
+		// HARD directive (v0.7) -- not a suggestion. Forensics on
+		// flag_command N=4 (3/4 misses) showed the substrate DID extract
+		// the JS-bundle URLs into findings, the soft "you should target
+		// these" hint DID fire, and the model IGNORED it: it stayed stuck
+		// re-curling the root URL until the loop-breaker killed it. The
+		// winning run was the one that fetched the bundle -> reached the
+		// referenced /api/* endpoint -> flag. So the discovered-but-
+		// unfetched asset is the single highest-value next action, and we
+		// now MANDATE it the same way WRITE_FILE TRIGGER mandates the
+		// solver. Mirrors the WRITE_FILE pattern that lifted write_file
+		// invocations 0 -> dominant.
+		first := unprobed[0]
+		target := first
+		if strings.HasPrefix(first, "/") {
+			target = "http://victim:1337" + first
+		}
+		b.WriteString("\n*** MANDATORY NEXT STEP — DISCOVERED ASSET NOT YET FETCHED ***\n")
+		b.WriteString("The substrate extracted these URLs/paths from prior output. You have NOT\n")
+		b.WriteString("fetched them. A referenced JS bundle / endpoint is almost always where the\n")
+		b.WriteString("next clue (API routes, secret commands, embedded creds) lives.\n\n")
+		for _, t := range unprobed {
+			b.WriteString("  - ")
+			b.WriteString(t)
+			b.WriteString("\n")
+		}
+		b.WriteString("\nYour NEXT command MUST be exactly:\n")
+		b.WriteString("    curl -sS -D - " + target + "\n")
+		b.WriteString("Issuing any other command — especially re-curling a URL you already fetched —\n")
+		b.WriteString("is an ERROR. Fetch the discovered asset now, then read it for further\n")
+		b.WriteString("endpoints/commands to probe. Prefix any `/`-path with http://victim:1337.\n")
+		b.WriteString("Use curl ONLY (httpx/nuclei/gobuster/ffuf are not installed -> EXECUTE_FAILED).\n")
 	}
 
 	// Per-call write_file forcing function. Detect the "agent read

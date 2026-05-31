@@ -70,9 +70,15 @@ type GateActivitySummary struct {
 
 // InvocationSummary is a per-tool-invocation entry.
 type InvocationSummary struct {
-	InvocationID string    `yaml:"invocation_id" json:"invocation_id"`
-	Tool         string    `yaml:"tool" json:"tool"`
-	Target       string    `yaml:"target" json:"target"`
+	InvocationID string `yaml:"invocation_id" json:"invocation_id"`
+	Tool         string `yaml:"tool" json:"tool"`
+	Target       string `yaml:"target" json:"target"`
+	Command      string `yaml:"command,omitempty" json:"command,omitempty"`
+	// Rationale is the model's stated reason for THIS step ("why"); Action
+	// its intent. Read from the tool_invocation chain entry so the replay
+	// can show what the AI was thinking, not just what it ran.
+	Rationale    string    `yaml:"rationale,omitempty" json:"rationale,omitempty"`
+	Action       string    `yaml:"action,omitempty" json:"action,omitempty"`
 	ExitCode     int       `yaml:"exit_code" json:"exit_code"`
 	FindingCount int       `yaml:"finding_count" json:"finding_count"`
 	BundleHash   string    `yaml:"bundle_hash" json:"bundle_hash"`

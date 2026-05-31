@@ -72,3 +72,4 @@ coverage.html
 # Test pollution: Runner.executeStep writes here when EvidenceDir defaults relative
 internal/agent/evidence/
 
+_build/

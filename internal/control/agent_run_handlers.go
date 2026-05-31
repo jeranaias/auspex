@@ -122,7 +122,7 @@ func (s *Server) handleRunEngagement(w http.ResponseWriter, r *http.Request) {
 
 	strategist := &agent.Strategist{
 		Client:                    s.llmClient,
-		Retriever:                 s.ragRetriever,
+		Retriever:                 s.currentRAGRetriever(),
 		RetrieverLicenseAllowlist: s.ragLicenseAllowlist,
 		// v0.6 Agent Lift Round 2: tree-search fallback when Best-of-N
 		// produces a low-scoring plan. Opt-in via ServerConfig flag.
@@ -186,6 +186,76 @@ func (s *Server) handleRunEngagement(w http.ResponseWriter, r *http.Request) {
 	s.runEngagementJSON(w, r, runner, eventsCh, mercury, eng, req.Goal)
 }
 
+// spawnEngagementRun kicks an agent run in the background (fire-and-forget)
+// for an already-authorized engagement. Used by the launch console's
+// "execute" button so a non-technical operator's click actually starts the
+// AI — the run writes to the engagement's audit chain, which the live replay
+// view polls and renders as the attack path grows. Validation is synchronous
+// (so the caller can surface a flash on failure); the run itself detaches on
+// context.Background() and survives the HTTP redirect.
+func (s *Server) spawnEngagementRun(engagementID, goal, caller string) error {
+	if s.llmClient == nil {
+		return fmt.Errorf("agent layer not configured on this control plane (no LLM client)")
+	}
+	goal = strings.TrimSpace(goal)
+	if goal == "" {
+		return fmt.Errorf("goal is empty")
+	}
+	ctx := context.Background()
+	eng, err := s.store.Get(ctx, engagementID)
+	if err != nil {
+		return fmt.Errorf("engagement lookup: %w", err)
+	}
+	switch eng.State {
+	case engagement.StateActive, engagement.StateAmendmentPending:
+		// OK — runnable.
+	default:
+		return fmt.Errorf("engagement is %s; must be active to run", eng.State)
+	}
+	g, err := s.lookupGate(ctx, engagementID)
+	if err != nil {
+		return fmt.Errorf("gate not loaded: %w", err)
+	}
+
+	strategist := &agent.Strategist{
+		Client:                    s.llmClient,
+		Retriever:                 s.currentRAGRetriever(),
+		RetrieverLicenseAllowlist: s.ragLicenseAllowlist,
+		UseTreeSearch:             s.enableTreeSearch,
+		AlwaysBestOfN:             s.alwaysBestOfN,
+	}
+	eventsCh := make(chan agent.RunEvent, 64)
+	runner := &agent.Runner{
+		Strategist:          strategist,
+		Gate:                g,
+		Wrappers:            s.wrapperRegistry,
+		AuditRegistry:       s.auditRegistry,
+		Events:              eventsCh,
+		EngagementID:        eng.ID,
+		Caller:              caller,
+		AmendmentPending:    eng.State == engagement.StateAmendmentPending,
+		AmendmentProposedAt: eng.StateChangedAt,
+		MaxReplans:          8,
+		Verifier:            s.buildVerifier(),
+		Reflexion:           s.reflexionBank,
+	}
+
+	go func() {
+		drained := make(chan struct{})
+		go func() {
+			for range eventsCh { // discard; the audit chain is the record
+			}
+			close(drained)
+		}()
+		if _, runErr := runner.Run(context.Background(), goal); runErr != nil {
+			s.logger.Printf("launch-execute run %s ended: %v", eng.ID, runErr)
+		}
+		close(eventsCh)
+		<-drained
+	}()
+	return nil
+}
+
 // runEngagementCtx bundles parameters for the orchestrated runner
 // path. Avoids a long parameter list.
 type runEngagementCtx struct {
@@ -231,7 +301,7 @@ func (s *Server) runEngagementOrchestrated(w http.ResponseWriter, r *http.Reques
 	factory := agent.RunnerFactory(func(engagementID string) *agent.Runner {
 		st := &agent.Strategist{
 			Client:                    s.llmClient,
-			Retriever:                 s.ragRetriever,
+			Retriever:                 s.currentRAGRetriever(),
 			RetrieverLicenseAllowlist: s.ragLicenseAllowlist,
 		}
 		return &agent.Runner{

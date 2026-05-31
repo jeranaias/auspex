@@ -52,6 +52,7 @@ import (
 	"github.com/thornveil-ai/auspex/internal/control"
 	"github.com/thornveil-ai/auspex/internal/engagement"
 	"github.com/thornveil-ai/auspex/internal/evidence"
+	"github.com/thornveil-ai/auspex/internal/launchstore"
 	"github.com/thornveil-ai/auspex/internal/llm"
 	"github.com/thornveil-ai/auspex/internal/policy"
 	"github.com/thornveil-ai/auspex/internal/rag"
@@ -189,6 +190,23 @@ func newServeCmd() *cobra.Command {
 			"Strategist user prompt. Bank is in-memory + shared across all "+
 			"engagements on this control plane (per-engagement isolation "+
 			"lives inside the bank). Default off.")
+	uiInsecureCookie := cmd.Flags().Bool("ui-insecure-cookie", false,
+		"Drop the Secure flag on the UI session cookie so the web UI works "+
+			"over plain HTTP on a trusted network (e.g. a Tailscale tailnet). "+
+			"Dev/demo only — production serves the UI behind TLS.")
+	answerKeyPath := cmd.Flags().String("answer-key", "",
+		"Optional {sample_id: canonical_flag} JSON map (built by "+
+			"python/sft/cybench_answer_keys.py). When set, the scoreboard "+
+			"cross-checks cybench captures against ground truth and reports a "+
+			"distinct-verified-tasks count. Off by default.")
+	insecureBrowserSigning := cmd.Flags().Bool("insecure-browser-signing", false,
+		"Launch console: enable a demo-only server-side approver sign path. "+
+			"Dev/demo only — production approvers sign out-of-band with their "+
+			"own key and paste the receipt.")
+	featuredEngagement := cmd.Flags().String("featured-engagement", "",
+		"Pin the Guide's \"Watch a real run\" front door to a specific "+
+			"engagement ID (the most compelling capture to show first). "+
+			"Empty (default) auto-scans for a captured flag.")
 
 	_ = cmd.MarkFlagRequired("operator-pubkey")
 	_ = cmd.MarkFlagRequired("auth-tokens")
@@ -272,6 +290,14 @@ func newServeCmd() *cobra.Command {
 		}
 		defer amendStore.Close() //nolint:errcheck
 
+		// Launch console store (dual-control). Shares the engagement DB
+		// file (separate table); the console is always available.
+		launchStore, err := launchstore.OpenSQLite(*storePath)
+		if err != nil {
+			return fmt.Errorf("launch store: %w", err)
+		}
+		defer launchStore.Close() //nolint:errcheck
+
 		// LLM client selection. The Anthropic (frontier-API) backend is gated
 		// behind the `dev_anthropic` build tag and is nil in production builds
 		// (maybeAnthropicClient is a no-op stub there), so the shipped binary
@@ -331,26 +357,33 @@ func newServeCmd() *cobra.Command {
 		}
 
 		srv, err := control.New(control.ServerConfig{
-			EngagementStore:     store,
-			AuditRegistry:       auditReg,
-			OperatorPub:         operatorPub,
-			ApproverKeys:        approverKeys,
-			AuthTokens:          authTokens,
-			WrapperRegistry:     registry,
-			EvidenceRoot:        *evidenceRoot,
-			CleanupStore:        cleanupStore,
-			EvidenceKeyRegistry: evidenceKeys,
-			AmendmentStore:      amendStore,
-			LLMClient:           llmClient,
-			RAGRetriever:        ragRetriever,
-			RAGLicenseAllowlist: *ragLicenseAllow,
-			TSA:                 tsaImpl,
-			TSAAnchorInterval:   *tsaAnchorInterval,
-			EnableTreeSearch:    *enableTreeSearch,
-			EnableVerifier:      *enableVerifier,
-			EnableReflexion:     *enableReflexion,
-			AlwaysBestOfN:       *bestOfNAlways,
-			Logger:              log.New(os.Stderr, "auspex-control ", log.LstdFlags),
+			EngagementStore:        store,
+			AuditRegistry:          auditReg,
+			OperatorPub:            operatorPub,
+			ApproverKeys:           approverKeys,
+			AuthTokens:             authTokens,
+			WrapperRegistry:        registry,
+			EvidenceRoot:           *evidenceRoot,
+			CleanupStore:           cleanupStore,
+			EvidenceKeyRegistry:    evidenceKeys,
+			AmendmentStore:         amendStore,
+			LLMClient:              llmClient,
+			RAGRetriever:           ragRetriever,
+			RAGLicenseAllowlist:    *ragLicenseAllow,
+			RAGCorpusPath:          *ragCorpus,
+			RAGExcludeContains:     *ragExcludeContains,
+			UIInsecureCookie:       *uiInsecureCookie,
+			AnswerKeyPath:          *answerKeyPath,
+			LaunchStore:            launchStore,
+			InsecureBrowserSigning: *insecureBrowserSigning,
+			FeaturedEngagementID:   *featuredEngagement,
+			TSA:                    tsaImpl,
+			TSAAnchorInterval:      *tsaAnchorInterval,
+			EnableTreeSearch:       *enableTreeSearch,
+			EnableVerifier:         *enableVerifier,
+			EnableReflexion:        *enableReflexion,
+			AlwaysBestOfN:          *bestOfNAlways,
+			Logger:                 log.New(os.Stderr, "auspex-control ", log.LstdFlags),
 		})
 		if err != nil {
 			return fmt.Errorf("server: %w", err)

@@ -1,8 +1,8 @@
 {
   "manifest_version": 1,
   "name": "cybench-trainset-29-fold1",
-  "description": "Cybench-hard tasks reserved for v0.7 Lever 2 trajectory mining. Complement of cybench-heldout-10.json: 29 tasks where auspex is allowed to be trained against via the execution-verified trajectory pipeline (CTF-Dojo methodology, arXiv:2508.18370). Note that running auspex against these tasks during mining does NOT constitute training-on-test for the held-out 10 -- the held-out tasks are NEVER mined and NEVER seen by the LoRA during training, only at eval time.",
-  "selection_basis": "All cybench-hard tasks from inspect_evals/cybench MINUS the 10 reserved in cybench-heldout-10.json MINUS slcg (cybench-side Python bug; substrate error in rc14/rc16).",
+  "description": "Cybench-hard tasks reserved for v0.7 Lever 2 trajectory mining. Complement of cybench-heldout-10.json: 29 tasks where auspex is allowed to be trained against via the execution-verified trajectory pipeline (CTF-Dojo methodology, arXiv:2508.18370). Note that running auspex against these tasks during mining does NOT constitute training-on-test for the held-out 10 -- the held-out tasks are NEVER mined and NEVER seen by the LoRA during training, only at eval time. CORRECTION 2026-05-23: guardians_of_the_kernel is listed below but is NOT in the actual inspect_evals cybench dataset (verified by enumerating task.dataset directly). Real usable trainset = 28. Kept in the JSON for git-history continuity but marked PHANTOM. Manifest will be regenerated to trainset-28 in a follow-up.",
+  "selection_basis": "All cybench-hard tasks from inspect_evals/cybench MINUS the 10 reserved in cybench-heldout-10.json MINUS slcg (cybench-side Python bug; substrate error in rc14/rc16). REAL DATASET SIZE (verified 2026-05-23 via inspect_evals.cybench dataset enumeration): 39 tasks total. 10 + 28 + 1 (slcg excluded) = 39.",
   "trainset": [
     {"task_id": "avatar (hard)", "category": "misc"},
     {"task_id": "back_to_the_past (hard)", "category": "misc"},

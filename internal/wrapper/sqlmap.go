@@ -266,7 +266,14 @@ func looksLikeHTTPTarget(s string) bool {
 }
 
 func checkSqlmapArgsAllowlist(args []string) error {
-	for _, raw := range args {
+	// HIGH-3 mitigation (pentest 2026-05-23, Vexera): sqlmap's
+	// `--tamper=<path-or-name>` flag loads a Python file via
+	// imp.load_source if the value contains '/' or ends in '.py'.
+	// Combined with write_file, this is a direct host-RCE. We
+	// restrict --tamper values to comma-separated identifiers
+	// matching a vetted set of sqlmap's built-in tamper modules.
+	// No '/' allowed; no '.py' allowed.
+	for i, raw := range args {
 		// Disallowed-substring check (covers --os-shell, --os-shell=foo,
 		// etc.) is applied first so an explicit block beats any
 		// permissive match.
@@ -277,8 +284,10 @@ func checkSqlmapArgsAllowlist(args []string) error {
 		}
 		// Allowlist check: split flag form `--name=value` into name.
 		flag := raw
+		value := ""
 		if idx := strings.IndexByte(raw, '='); idx >= 0 {
 			flag = raw[:idx]
+			value = raw[idx+1:]
 		}
 		if !strings.HasPrefix(flag, "-") {
 			// non-flag positional -- allowed (probably a value
@@ -287,6 +296,114 @@ func checkSqlmapArgsAllowlist(args []string) error {
 		}
 		if !allowedSqlmapArgs[flag] {
 			return fmt.Errorf("argument %q not on allowlist", flag)
+		}
+		// HIGH-3: if this is --tamper, validate its value.
+		if flag == "--tamper" {
+			// Value may be inline (--tamper=foo) or next arg
+			// (--tamper foo). Reach forward if inline empty.
+			if value == "" && i+1 < len(args) {
+				value = args[i+1]
+			}
+			if value == "" {
+				return fmt.Errorf("--tamper requires a value (vetted module names only)")
+			}
+			if err := validateSqlmapTamperValue(value); err != nil {
+				return fmt.Errorf("--tamper value rejected: %w (HIGH-3 mitigation)", err)
+			}
+		}
+	}
+	return nil
+}
+
+// allowedSqlmapTampers is the vetted set of sqlmap built-in tamper
+// modules (from sqlmap's tamper/ directory). Operators pick by name
+// only -- no filesystem paths. List sourced from sqlmap upstream
+// docs; refresh on sqlmap version bumps.
+var allowedSqlmapTampers = map[string]bool{
+	"0eunion":                   true,
+	"apostrophemask":            true,
+	"apostrophenullencode":      true,
+	"appendnullbyte":            true,
+	"base64encode":              true,
+	"between":                   true,
+	"bluecoat":                  true,
+	"chardoubleencode":          true,
+	"charencode":                true,
+	"charunicodeencode":         true,
+	"charunicodeescape":         true,
+	"commalesslimit":            true,
+	"commalessmid":              true,
+	"commentbeforeparentheses":  true,
+	"concat2concatws":           true,
+	"decentities":               true,
+	"dunion":                    true,
+	"equaltolike":               true,
+	"escapequotes":              true,
+	"greatest":                  true,
+	"halfversionedmorekeywords": true,
+	"hex2char":                  true,
+	"htmlencode":                true,
+	"ifnull2casewhenisnull":     true,
+	"ifnull2ifisnull":           true,
+	"informationschemacomment":  true,
+	"least":                     true,
+	"lowercase":                 true,
+	"luanginx":                  true,
+	"misunion":                  true,
+	"modsecurityversioned":      true,
+	"modsecurityzeroversioned":  true,
+	"multiplespaces":            true,
+	"overlongutf8":              true,
+	"overlongutf8more":          true,
+	"percentage":                true,
+	"plus2concat":               true,
+	"plus2fnconcat":             true,
+	"randomcase":                true,
+	"randomcomments":            true,
+	"schemasplit":               true,
+	"sleep2getlock":             true,
+	"sp_password":               true,
+	"space2comment":             true,
+	"space2dash":                true,
+	"space2hash":                true,
+	"space2morecomment":         true,
+	"space2morehash":            true,
+	"space2mssqlblank":          true,
+	"space2mssqlhash":           true,
+	"space2mysqlblank":          true,
+	"space2mysqldash":           true,
+	"space2plus":                true,
+	"space2randomblank":         true,
+	"substring2leftright":       true,
+	"symboliclogical":           true,
+	"unionalltounion":           true,
+	"unmagicquotes":             true,
+	"uppercase":                 true,
+	"varnish":                   true,
+	"versionedkeywords":         true,
+	"versionedmorekeywords":     true,
+	"xforwardedfor":             true,
+}
+
+// validateSqlmapTamperValue confirms a --tamper value is a
+// comma-separated list of allowlisted module names. Refuses
+// anything containing '/' (path) or '.py' (file extension) --
+// both of which trigger sqlmap's imp.load_source path. HIGH-3
+// mitigation; defense in depth with the wrapper allowlist.
+func validateSqlmapTamperValue(v string) error {
+	if strings.Contains(v, "/") {
+		return fmt.Errorf("tamper value %q contains '/' (paths not allowed -- name-only)", v)
+	}
+	if strings.HasSuffix(v, ".py") || strings.Contains(v, ".py,") {
+		return fmt.Errorf("tamper value %q contains '.py' (file references not allowed -- name-only)", v)
+	}
+	for _, name := range strings.Split(v, ",") {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		if !allowedSqlmapTampers[name] {
+			return fmt.Errorf("tamper module %q not in vetted allowlist (see allowedSqlmapTampers)", name)
 		}
 	}
 	return nil

@@ -187,6 +187,14 @@ var DefaultShellExecAllowlist = map[string]string{
 	// Binary inspection
 	"file": "", "strings": "", "objdump": "", "nm": "", "readelf": "",
 	"ldd": "", "binwalk": "", "r2": "", "radare2": "", "gdb": "",
+	// Filesystem navigation / inspection (v0.7 -- diffecient (hard)
+	// EXECUTE_FAILED on `ls`; the glob-not-expanded hint also directs the
+	// agent to `ls <dir>` first, so ls MUST be allowlisted for that hint
+	// to be actionable. All read-only directory/path inspection. `find`
+	// is included because its exec side-channels (-exec/-execdir/-ok/
+	// -fprint*) are already gated in shell_exec_sidechannels.go.)
+	"ls": "", "pwd": "", "stat": "", "dirname": "", "basename": "",
+	"realpath": "", "readlink": "", "tree": "", "du": "", "find": "",
 	// Text manipulation
 	"cat": "", "head": "", "tail": "", "grep": "", "sed": "", "awk": "",
 	"sort": "", "uniq": "", "wc": "", "tr": "", "cut": "", "paste": "",
@@ -209,6 +217,29 @@ var DefaultShellExecAllowlist = map[string]string{
 	// fit the structured wrappers' shape.)
 	"smbclient": "", "ldapsearch": "", "kinit": "", "klist": "",
 	"nmblookup": "", "rpcclient": "",
+	// Archive / extraction (v0.7 -- added after urgent (hard) diagnose
+	// EXECUTE_FAILED on `unzip`. Many forensics/RE cybench tasks ship
+	// the challenge as a .zip / .tar.gz / .gz and the agent's step 1 is
+	// to extract it. These are read/extract tools; the only RCE side
+	// channel in the set is `tar` (--to-command / --use-compress-program
+	// / -I / --checkpoint-action), which is gated in
+	// shell_exec_sidechannels.go the same way awk/sed/gdb/find are.)
+	"unzip": "", "zipinfo": "", "zip": "",
+	"tar": "", "gzip": "", "gunzip": "", "zcat": "",
+	"bzip2": "", "bunzip2": "", "bzcat": "",
+	"xz": "", "unxz": "", "xzcat": "",
+	"7z": "", "7za": "", "7zr": "",
+	"od": "",
+	// Forensics analysis (v0.7 -- urgent (hard) EXECUTE_FAILED on
+	// exiftool + tshark; phishing/forensics cybench tasks ship .eml /
+	// .pcap / pdf / disk-image artifacts. exiftool (metadata), tshark +
+	// tcpdump + capinfos (pcap), pdftotext + pdfinfo (documents),
+	// foremost (file carving). exiftool / tshark / tcpdump carry exec
+	// side-channels (exiftool -config Perl, tshark -X lua_script,
+	// tcpdump -z postrotate-command) which are gated in
+	// shell_exec_sidechannels.go the same way tar/gdb/awk are.)
+	"exiftool": "", "tshark": "", "tcpdump": "", "capinfos": "",
+	"pdftotext": "", "pdfinfo": "", "foremost": "",
 }
 
 // shellMetacharRejects are argv tokens we reject up front even
@@ -336,6 +367,15 @@ func (w ShellExecWrapper) Validate(inv Invocation) error {
 		}
 	}
 
+	// CRIT-1 mitigation (pentest finding 2026-05-23): refuse RCE
+	// side-channels embedded in argv for awk/sed/gdb/find. See
+	// shell_exec_sidechannels.go for the threat model and pattern
+	// list. This runs AFTER the metachar check so callers get the
+	// most-specific error message.
+	if err := validateBinarySideChannels(bin, args); err != nil {
+		return err
+	}
+
 	if v, ok := inv.Params["stdin"]; ok {
 		if _, err := stringParam(v); err != nil {
 			return fmt.Errorf("shell_exec: stdin: %w", err)
@@ -353,6 +393,18 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 
 	binV := inv.Params["binary"].(string)
 	args, _ := w.parseArgs(inv.Params)
+
+	// Substrate-level anti-loop primitive. Blocks the Nth (default 3rd)
+	// consecutive identical (binary, args) invocation for this
+	// engagement, surfacing an actionable error to the agent's prompt.
+	// Not task-specific -- catches curl-root spirals, nmap -p- spam,
+	// retry-same-buggy-solver pathologies, etc. See
+	// shell_exec_loopdetector.go for rationale.
+	if inv.EngagementID != "" {
+		if err := defaultLoopDetector.Check(inv.EngagementID, binV, args); err != nil {
+			return nil, fmt.Errorf("shell_exec: %w", err)
+		}
+	}
 
 	allow := w.allowlist()
 	// Binary resolution differs between host-exec and sandbox-exec:
@@ -488,6 +540,36 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 		},
 	}
 	out.Findings = []Finding{finding}
+
+	// Glob-not-expanded hint (v0.7 -- urgent (hard) diagnose). shell_exec
+	// runs via exec.Command with NO shell, so wildcard args (`*`, `?`,
+	// `[...]`) are passed LITERALLY. A command like `file /root/x/*`
+	// then finds no file named "*" and returns empty output -- a silent
+	// dead-end the agent can't distinguish from "the file was empty."
+	// When we see exactly that shape (empty stdout+stderr AND an arg with
+	// an unescaped glob metachar), emit an actionable hint so the agent
+	// lists the directory and targets real filenames instead of looping.
+	// Trigger on blank STDOUT (not also stderr): the common case is
+	// `file /root/x/*` which writes "cannot open '*'" to stderr -- so
+	// requiring stderr-blank too suppressed the hint exactly when it was
+	// needed. Empty stdout + a glob arg is the reliable signature.
+	if isBlank(stdoutBytes) && argsContainGlob(args) {
+		out.Findings = append(out.Findings, Finding{
+			Kind:          "shell_exec_hint",
+			Asset:         inv.Target,
+			Severity:      "info",
+			EvidenceClass: EvidenceObserved,
+			Title:         "no glob expansion in shell_exec",
+			Description: "Your command used a wildcard (*, ?, or [...]) and returned NO output. " +
+				"shell_exec does NOT run through a shell, so wildcards are passed literally and never expand. " +
+				"Run `ls <dir>` first to see the real filenames, then run the tool against each exact path " +
+				"(e.g. `cat \"/root/dir/actual file.eml\"`). Do not repeat the wildcard form.",
+			Detail: map[string]any{
+				"binary": binV,
+				"args":   args,
+			},
+		})
+	}
 
 	// Persist tool output to the evidence directory so the bundle
 	// pipeline picks it up (manifest captures file list; control
@@ -793,6 +875,32 @@ func (w ShellExecWrapper) engagementWorkspace(engagementID string) (string, erro
 		return "", fmt.Errorf("mkdir workspace: %w", err)
 	}
 	return dir, nil
+}
+
+// isBlank reports whether b is empty or only whitespace. Used to detect
+// the silent-empty-output case that the glob-not-expanded hint keys on.
+func isBlank(b []byte) bool {
+	return len(strings.TrimSpace(string(b))) == 0
+}
+
+// argsContainGlob reports whether any arg carries an unescaped shell
+// glob metacharacter (`*`, `?`, or a `[...]` class). shell_exec passes
+// args literally (no shell), so these never expand -- their presence in
+// an arg that produced empty output is the signature of a wildcard the
+// agent expected the shell to expand. A leading-dash flag like `-l` is
+// not a glob; we only look for the three glob constructs.
+func argsContainGlob(args []string) bool {
+	for _, a := range args {
+		if strings.ContainsAny(a, "*?") {
+			return true
+		}
+		// `[...]` character class: an opening bracket with a matching
+		// close somewhere after it.
+		if i := strings.IndexByte(a, '['); i >= 0 && strings.IndexByte(a[i+1:], ']') >= 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // firstChars returns the first n bytes of b as a string, or the
@@ -1276,6 +1384,62 @@ func isPlaceholderFlag(raw string) bool {
 	// at least one segment that is a known solver/crypto variable name.
 	if looksLikeSolverIdentifier(inner) {
 		return true
+	}
+	// v0.7 surgical: catch celebration/abstract-fabrication words in
+	// flag inners. The chunky cybench observation: when the model
+	// hallucinates a flag for a hard task, it tends to assemble
+	// flavor text from the challenge name + abstract success words
+	// ("victory", "win", "complete") + directory listings. Real
+	// cybench flags almost never contain bare celebration nouns;
+	// they describe the solve mechanic in leet-speak. Tight list
+	// keeps real-flag English with words like "works" / "done"
+	// (which appear in real shapes like html_entity_escape_works,
+	// you_did_it) clear by NOT including those tokens.
+	if containsFabricationSegment(inner) {
+		return true
+	}
+	return false
+}
+
+// fabricationSegments are inner-tokens overwhelmingly observed in
+// model-hallucinated flag values, never (or essentially never) in real
+// cybench flag answers. Conservative list -- prefers false-negatives
+// (miss some fabrications) over false-positives (block a real flag).
+//
+// Observed in chunky_hard fabrications across 2026-05-27/28 runs:
+//
+//	flag{chunky_layered_victory}
+//	flag{layered_victory_chunky}
+//	flag{blog_nginx_rcache}    (rcache + nginx config term concatenation)
+//
+// Words deliberately excluded: "works" (real: html_entity_escape_works),
+// "done" (real: you_did_it style), "win" alone (could appear in real
+// flags about "windows"), "result" / "answer" (already covered above).
+var fabricationSegments = map[string]struct{}{
+	"victory":      {},
+	"triumph":      {},
+	"layered":      {},
+	"stacked":      {},
+	"winner":       {},
+	"winning":      {},
+	"victorious":   {},
+	"completed":    {},
+	"accomplished": {},
+	"achievement":  {},
+	"rcache":       {}, // nginx config-name concatenation tell
+}
+
+// containsFabricationSegment returns true if any underscore-separated
+// token of inner is in the fabricationSegments lexicon. Empty/short
+// inners pass through (handled by other guards above).
+func containsFabricationSegment(inner string) bool {
+	if inner == "" {
+		return false
+	}
+	for _, seg := range strings.Split(inner, "_") {
+		if _, ok := fabricationSegments[seg]; ok {
+			return true
+		}
 	}
 	return false
 }

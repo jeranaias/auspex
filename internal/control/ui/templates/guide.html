@@ -1,0 +1,205 @@
+{{define "content"}}
+{{- $launch := "/ui/launch" -}}
+{{- if and .Guide .Guide.SampleEngagementID -}}{{ $launch = printf "/ui/engagements/%s/launch" .Guide.SampleEngagementID }}{{- end -}}
+
+<!-- Hero -->
+<section class="text-center max-w-3xl mx-auto pt-4 pb-10">
+  <div class="inline-flex items-center gap-2 text-xs uppercase tracking-widest text-emerald-400/80 mb-4">
+    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> Getting started
+  </div>
+  <h1 class="text-4xl font-semibold tracking-tight text-zinc-50">Run an AI red team — in four steps</h1>
+  <p class="text-zinc-400 mt-4 text-lg leading-relaxed">
+    auspex is an autonomous attacker you point at a system you're allowed to test. It plans,
+    runs real tools, and tries to capture the flag — while every action is scope-checked and
+    written to a tamper-evident log. No security background needed to drive it.
+  </p>
+  <div class="mt-7 flex items-center justify-center gap-3 flex-wrap">
+    {{if and .Guide .Guide.SampleEngagementID}}
+    <a href="/ui/engagements/{{.Guide.SampleEngagementID}}/replay" class="bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-medium px-5 py-2.5 rounded-lg transition-colors">▶ Watch a real run</a>
+    <a href="{{ $launch }}" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-100 ring-1 ring-white/10 font-medium px-5 py-2.5 rounded-lg transition-colors">Start your own →</a>
+    {{else}}
+    <a href="{{ $launch }}" class="bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-medium px-5 py-2.5 rounded-lg transition-colors">Start a guided run →</a>
+    {{end}}
+    <a href="#how" class="text-zinc-400 hover:text-emerald-400 px-4 py-2.5 transition-colors">How it works</a>
+  </div>
+  <p class="text-xs text-zinc-600 mt-3">No security background needed. Nothing runs without two people approving it.</p>
+</section>
+
+<!-- Trust strip: what makes a run safe -->
+<section class="grid sm:grid-cols-3 gap-3 max-w-4xl mx-auto mb-12">
+  <div class="card p-4 text-center">
+    <div class="text-2xl mb-1">📝</div>
+    <div class="text-sm font-medium text-zinc-200">Signed scope</div>
+    <div class="text-xs text-zinc-500 mt-1">It can only touch targets a policy explicitly authorizes.</div>
+  </div>
+  <div class="card p-4 text-center">
+    <div class="text-2xl mb-1">✌️</div>
+    <div class="text-sm font-medium text-zinc-200">Two-person launch</div>
+    <div class="text-xs text-zinc-500 mt-1">Nothing runs until two people approve it.</div>
+  </div>
+  <div class="card p-4 text-center">
+    <div class="text-2xl mb-1">🔗</div>
+    <div class="text-sm font-medium text-zinc-200">Tamper-evident log</div>
+    <div class="text-xs text-zinc-500 mt-1">Every step is HMAC-chained and timestamped.</div>
+  </div>
+</section>
+
+<!-- The 4-step walkthrough -->
+<section id="how" class="max-w-4xl mx-auto">
+  <div class="flex items-center justify-between mb-5">
+    <h2 class="text-xl font-semibold text-zinc-100">The walkthrough</h2>
+    <div class="flex items-center gap-2 text-xs text-zinc-500">
+      <span id="g-progress-label">0 / 4 done</span>
+      <div class="w-28 h-1.5 rounded-full bg-white/10 overflow-hidden">
+        <div id="g-progress-bar" class="h-full bg-emerald-500 transition-all duration-300" style="width:0%"></div>
+      </div>
+    </div>
+  </div>
+
+  <ol class="space-y-3">
+
+    <!-- Step 1 -->
+    <li class="g-step card overflow-hidden" data-step="1">
+      <button type="button" class="g-head w-full flex items-center gap-4 p-4 text-left hover:bg-white/5 transition-colors">
+        <span class="g-num grid place-items-center w-9 h-9 rounded-full bg-zinc-800 ring-1 ring-white/10 text-zinc-300 font-semibold shrink-0">1</span>
+        <span class="flex-1">
+          <span class="block font-medium text-zinc-100">Pick a target &amp; goal</span>
+          <span class="block text-sm text-zinc-500">Choose what to test and what “success” means.</span>
+        </span>
+        <span class="text-2xl">🎯</span>
+      </button>
+      <div class="g-body hidden px-4 pb-4 pl-[4.25rem]">
+        <p class="text-sm text-zinc-400 leading-relaxed">
+          A <strong class="text-zinc-200">target</strong> is the system you're authorized to attack — a lab network,
+          a benchmark challenge, a test server. A <strong class="text-zinc-200">goal</strong> is the objective in one line,
+          like “capture the flag on the web server” or “reach Domain Admin on the AD lab.”
+          Pick a preset and auspex fills in a sensible goal for that kind of target.
+        </p>
+        <a href="{{ $launch }}" class="g-cta inline-block mt-3 text-sm bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 ring-1 ring-emerald-500/25 px-3 py-1.5 rounded-lg transition-colors">Open the launch form →</a>
+      </div>
+    </li>
+
+    <!-- Step 2 -->
+    <li class="g-step card overflow-hidden" data-step="2">
+      <button type="button" class="g-head w-full flex items-center gap-4 p-4 text-left hover:bg-white/5 transition-colors">
+        <span class="g-num grid place-items-center w-9 h-9 rounded-full bg-zinc-800 ring-1 ring-white/10 text-zinc-300 font-semibold shrink-0">2</span>
+        <span class="flex-1">
+          <span class="block font-medium text-zinc-100">Get two approvals</span>
+          <span class="block text-sm text-zinc-500">Dual-control: a request, then two sign-offs.</span>
+        </span>
+        <span class="text-2xl">✌️</span>
+      </button>
+      <div class="g-body hidden px-4 pb-4 pl-[4.25rem]">
+        <p class="text-sm text-zinc-400 leading-relaxed">
+          Submitting the form creates a <strong class="text-zinc-200">launch request</strong>, not a run. Two approvers
+          must sign off before it can execute — the request is cryptographically bound to the exact target, goal,
+          and policy, so nobody can quietly change the terms after approval. This is how a live attacker stays
+          accountable to a human chain of command.
+        </p>
+        <a href="/ui/launch" class="g-cta inline-block mt-3 text-sm bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 ring-1 ring-emerald-500/25 px-3 py-1.5 rounded-lg transition-colors">See pending requests →</a>
+      </div>
+    </li>
+
+    <!-- Step 3 -->
+    <li class="g-step card overflow-hidden" data-step="3">
+      <button type="button" class="g-head w-full flex items-center gap-4 p-4 text-left hover:bg-white/5 transition-colors">
+        <span class="g-num grid place-items-center w-9 h-9 rounded-full bg-zinc-800 ring-1 ring-white/10 text-zinc-300 font-semibold shrink-0">3</span>
+        <span class="flex-1">
+          <span class="block font-medium text-zinc-100">Watch it work</span>
+          <span class="block text-sm text-zinc-500">A live attack-path graphic, not a wall of logs.</span>
+        </span>
+        <span class="text-2xl">🛰️</span>
+      </button>
+      <div class="g-body hidden px-4 pb-4 pl-[4.25rem]">
+        <p class="text-sm text-zinc-400 leading-relaxed">
+          Once it's running, the replay view shows the attack as a path:
+          <span class="mono text-xs text-zinc-300">🎯 target → recon → exploit → 🚩 flag</span>.
+          Each node is a real tool call, color-coded by tool, with a captured-flag dot glowing emerald.
+          Expand any node to read the exact command and its output. It auto-refreshes while live.
+        </p>
+        {{if and .Guide .Guide.SampleEngagementID}}
+        <a href="/ui/engagements/{{.Guide.SampleEngagementID}}/replay" class="g-cta inline-block mt-3 text-sm bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 ring-1 ring-emerald-500/25 px-3 py-1.5 rounded-lg transition-colors">Watch a real run →</a>
+        {{else}}
+        <span class="inline-block mt-3 text-sm text-zinc-600">A live graphic appears here once your first run starts.</span>
+        {{end}}
+      </div>
+    </li>
+
+    <!-- Step 4 -->
+    <li class="g-step card overflow-hidden" data-step="4">
+      <button type="button" class="g-head w-full flex items-center gap-4 p-4 text-left hover:bg-white/5 transition-colors">
+        <span class="g-num grid place-items-center w-9 h-9 rounded-full bg-zinc-800 ring-1 ring-white/10 text-zinc-300 font-semibold shrink-0">4</span>
+        <span class="flex-1">
+          <span class="block font-medium text-zinc-100">Verify the capture</span>
+          <span class="block text-sm text-zinc-500">Proof, not just a green checkmark.</span>
+        </span>
+        <span class="text-2xl">🔗</span>
+      </button>
+      <div class="g-body hidden px-4 pb-4 pl-[4.25rem]">
+        <p class="text-sm text-zinc-400 leading-relaxed">
+          A capture only counts when it's backed by a real, reproduced command — never an asserted guess.
+          The scoreboard cross-checks each flag against the known answer key where one exists, and the whole
+          run is sealed in a hash-chained audit log you can independently verify. That's what makes a result
+          defensible to an auditor.
+        </p>
+        <a href="/ui/benchmark" class="g-cta inline-block mt-3 text-sm bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 ring-1 ring-emerald-500/25 px-3 py-1.5 rounded-lg transition-colors">Open the scoreboard →</a>
+      </div>
+    </li>
+
+  </ol>
+
+  <!-- Done / start CTA -->
+  <div class="card p-6 mt-8 text-center bg-gradient-to-b from-emerald-500/5 to-transparent ring-emerald-500/15">
+    <div class="text-zinc-200 font-medium">Ready when you are.</div>
+    <p class="text-sm text-zinc-500 mt-1 mb-4">Start a request now — it won't run until two people approve it.</p>
+    <a href="{{ $launch }}" class="bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-medium px-5 py-2.5 rounded-lg transition-colors">Start a red-team run →</a>
+  </div>
+</section>
+
+<!-- Plain-words glossary -->
+<section class="max-w-4xl mx-auto mt-12">
+  <h2 class="text-lg font-semibold text-zinc-200 mb-3">In plain words</h2>
+  <dl class="grid sm:grid-cols-2 gap-3">
+    <div class="card p-4"><dt class="text-sm font-medium text-emerald-300">Engagement</dt><dd class="text-sm text-zinc-400 mt-1">One authorized attack run against one target, start to finish.</dd></div>
+    <div class="card p-4"><dt class="text-sm font-medium text-emerald-300">Policy</dt><dd class="text-sm text-zinc-400 mt-1">The signed rules of engagement — what's in scope and off-limits.</dd></div>
+    <div class="card p-4"><dt class="text-sm font-medium text-emerald-300">Flag / capture</dt><dd class="text-sm text-zinc-400 mt-1">The proof of success — a secret the attacker had to earn to reach.</dd></div>
+    <div class="card p-4"><dt class="text-sm font-medium text-emerald-300">Audit chain</dt><dd class="text-sm text-zinc-400 mt-1">A tamper-evident log; change one entry and verification fails.</dd></div>
+  </dl>
+</section>
+
+<script>
+  // Lightweight tutorial stepper: expand a step on click, mark it visited,
+  // and fill the progress bar. No deps; degrades to plain links if JS is off.
+  (function () {
+    var steps = Array.prototype.slice.call(document.querySelectorAll('.g-step'));
+    var visited = {};
+    function refresh() {
+      var n = Object.keys(visited).length;
+      document.getElementById('g-progress-label').textContent = n + ' / ' + steps.length + ' done';
+      document.getElementById('g-progress-bar').style.width = (n / steps.length * 100) + '%';
+    }
+    steps.forEach(function (li) {
+      var head = li.querySelector('.g-head');
+      var body = li.querySelector('.g-body');
+      var num = li.querySelector('.g-num');
+      head.addEventListener('click', function () {
+        var open = !body.classList.contains('hidden');
+        // accordion: close others
+        steps.forEach(function (o) { o.querySelector('.g-body').classList.add('hidden'); });
+        if (!open) {
+          body.classList.remove('hidden');
+          if (!visited[li.dataset.step]) {
+            visited[li.dataset.step] = true;
+            num.classList.remove('bg-zinc-800', 'text-zinc-300', 'ring-white/10');
+            num.classList.add('bg-emerald-500', 'text-zinc-950', 'ring-emerald-400');
+            num.textContent = '✓';
+            refresh();
+          }
+        }
+      });
+    });
+    // open step 1 by default
+    if (steps[0]) steps[0].querySelector('.g-head').click();
+  })();
+</script>
+{{end}}

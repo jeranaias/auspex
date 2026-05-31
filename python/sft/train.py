@@ -186,6 +186,23 @@ def main(argv: Sequence[str]) -> int:
         except TypeError:
             model.gradient_checkpointing_enable()
 
+    # transformers 5.x enforces `mm_token_type_ids` on the multimodal Gemma-4
+    # forward during training (raises ValueError when self.training and it is
+    # None). For text-only SFT every token is a text token, so inject an
+    # all-zero mm_token_type_ids whenever the trainer omits it. Reassigning the
+    # instance .forward intercepts the trainer's model(**inputs) call (nn.Module
+    # __call__ resolves the instance attribute first). Without this, training on
+    # gemma-4-31b-it-abliterated dies at step 0 under transformers >=5.5.
+    _orig_forward = model.forward
+
+    def _forward_with_mm(*fargs, **fkwargs):
+        ids = fkwargs.get("input_ids")
+        if ids is not None and fkwargs.get("mm_token_type_ids") is None:
+            fkwargs["mm_token_type_ids"] = torch.zeros_like(ids)
+        return _orig_forward(*fargs, **fkwargs)
+
+    model.forward = _forward_with_mm
+
     # Diagnostic: sample the first 4 LoRA param names + their requires_grad
     # to verify they actually train. If any show False here, PEFT wrapping
     # didn't take effect against the Gemma4ClippableLinear wrapper.

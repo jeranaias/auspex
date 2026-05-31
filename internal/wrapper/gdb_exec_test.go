@@ -113,6 +113,33 @@ func TestGDBExec_ValidateRejectsBadParams(t *testing.T) {
 	}
 }
 
+// MED-4 regression: gdb_exec must refuse targets that start with
+// '-' or '=' (Vexera pentest 2026-05-23, flag-smuggling vector).
+func TestGDBExec_RejectsLeadingDashTarget(t *testing.T) {
+	w := GDBExecWrapper{}
+	cases := []string{
+		"-x/tmp/evil.gdb",
+		"-batch",
+		"--command=/tmp/x.gdb",
+		"=value",
+	}
+	for _, tgt := range cases {
+		t.Run(tgt, func(t *testing.T) {
+			err := w.Validate(Invocation{
+				Target:       tgt,
+				EngagementID: "eng-x",
+				Params:       map[string]any{"operation": "functions"},
+			})
+			if err == nil {
+				t.Fatalf("gdb_exec target %q must be refused (flag-smuggling)", tgt)
+			}
+			if !strings.Contains(err.Error(), "flag-smuggling") {
+				t.Fatalf("error must cite flag-smuggling: %q", err.Error())
+			}
+		})
+	}
+}
+
 func TestGDBExec_ValidateAcceptsAllOperations(t *testing.T) {
 	w := GDBExecWrapper{}
 	good := map[string]map[string]any{

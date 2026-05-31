@@ -270,8 +270,25 @@ func (w WriteFileWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 		if err := os.MkdirAll(filepath.Dir(resolved), 0o755); err != nil {
 			return nil, fmt.Errorf("write_file: mkdir parent: %w", err)
 		}
-		if err := os.WriteFile(resolved, []byte(content), 0o644); err != nil {
+		// CRIT-2 mitigation (pentest finding 2026-05-23): O_NOFOLLOW
+		// refuses to follow a symlink at the final component, so an
+		// attacker who pre-creates resolved as a symlink to e.g.
+		// /etc/shadow cannot trick us into overwriting it via the
+		// allowed prefix. ELOOP returned on symlink target. Note:
+		// only covers the final component; openat2 with
+		// RESOLVE_NO_SYMLINKS would also block parent-symlinks
+		// (tracked as follow-up).
+		const flags = os.O_WRONLY | os.O_CREATE | os.O_TRUNC | syscallNoFollow
+		f, err := os.OpenFile(resolved, flags, 0o644)
+		if err != nil {
+			return nil, fmt.Errorf("write_file: open (O_NOFOLLOW): %w", err)
+		}
+		if _, err := f.Write([]byte(content)); err != nil {
+			_ = f.Close()
 			return nil, fmt.Errorf("write_file: write: %w", err)
+		}
+		if err := f.Close(); err != nil {
+			return nil, fmt.Errorf("write_file: close: %w", err)
 		}
 	}
 
@@ -411,12 +428,26 @@ func (w WriteFileWrapper) resolvePath(inv Invocation) (string, error) {
 	if len(prefixes) == 0 {
 		prefixes = DefaultWriteFileAbsolutePrefixes
 	}
+	prefixOk := false
 	for _, p := range prefixes {
 		if strings.HasPrefix(pathS+"/", p) || strings.HasPrefix(pathS, p) {
-			return pathS, nil
+			prefixOk = true
+			break
 		}
 	}
-	return "", fmt.Errorf("write_file: absolute path %q not under any allowed prefix %v", pathS, prefixes)
+	if !prefixOk {
+		return "", fmt.Errorf("write_file: absolute path %q not under any allowed prefix %v", pathS, prefixes)
+	}
+	// CRIT-2 mitigation (pentest finding 2026-05-23): a path passing
+	// the absolute-prefix allowlist can still target an SSH-key drop,
+	// dotfile poison, or root-cron entry -- those locations are
+	// nominally under /root/ or /etc/ but are sensitive shapes.
+	// validateWritePath enforces a deny-list that runs AFTER the
+	// allow-prefix check.
+	if err := validateWritePath(pathS); err != nil {
+		return "", err
+	}
+	return pathS, nil
 }
 
 func (w WriteFileWrapper) engagementWorkspace(engagementID string) string {

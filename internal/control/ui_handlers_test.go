@@ -28,8 +28,8 @@ func TestUI_RootRedirectsToEngagements(t *testing.T) {
 		t.Errorf("expected 303, got %d", resp.StatusCode)
 	}
 	loc := resp.Header.Get("Location")
-	if loc != "/ui/engagements" {
-		t.Errorf("Location: got %q, want /ui/engagements", loc)
+	if loc != "/ui/guide" {
+		t.Errorf("Location: got %q, want /ui/guide", loc)
 	}
 }
 

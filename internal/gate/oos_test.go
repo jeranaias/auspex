@@ -149,17 +149,26 @@ func TestClassifyTarget(t *testing.T) {
 // radare2_exec step on "/root/packed" was killed by UNDECLARED_TARGET
 // because classifyTarget("/root/packed") used to return targetCIDR
 // and netip parsing then failed silently. The fix is to recognize
-// "/<...>" as a filesystem path and let OOSAddressCheck pass with
-// reason IN_SCOPE / rule=local_fs_target. Per-tool wrappers remain
-// the right boundary for filesystem authorization.
+// "/<...>" as a filesystem path.
+//
+// CRIT-3 hardening (pentest 2026-05-23): the original "any '/' = allow"
+// behavior was too permissive -- it let any agent escape engagement
+// scope by setting target="/etc/shadow" or "/root/.ssh/authorized_keys".
+// Post-fix: filesystem paths still pass classifyTarget as targetFilePath,
+// but OOSAddressCheck now applies (a) a sensitive-shape deny-list and
+// (b) a sandbox-prefix allowlist. Paths under /root/, /tmp/, /var/tmp/,
+// /workspace/, /home/ pass; everything else refuses with FS_OOS.
+// See oos_fs.go + TestOOS_CRIT3_* for the security contract.
 func TestOOS_FilesystemPathsAllowed(t *testing.T) {
 	c := NewOOSAddressCheck(acmeConfig())
 	cases := []string{
-		"/root/packed",      // the actual v16 binary path
-		"/tmp/solver.py",    // typical write_file destination
-		"/root/solver.py",   // typical write_file destination
-		"/etc/hosts",        // arbitrary fs path; gate doesn't gate fs
-		"/var/log/auth.log", // arbitrary fs path
+		"/root/packed",    // the actual v16 binary path
+		"/tmp/solver.py",  // typical write_file destination
+		"/root/solver.py", // typical write_file destination
+		// /etc/hosts and /var/log/auth.log MOVED to the refused
+		// regression set in TestOOS_CRIT3_SensitiveFSRefused and
+		// TestOOS_CRIT3_FSOutsidePrefixesRefused. They are NOT
+		// CTF-sandbox-canonical and must not be reachable via the gate.
 	}
 	for _, tgt := range cases {
 		t.Run(tgt, func(t *testing.T) {

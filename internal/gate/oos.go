@@ -46,12 +46,28 @@ func (c *OOSAddressCheck) Evaluate(req Request) Result {
 
 	kind := classifyTarget(target)
 
-	// Filesystem paths are not network targets. OOSAddressCheck
-	// enforces network scope (IPs, CIDRs, hostnames, URLs); fs paths
-	// inside the sandbox are gated by per-tool wrapper allowlists
-	// and the engagement's container-isolation contract. Allow and
-	// move on so subsequent checks in the pipeline still run.
+	// Filesystem paths are not network targets, but a "/" prefix MUST
+	// NOT mean "unconditionally allow" -- that was CRIT-3 in the
+	// 2026-05-23 pentest (lonewolf1982): an attacker could set
+	// target="/etc/shadow" or "/root/.ssh/authorized_keys" and bypass
+	// engagement scope. Two-layer enforcement:
+	//   (a) deny-list of sensitive shapes (SSH keys, sudo, cron,
+	//       cloud creds, /proc, /sys) refused unconditionally
+	//   (b) prefix allowlist: the path must be under a CTF-sandbox-
+	//       canonical location (/root, /tmp, /var/tmp, /workspace,
+	//       /home). Other absolute paths are refused as FS_OOS.
+	// Per-engagement override is supported via
+	// OOSAddressCheckConfig.EngagementFSScope (future PR).
 	if kind == targetFilePath {
+		if reason, denied := sensitiveFSTargetReason(target); denied {
+			return c.refuse("FS_SENSITIVE_REFUSAL", reason,
+				map[string]any{"target": target, "rule": "fs_sensitive"}, now)
+		}
+		if !isAllowedFSPrefix(target) {
+			return c.refuse("FS_OOS",
+				fmt.Sprintf("filesystem target %q not under any allowed sandbox prefix", target),
+				map[string]any{"target": target, "rule": "fs_prefix_allowlist"}, now)
+		}
 		return c.allow(map[string]any{
 			"target": target,
 			"rule":   "local_fs_target",

@@ -141,6 +141,15 @@ func setupHarnessWith(t *testing.T, overrides ServerConfig) *testHarness {
 	if overrides.LLMClient != nil {
 		cfg.LLMClient = overrides.LLMClient
 	}
+	if overrides.RAGRetriever != nil {
+		cfg.RAGRetriever = overrides.RAGRetriever
+	}
+	if overrides.RAGCorpusPath != "" {
+		cfg.RAGCorpusPath = overrides.RAGCorpusPath
+	}
+	if overrides.RAGExcludeContains != nil {
+		cfg.RAGExcludeContains = overrides.RAGExcludeContains
+	}
 	srv, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)

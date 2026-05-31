@@ -2,7 +2,6 @@ package control
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"html/template"
@@ -49,6 +48,20 @@ type templateData struct {
 	Amendments           []amendmentstore.Record
 	AmendmentShapes      []string
 	AmendmentReceipts    []policy.AmendmentReceipt
+
+	// Scoreboard (GET /ui/benchmark):
+	BenchSummary *BenchSummary
+	BenchRows    []BenchRow
+
+	// Kill-chain replay (GET /ui/engagements/{id}/replay):
+	Replay *ReplayView
+
+	// Launch console (GET/POST /ui/engagements/{id}/launch, /ui/launch):
+	Launch        *launchView
+	LaunchPending []launchPendingRow
+
+	// Getting-started tutorial (GET /ui/guide):
+	Guide *guideView
 }
 
 // uiInvokeResult is the post-invoke flash payload rendered on the detail page.
@@ -90,6 +103,16 @@ func (s *Server) renderTemplate(w http.ResponseWriter, page string, data templat
 				}
 				return s[:16] + "…"
 			},
+			"mod": func(a, b int) int {
+				if b == 0 {
+					return 0
+				}
+				return a % b
+			},
+			// humanTitle / humanSub render an engagement id as a
+			// plain-language task name + type for the control pages.
+			"humanTitle": func(id string) string { t, _ := engagementDisplay(id); return t },
+			"humanSub":   func(id string) string { _, s := engagementDisplay(id); return s },
 		}).
 		ParseFS(ui.Templates, "templates/layout.html", "templates/"+page)
 	if err != nil {
@@ -104,6 +127,16 @@ func (s *Server) renderTemplate(w http.ResponseWriter, page string, data templat
 }
 
 // uiAuthMiddleware reads the session cookie; redirects to /ui/login on miss.
+//
+// HIGH-2 mitigation (Vexera pentest 2026-05-23): the cookie value is
+// now an opaque session ID (32 random bytes, base64-url), not the
+// bearer token. Lookup goes session-ID -> bearer-token via the
+// server-side sessionStore. Capturing the cookie no longer leaks
+// the bearer credential.
+//
+// Also: state-changing POSTs are gated by originAllowed() as a
+// CSRF-mitigation layer (HIGH-2 part 2). Long-term fix is a full
+// per-request CSRF token middleware; queued separate PR.
 func (s *Server) uiAuthMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie(SessionCookieName)
@@ -111,17 +144,26 @@ func (s *Server) uiAuthMiddleware(next http.Handler) http.Handler {
 			http.Redirect(w, r, "/ui/login", http.StatusSeeOther)
 			return
 		}
-		// The cookie value is the bearer token (base64-encoded so cookies
-		// can hold arbitrary bytes).
-		raw, err := base64.StdEncoding.DecodeString(c.Value)
-		if err != nil {
+		// HIGH-2: cookie value is an opaque session ID. Look up the
+		// bearer-token server-side via sessions.
+		token, ok := s.sessions.Lookup(c.Value)
+		if !ok {
 			http.Redirect(w, r, "/ui/login", http.StatusSeeOther)
 			return
 		}
-		token := string(raw)
-		identity, ok := s.authTokens[token]
-		if !ok {
+		// MED-1: constant-time bearer compare (still applies to the
+		// server-side bearer, even though the cookie no longer holds it).
+		identity, authed := lookupTokenConstantTime(s.authTokens, token)
+		if !authed {
 			http.Redirect(w, r, "/ui/login", http.StatusSeeOther)
+			return
+		}
+		// HIGH-2 CSRF defense layer: same-origin check on state-changing
+		// requests. Browsers attach Origin on POST/PUT/PATCH/DELETE in
+		// modern clients; the helper accepts GET/HEAD/OPTIONS without
+		// origin check. See internal/control/session.go::originAllowed.
+		if !originAllowed(r) {
+			http.Error(w, "cross-origin request refused (HIGH-2 mitigation)", http.StatusForbidden)
 			return
 		}
 		ctx := context.WithValue(r.Context(), authContextKey{}, identity)
@@ -132,7 +174,10 @@ func (s *Server) uiAuthMiddleware(next http.Handler) http.Handler {
 // --- handlers ---
 
 func (s *Server) handleUIRoot(w http.ResponseWriter, r *http.Request) {
-	http.Redirect(w, r, "/ui/engagements", http.StatusSeeOther)
+	// Land first-timers on the plain-language guide, not the raw engagements
+	// table — a non-technical user should see what the tool is and a clear
+	// next step, not a wall of cryptic IDs.
+	http.Redirect(w, r, "/ui/guide", http.StatusSeeOther)
 }
 
 func (s *Server) handleUILoginGet(w http.ResponseWriter, _ *http.Request) {
@@ -145,31 +190,52 @@ func (s *Server) handleUILoginPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := r.FormValue("token")
-	if _, ok := s.authTokens[token]; !ok {
+	// MED-1 mitigation (pentest 2026-05-23): constant-time lookup.
+	if _, ok := lookupTokenConstantTime(s.authTokens, token); !ok {
 		s.renderTemplate(w, "login.html", templateData{
 			Title: "Sign in",
 			Flash: &Flash{Level: "error", Message: "Invalid token"},
 		})
 		return
 	}
-	encoded := base64.StdEncoding.EncodeToString([]byte(token))
+	// HIGH-2 mitigation (Vexera pentest 2026-05-23):
+	// - Mint an OPAQUE session ID server-side; cookie carries the ID,
+	//   not the bearer token. Cookie capture no longer leaks the bearer.
+	// - Secure flag (cookie only attached on HTTPS).
+	// - HttpOnly (JS can't read it -- XSS can't exfiltrate).
+	// - SameSite=Strict (browser never attaches it to cross-site requests).
+	// - 1h lifetime (was 8h), reduces window for captured-cookie abuse.
+	sessionLifetime := 1 * time.Hour
+	sessionID, _, err := s.sessions.Mint(token, sessionLifetime)
+	if err != nil {
+		http.Error(w, "session mint failed", http.StatusInternalServerError)
+		return
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     SessionCookieName,
-		Value:    encoded,
+		Value:    sessionID,
 		Path:     "/",
+		Secure:   !s.uiInsecureCookie,
 		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		MaxAge:   8 * 60 * 60, // 8 hours
+		SameSite: http.SameSiteStrictMode,
+		MaxAge:   int(sessionLifetime / time.Second),
 	})
 	http.Redirect(w, r, "/ui/engagements", http.StatusSeeOther)
 }
 
 func (s *Server) handleUILogoutPost(w http.ResponseWriter, r *http.Request) {
+	// HIGH-2: revoke the server-side session entry on logout so a
+	// stolen cookie can't be replayed for the remaining MaxAge.
+	if c, err := r.Cookie(SessionCookieName); err == nil && c.Value != "" {
+		s.sessions.Revoke(c.Value)
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     SessionCookieName,
 		Value:    "",
 		Path:     "/",
+		Secure:   !s.uiInsecureCookie,
 		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
 		MaxAge:   -1,
 	})
 	http.Redirect(w, r, "/ui/login", http.StatusSeeOther)

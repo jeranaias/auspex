@@ -1,0 +1,110 @@
+{{define "content"}}
+<div class="flex items-center justify-between mb-2">
+  <h1 class="text-2xl font-semibold tracking-tight text-zinc-50">Results</h1>
+  <a href="/ui/engagements" class="text-sm text-zinc-500 hover:text-emerald-400 transition-colors">Past runs →</a>
+</div>
+
+<div class="mb-6 max-w-3xl rounded-xl bg-zinc-900/50 ring-1 ring-white/5 p-4">
+  <div class="text-sm text-zinc-300 leading-relaxed">
+    <span class="text-emerald-400 font-medium">What this is:</span>
+    auspex is an AI that breaks into computer systems the way a hacker would —
+    on demand, under a signed authorization. Each attempt is an
+    <span class="text-zinc-100">attack run</span>. When it succeeds it recovers a
+    secret token (a <span class="text-zinc-100">"flag"</span>) — proof it actually
+    got in, not just claimed to.
+  </div>
+  <div class="text-sm text-zinc-400 leading-relaxed mt-2">
+    <span class="text-emerald-400 font-medium">Why you can trust it:</span>
+    every action is written to a tamper-evident, cryptographically signed log.
+    A green <span class="text-emerald-300">verified</span> dot means that log
+    checks out end-to-end — so the numbers here can't be faked or inflated after
+    the fact.
+  </div>
+</div>
+
+{{with .BenchSummary}}
+<div class="grid grid-cols-2 md:grid-cols-5 gap-4 mb-8">
+  <div class="card p-4">
+    <div class="text-3xl font-bold text-zinc-100 tabular-nums">{{.Engagements}}</div>
+    <div class="text-xs uppercase tracking-wider text-zinc-500 mt-1">Engagements</div>
+  </div>
+  <div class="card p-4 ring-emerald-500/20">
+    <div class="text-3xl font-bold text-emerald-400 tabular-nums">{{.TotalCaptures}}</div>
+    <div class="text-xs uppercase tracking-wider text-zinc-500 mt-1">Total captures</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-3xl font-bold text-emerald-300 tabular-nums">{{.DistinctFlags}}</div>
+    <div class="text-xs uppercase tracking-wider text-zinc-500 mt-1">Distinct flags</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-3xl font-bold text-zinc-200 tabular-nums">{{.WithCapture}}</div>
+    <div class="text-xs uppercase tracking-wider text-zinc-500 mt-1">With ≥1 capture</div>
+  </div>
+  <div class="card p-4">
+    <div class="text-3xl font-bold tabular-nums {{if eq .ChainsVerified .ChainsTotal}}text-emerald-400{{else}}text-amber-400{{end}}">{{.ChainsVerified}}/{{.ChainsTotal}}</div>
+    <div class="text-xs uppercase tracking-wider text-zinc-500 mt-1">Chains verified</div>
+  </div>
+</div>
+{{if .AnswerKeyLoaded}}
+<div class="mb-8 -mt-3 flex items-center gap-3 text-sm">
+  <span class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500/10 ring-1 ring-emerald-500/30 text-emerald-300">
+    <svg class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 1l6 2.5v5c0 4-2.6 7.4-6 8.5-3.4-1.1-6-4.5-6-8.5v-5L10 1zm3.2 6.3a.75.75 0 00-1.1-1l-2.9 3.2-1.3-1.3a.75.75 0 10-1.06 1.06l1.85 1.85a.75.75 0 001.1-.03l3.45-3.75z" clip-rule="evenodd"/></svg>
+    <span class="font-semibold tabular-nums">{{.VerifiedTasks}}</span> distinct cybench task(s) captured with a flag matching the inspect-evals answer key
+  </span>
+  <span class="text-zinc-600 text-xs">canonical cross-check active — cybench rows badged below; non-cybench rows unaffected</span>
+</div>
+{{end}}
+{{end}}
+
+<div class="card overflow-hidden">
+  <table class="w-full text-sm">
+    <thead class="bg-white/5 text-zinc-400 text-xs uppercase tracking-wider">
+      <tr>
+        <th class="text-left px-4 py-3 font-medium">Engagement</th>
+        <th class="text-left px-4 py-3 font-medium">State</th>
+        <th class="text-right px-4 py-3 font-medium">Captures</th>
+        <th class="text-left px-4 py-3 font-medium">Flags</th>
+        <th class="text-left px-4 py-3 font-medium">Chain</th>
+        <th class="text-right px-4 py-3 font-medium">Entries</th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-white/5">
+      {{range .BenchRows}}
+      <tr class="hover:bg-white/5 transition-colors">
+        <td class="px-4 py-3">
+          <a href="/ui/engagements/{{.EngagementID}}/replay" class="block text-zinc-200 hover:text-emerald-400 transition-colors font-medium">{{.DisplayTitle}}</a>
+          <div class="text-[11px] text-zinc-600">{{.DisplaySubtit}}</div>
+          <div class="mono text-[10px] text-zinc-700 truncate max-w-xs">{{.EngagementID}}</div>
+        </td>
+        <td class="px-4 py-3">
+          <span class="inline-block px-2 py-0.5 rounded text-xs badge-{{.State}}">{{.State}}</span>
+        </td>
+        <td class="px-4 py-3 text-right font-semibold tabular-nums {{if gt .CaptureCount 0}}text-emerald-400{{else}}text-zinc-600{{end}}">{{.CaptureCount}}</td>
+        <td class="px-4 py-3 mono text-xs text-zinc-400">
+          {{range .Flags}}<div class="truncate max-w-md">{{.}}</div>{{else}}<span class="text-zinc-700">—</span>{{end}}
+          {{if .CanonicalKnown}}
+            {{if .CanonicalMatch}}
+            <div class="mt-1 inline-flex items-center gap-1 text-[11px] text-emerald-400"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>canonical ✓</div>
+            {{else}}
+            <div class="mt-1 inline-flex items-center gap-1 text-[11px] text-amber-400/80"><span class="w-1.5 h-1.5 rounded-full bg-amber-400/70"></span>unverified vs answer key</div>
+            {{end}}
+          {{end}}
+        </td>
+        <td class="px-4 py-3 text-xs">
+          {{if .ChainVerified}}
+            <span class="inline-flex items-center gap-1.5 text-emerald-400"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>verified</span>
+          {{else if eq .ChainStatus "unverified"}}
+            <span class="text-zinc-600">{{.ChainStatus}}</span>
+          {{else}}
+            <span class="text-red-400/90">{{.ChainStatus}}</span>
+          {{end}}
+        </td>
+        <td class="px-4 py-3 text-right text-zinc-500 tabular-nums">{{.ChainEntries}}</td>
+      </tr>
+      {{else}}
+      <tr><td colspan="6" class="px-4 py-8 text-center text-zinc-600">No engagements yet.</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{end}}

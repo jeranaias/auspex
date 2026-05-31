@@ -603,6 +603,17 @@ func (r *Runner) appendInvocationAudit(step Step, es ExecutedStep) {
 	if step.Params != nil {
 		detail["args"] = step.Params
 	}
+	// Capture the model's own reasoning for THIS step into the
+	// tamper-evident record. "rationale" is the Strategist's stated
+	// "why" and "action" the intent; persisting them closes an audit
+	// hole (a reviewer can see not just WHAT the AI ran but WHY) and
+	// powers the live "what it's thinking" replay view.
+	if step.Rationale != "" {
+		detail["rationale"] = step.Rationale
+	}
+	if step.Action != "" {
+		detail["action"] = step.Action
+	}
 	if cls != "" {
 		detail["evidence_class"] = cls
 	}

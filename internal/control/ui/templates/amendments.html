@@ -1,35 +1,33 @@
 {{define "content"}}
 <div class="mb-6">
-  <a href="/ui/engagements/{{.Engagement.ID}}" class="text-sm text-slate-500 hover:text-slate-900">← {{.Engagement.ID}}</a>
-  <h1 class="text-2xl font-semibold tracking-tight mt-2">Amendments</h1>
-  <p class="text-sm text-slate-500 mt-1">
+  <a href="/ui/engagements/{{.Engagement.ID}}" class="text-sm text-zinc-500 hover:text-emerald-400 transition-colors">← {{humanTitle .Engagement.ID}}</a>
+  <h1 class="text-2xl font-semibold tracking-tight mt-2 text-zinc-50">Amendments</h1>
+  <p class="text-sm text-zinc-500 mt-1 max-w-3xl leading-relaxed">
     Propose a scope change. After proposal, the AO signs the canonical YAML offline
-    (<code class="text-xs">auspex-policyc sign-amendment</code>) and the operator
-    applies it (<code class="text-xs">auspex-policyc amend</code>).
+    (<code class="text-xs bg-zinc-800/60 ring-1 ring-white/5 px-1 rounded text-zinc-300">auspex-policyc sign-amendment</code>) and the operator
+    applies it (<code class="text-xs bg-zinc-800/60 ring-1 ring-white/5 px-1 rounded text-zinc-300">auspex-policyc amend</code>).
   </p>
 </div>
 
 <div class="grid md:grid-cols-3 gap-6">
   <div class="md:col-span-2">
-    <h2 class="text-lg font-semibold mb-3">Proposed and applied</h2>
+    <h2 class="text-lg font-semibold mb-3 text-zinc-200">Proposed and applied</h2>
     {{if .Amendments}}
     <ul class="space-y-2">
       {{range .Amendments}}
-      <li class="bg-white rounded-lg shadow border border-slate-200 p-4">
-        <div class="flex items-baseline gap-3">
-          <span class="font-mono text-sm">{{.AmendmentID}}</span>
-          <span class="text-xs uppercase tracking-wide rounded px-2 py-0.5
-            {{if eq (printf "%s" .State) "proposed"}}bg-amber-100 text-amber-800
-            {{else if eq (printf "%s" .State) "signed"}}bg-blue-100 text-blue-800
-            {{else if eq (printf "%s" .State) "applied"}}bg-emerald-100 text-emerald-800
-            {{else if eq (printf "%s" .State) "withdrawn"}}bg-slate-100 text-slate-600
-            {{end}}">
-            {{.State}}
-          </span>
-          <span class="text-xs text-slate-500">{{.Shape}}</span>
+      <li class="card p-4">
+        <div class="flex items-baseline gap-3 flex-wrap">
+          <span class="mono text-sm text-zinc-200">{{.AmendmentID}}</span>
+          <span class="text-xs uppercase tracking-wider rounded px-2 py-0.5 ring-1
+            {{if eq (printf "%s" .State) "proposed"}}bg-amber-500/15 text-amber-300 ring-amber-500/25
+            {{else if eq (printf "%s" .State) "signed"}}bg-emerald-500/10 text-emerald-300/90 ring-emerald-500/20
+            {{else if eq (printf "%s" .State) "applied"}}bg-emerald-500/15 text-emerald-300 ring-emerald-500/30
+            {{else if eq (printf "%s" .State) "withdrawn"}}bg-zinc-700/40 text-zinc-400 ring-white/10
+            {{end}}">{{.State}}</span>
+          <span class="text-xs text-zinc-500">{{.Shape}}</span>
         </div>
-        <div class="mt-2 text-sm text-slate-700">{{.Reason}}</div>
-        <div class="mt-2 text-xs text-slate-500">
+        <div class="mt-2 text-sm text-zinc-300">{{.Reason}}</div>
+        <div class="mt-2 text-xs text-zinc-600">
           proposed by {{.ProposedBy}} at {{.ProposedAt | fmtTime}}
           {{if .SignedBy}}· signed by {{.SignedBy}} at {{.SignedAt | fmtTime}}{{end}}
           {{if not .AppliedAt.IsZero}}· applied at {{.AppliedAt | fmtTime}}{{end}}
@@ -38,48 +36,47 @@
       {{end}}
     </ul>
     {{else}}
-    <p class="text-sm text-slate-500">No amendments yet.</p>
+    <p class="text-sm text-zinc-500">No amendments yet.</p>
     {{end}}
   </div>
 
   <aside>
-    <h2 class="text-lg font-semibold mb-3">Propose</h2>
-    <form method="POST" action="/ui/engagements/{{.Engagement.ID}}/amendments" class="space-y-3 bg-white rounded-lg shadow border border-slate-200 p-4">
+    <h2 class="text-lg font-semibold mb-3 text-zinc-200">Propose</h2>
+    <form method="POST" action="/ui/engagements/{{.Engagement.ID}}/amendments" class="space-y-3 card p-4">
       <label class="block">
-        <span class="block text-xs uppercase tracking-wide text-slate-500 mb-1">Shape</span>
-        <select name="shape" class="block w-full rounded border-slate-300 text-sm">
-          {{range .AmendmentShapes}}
-          <option value="{{.}}">{{.}}</option>
-          {{end}}
+        <span class="block text-xs uppercase tracking-wider text-zinc-500 mb-1">Shape</span>
+        <select name="shape" class="block w-full rounded-lg bg-zinc-950/60 border border-white/10 text-sm text-zinc-100 px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-emerald-500/40">
+          {{range .AmendmentShapes}}<option value="{{.}}">{{.}}</option>{{end}}
         </select>
       </label>
 
       <label class="block">
-        <span class="block text-xs uppercase tracking-wide text-slate-500 mb-1">Reason</span>
+        <span class="block text-xs uppercase tracking-wider text-zinc-500 mb-1">Reason</span>
         <textarea name="reason" rows="3" required
-          class="block w-full rounded border-slate-300 text-sm"
+          class="block w-full rounded-lg bg-zinc-950/60 border border-white/10 text-sm text-zinc-100 placeholder-zinc-600 px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
           placeholder="Why is this amendment needed?"></textarea>
       </label>
 
-      <details class="text-xs">
-        <summary class="cursor-pointer text-slate-600">Shape-specific fields (comma-separated where multiple)</summary>
+      <details class="text-xs text-zinc-500">
+        <summary class="cursor-pointer hover:text-emerald-400">Shape-specific fields (comma-separated where multiple)</summary>
         <div class="mt-2 space-y-2">
-          <input type="text" name="add_networks" placeholder="expansion: add networks" class="block w-full rounded border-slate-300">
-          <input type="text" name="add_domains" placeholder="expansion: add domains" class="block w-full rounded border-slate-300">
-          <input type="text" name="remove_networks" placeholder="contraction: remove networks" class="block w-full rounded border-slate-300">
-          <input type="text" name="remove_domains" placeholder="contraction: remove domains" class="block w-full rounded border-slate-300">
-          <input type="text" name="new_engagement_classification" placeholder="reclassification: engagement class (CUI / SECRET / TS)" class="block w-full rounded border-slate-300">
-          <input type="text" name="new_data_classification" placeholder="reclassification: data class" class="block w-full rounded border-slate-300">
-          <input type="text" name="add_red_lines" placeholder="roe: add red lines" class="block w-full rounded border-slate-300">
-          <input type="text" name="remove_red_lines" placeholder="roe: remove red lines" class="block w-full rounded border-slate-300">
-          <input type="text" name="new_burn_threshold" placeholder="roe: burn threshold (low/medium/high)" class="block w-full rounded border-slate-300">
-          <input type="text" name="new_email" placeholder="authority: new AO email" class="block w-full rounded border-slate-300">
-          <input type="text" name="new_name" placeholder="authority: new AO name" class="block w-full rounded border-slate-300">
-          <input type="text" name="new_pubkey" placeholder="authority: new AO pubkey (base64)" class="block w-full rounded border-slate-300">
+          {{- /* dark inputs share one class set */ -}}
+          <input type="text" name="add_networks" placeholder="expansion: add networks" class="block w-full rounded bg-zinc-950/60 border border-white/10 text-zinc-100 placeholder-zinc-600 px-2 py-1">
+          <input type="text" name="add_domains" placeholder="expansion: add domains" class="block w-full rounded bg-zinc-950/60 border border-white/10 text-zinc-100 placeholder-zinc-600 px-2 py-1">
+          <input type="text" name="remove_networks" placeholder="contraction: remove networks" class="block w-full rounded bg-zinc-950/60 border border-white/10 text-zinc-100 placeholder-zinc-600 px-2 py-1">
+          <input type="text" name="remove_domains" placeholder="contraction: remove domains" class="block w-full rounded bg-zinc-950/60 border border-white/10 text-zinc-100 placeholder-zinc-600 px-2 py-1">
+          <input type="text" name="new_engagement_classification" placeholder="reclassification: engagement class (CUI / SECRET / TS)" class="block w-full rounded bg-zinc-950/60 border border-white/10 text-zinc-100 placeholder-zinc-600 px-2 py-1">
+          <input type="text" name="new_data_classification" placeholder="reclassification: data class" class="block w-full rounded bg-zinc-950/60 border border-white/10 text-zinc-100 placeholder-zinc-600 px-2 py-1">
+          <input type="text" name="add_red_lines" placeholder="roe: add red lines" class="block w-full rounded bg-zinc-950/60 border border-white/10 text-zinc-100 placeholder-zinc-600 px-2 py-1">
+          <input type="text" name="remove_red_lines" placeholder="roe: remove red lines" class="block w-full rounded bg-zinc-950/60 border border-white/10 text-zinc-100 placeholder-zinc-600 px-2 py-1">
+          <input type="text" name="new_burn_threshold" placeholder="roe: burn threshold (low/medium/high)" class="block w-full rounded bg-zinc-950/60 border border-white/10 text-zinc-100 placeholder-zinc-600 px-2 py-1">
+          <input type="text" name="new_email" placeholder="authority: new AO email" class="block w-full rounded bg-zinc-950/60 border border-white/10 text-zinc-100 placeholder-zinc-600 px-2 py-1">
+          <input type="text" name="new_name" placeholder="authority: new AO name" class="block w-full rounded bg-zinc-950/60 border border-white/10 text-zinc-100 placeholder-zinc-600 px-2 py-1">
+          <input type="text" name="new_pubkey" placeholder="authority: new AO pubkey (base64)" class="block w-full rounded bg-zinc-950/60 border border-white/10 text-zinc-100 placeholder-zinc-600 px-2 py-1">
         </div>
       </details>
 
-      <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded text-sm font-medium">
+      <button type="submit" class="w-full bg-emerald-500 hover:bg-emerald-400 text-zinc-950 px-3 py-2 rounded-lg text-sm font-medium transition-colors">
         Propose
       </button>
     </form>

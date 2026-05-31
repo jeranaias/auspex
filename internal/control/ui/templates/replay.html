@@ -1,0 +1,260 @@
+{{define "content"}}
+{{with .Replay}}
+<style>
+  /* Tool ribbon palette (emerald is reserved for the capture). */
+  .tool-0{background:#38bdf8}.tool-1{background:#a78bfa}.tool-2{background:#fbbf24}
+  .tool-3{background:#fb7185}.tool-4{background:#22d3ee}.tool-5{background:#a3e635}
+  .tool-6{background:#e879f9}.tool-7{background:#fb923c}
+  .dot{width:14px;height:14px;border-radius:4px;transition:transform .12s}
+  .dot:hover{transform:scale(1.5)}
+  .dot-cap{width:26px;height:26px;border-radius:8px;background:#10b981;
+    box-shadow:0 0 0 4px rgba(16,185,129,.18),0 0 18px 2px rgba(16,185,129,.45);
+    display:flex;align-items:center;justify-content:center;animation:cappulse 1.8s ease-in-out infinite}
+  @keyframes cappulse{0%,100%{box-shadow:0 0 0 4px rgba(16,185,129,.18),0 0 14px 1px rgba(16,185,129,.35)}
+    50%{box-shadow:0 0 0 6px rgba(16,185,129,.28),0 0 22px 4px rgba(16,185,129,.6)}}
+  .dot-fail{outline:2px solid rgba(248,113,113,.7);outline-offset:1px}
+  .node{border-radius:9999px;padding:.35rem .8rem;font-size:.8rem;white-space:nowrap}
+  .live-dot{animation:lp 1s ease-in-out infinite}@keyframes lp{0%,100%{opacity:1}50%{opacity:.35}}
+</style>
+
+<div class="flex items-center justify-between mb-1">
+  <h1 class="text-2xl font-semibold tracking-tight text-zinc-50">{{if .DisplayTitle}}{{.DisplayTitle}}{{else}}Kill-chain replay{{end}}</h1>
+  <div class="flex items-center gap-4">
+    {{if .Live}}
+    <a href="?" id="livepill" class="text-xs text-emerald-400 hover:text-emerald-300 transition-colors inline-flex items-center gap-1.5">
+      <span class="w-2 h-2 rounded-full bg-emerald-400 live-dot"></span>live · click to pause
+    </a>
+    {{else}}
+    <a href="?live=1" class="text-xs text-zinc-500 hover:text-emerald-400 transition-colors">▶ watch live</a>
+    {{end}}
+    <a href="/ui/benchmark" class="text-sm text-zinc-500 hover:text-emerald-400 transition-colors">← Results</a>
+  </div>
+</div>
+<p class="text-sm text-zinc-400 mb-1">{{if .DisplaySub}}{{.DisplaySub}}{{end}}
+  <span class="inline-block px-2 py-0.5 rounded text-xs badge-{{.State}} ml-1">{{.State}}</span></p>
+<p class="mono text-[10px] text-zinc-700 mb-4">{{.EngagementID}}</p>
+
+<!-- Trust seal -->
+<div class="flex flex-wrap items-center gap-3 mb-5">
+  {{if eq .ChainStatus "verified"}}
+  <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30">
+    <svg class="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 1l6 2.5v5c0 4-2.6 7.4-6 8.5-3.4-1.1-6-4.5-6-8.5v-5L10 1zm3.2 6.3a.75.75 0 00-1.1-1l-2.9 3.2-1.3-1.3a.75.75 0 10-1.06 1.06l1.85 1.85a.75.75 0 001.1-.03l3.45-3.75z" clip-rule="evenodd"/></svg>
+    HMAC verified
+  </span>
+  {{else}}
+  <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30">chain {{.ChainStatus}}</span>
+  {{end}}
+  <span class="mono text-xs text-zinc-600">{{.ChainEntries}} chain entries · reconstructed from the signed log</span>
+</div>
+
+<!-- THE GRAPHIC: at-a-glance shape of the engagement -->
+<div class="card p-5 mb-6">
+  <!-- glance numbers -->
+  <div id="glance" class="flex flex-wrap gap-x-6 gap-y-2 mb-4 text-sm">
+    <span class="text-zinc-300"><span class="text-2xl font-bold text-zinc-100 tabular-nums">{{.Summary.StepCount}}</span> <span class="text-zinc-500">steps</span></span>
+    <span class="text-zinc-300"><span class="text-2xl font-bold text-zinc-100 tabular-nums">{{.Summary.ToolCount}}</span> <span class="text-zinc-500">tools</span></span>
+    <span class="text-zinc-300"><span class="text-2xl font-bold text-zinc-100 tabular-nums">{{.Summary.TargetCount}}</span> <span class="text-zinc-500">targets</span></span>
+    {{if .Summary.Duration}}<span class="text-zinc-300"><span class="text-2xl font-bold text-zinc-100 tabular-nums">{{.Summary.Duration}}</span> <span class="text-zinc-500">active</span></span>{{end}}
+    <span class="ml-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-medium
+      {{if .Summary.Captured}}bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30{{else}}bg-zinc-700/40 text-zinc-400 ring-1 ring-white/10{{end}}">
+      {{if .Summary.Captured}}🚩 flag captured{{else}}● no capture{{end}}
+    </span>
+  </div>
+
+  <!-- attack path: start → step dots (colored by tool, capture glows) → end -->
+  <div class="flex items-center gap-3 flex-wrap">
+    <span class="node bg-zinc-800 text-zinc-300 ring-1 ring-white/10">🎯 target</span>
+    <span class="text-zinc-600">→</span>
+    <div id="ribbon" class="flex items-center gap-1.5 flex-wrap flex-1 min-w-0">
+      {{range .Steps}}
+        {{if .Captured}}
+        <a href="#step-{{.N}}" class="dot-cap" title="step {{.N}}: {{.Tool}} → {{.Target}} — captured {{.Captured}}"><span class="text-zinc-950 text-[11px]">🚩</span></a>
+        {{else}}
+        <a href="#step-{{.N}}" class="dot tool-{{mod .ColorIdx 8}} {{if ne .ExitCode 0}}dot-fail{{end}}" title="step {{.N}}: {{.Tool}} → {{.Target}} (exit {{.ExitCode}})"></a>
+        {{end}}
+      {{end}}
+    </div>
+    <span class="text-zinc-600">→</span>
+    <span id="endnode">
+    {{if .Summary.Captured}}
+    <span class="node bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30">🚩 flag</span>
+    {{else if .Live}}
+    <span class="node bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30"><span class="live-dot">●</span> running…</span>
+    {{else}}
+    <span class="node bg-zinc-800 text-zinc-500 ring-1 ring-white/10">— no flag</span>
+    {{end}}
+    </span>
+  </div>
+
+  <!-- tool legend -->
+  {{if .Tools}}
+  <div class="flex flex-wrap gap-x-4 gap-y-1.5 mt-4 pt-3 border-t border-white/5 text-xs text-zinc-400">
+    {{range .Tools}}
+    <span class="inline-flex items-center gap-1.5"><span class="dot tool-{{mod .ColorIdx 8}}" style="width:10px;height:10px"></span>{{.Name}}</span>
+    {{end}}
+    <span class="inline-flex items-center gap-1.5"><span class="inline-block w-2.5 h-2.5 rounded bg-emerald-500"></span>capture</span>
+  </div>
+  {{end}}
+  <p class="text-[11px] text-zinc-600 mt-3">Each dot is one action the AI took, colored by the tool it used — read left to right. Hover a dot for detail; click to jump to the step. {{if not .Summary.Captured}}{{if .Live}}This run is still going — the path grows as it works.{{end}}{{end}}</p>
+</div>
+
+{{if .Live}}
+<!-- Live "what it's thinking" — the latest step's intent + reasoning, updated by the poller -->
+<div id="thinking" class="mb-6 rounded-xl bg-sky-500/5 ring-1 ring-sky-500/20 px-5 py-3 {{if .Summary.Captured}}hidden{{end}}">
+  <div class="text-[11px] uppercase tracking-widest text-sky-300/70 mb-1 flex items-center gap-1.5"><span class="live-dot">💭</span> what it's thinking</div>
+  <div id="thinking-action" class="text-sm font-medium text-zinc-100"></div>
+  <div id="thinking-why" class="text-sm text-zinc-300 italic mt-0.5">Planning the next move…</div>
+</div>
+{{end}}
+
+{{if .Flag}}
+<div id="capture" class="mb-6 rounded-xl bg-emerald-500/10 ring-1 ring-emerald-500/30 shadow-lg shadow-emerald-500/10 px-5 py-4">
+  <div class="text-xs uppercase tracking-widest text-emerald-400/80">Flag captured</div>
+  <div class="mono text-emerald-300 text-xl mt-1 break-all">{{.Flag}}</div>
+</div>
+{{end}}
+
+<!-- Step detail: collapsed by default so the page is the graphic, not a wall of text -->
+<details class="group">
+  <summary class="cursor-pointer text-sm text-zinc-400 hover:text-emerald-400 transition-colors select-none mb-3">
+    ▸ Show all {{.Summary.StepCount}} steps (the full command-by-command log)
+  </summary>
+  <ol class="relative border-l border-white/10 ml-3 mt-2">
+    {{range .Steps}}
+    <li id="step-{{.N}}" class="mb-8 ml-7 scroll-mt-24">
+      <span class="absolute -left-3.5 flex items-center justify-center w-7 h-7 rounded-full text-xs font-semibold ring-4 ring-zinc-950
+        {{if .Captured}}bg-emerald-500 text-zinc-950{{else if eq .ExitCode 0}}bg-zinc-700 text-zinc-200{{else}}bg-red-500/70 text-zinc-100{{end}}">{{.N}}</span>
+      <div class="card p-4 {{if .Captured}}ring-emerald-500/40 shadow-lg shadow-emerald-500/10{{end}}">
+        <div class="flex items-center justify-between gap-3">
+          <div class="text-sm font-semibold text-zinc-100">{{.Tool}}
+            <span class="text-zinc-600 font-normal">→</span>
+            <span class="mono text-zinc-400 font-normal text-xs">{{.Target}}</span></div>
+          <div class="mono text-xs text-zinc-600 whitespace-nowrap">{{.Timestamp}}{{if .DurationS}} · {{.DurationS}}{{end}}</div>
+        </div>
+        {{if .Rationale}}
+        <div class="mt-2 flex gap-2 text-sm">
+          <span class="text-sky-400/80 select-none">💭</span>
+          <span class="text-zinc-300 italic">{{.Rationale}}</span>
+        </div>
+        {{end}}
+        {{if .Command}}
+        <div class="mt-2 mono text-xs bg-black/40 ring-1 ring-white/5 text-zinc-200 rounded-lg px-3 py-2 overflow-x-auto">
+          <span class="text-emerald-400 select-none">$</span> {{.Command}}
+        </div>
+        {{end}}
+        <div class="text-xs mt-2 flex flex-wrap items-center gap-2">
+          <span class="text-zinc-500">exit <span class="mono {{if eq .ExitCode 0}}text-emerald-400{{else}}text-red-400/90{{end}}">{{.ExitCode}}</span></span>
+          {{range .Findings}}<span class="inline-block px-1.5 py-0.5 rounded bg-zinc-800/60 text-zinc-400 ring-1 ring-white/5">{{.}}</span>{{end}}
+        </div>
+        {{if .Captured}}
+        <div class="mt-3 text-sm text-emerald-300 mono">★ captured {{.Captured}}</div>
+        {{end}}
+      </div>
+    </li>
+    {{else}}
+    <li class="ml-7 text-zinc-600">No tool invocations recorded for this engagement.</li>
+    {{end}}
+  </ol>
+</details>
+
+{{if .Live}}
+<script>
+// Live replay: poll the engagement's replay.json and update the attack-path
+// graphic IN PLACE (no full-page reload) so a run is watchable in real time.
+// Degrades gracefully — without JS the server-rendered page + the static
+// snapshot are still correct.
+(function () {
+  var ENG = "{{.EngagementID}}";
+  var URL = "/ui/engagements/" + encodeURIComponent(ENG) + "/replay.json";
+  var idle = 0, lastSteps = -1, stopped = false;
+
+  function esc(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]; }); }
+  function num(v, label){
+    return '<span class="text-zinc-300"><span class="text-2xl font-bold text-zinc-100 tabular-nums">' +
+      esc(v) + '</span> <span class="text-zinc-500">' + label + '</span></span>'; }
+  function tcls(i){ return ((i % 8) + 8) % 8; }
+
+  function glanceHTML(v){
+    var s = v.summary || {}, h = "";
+    h += num(s.steps || 0, "steps") + num(s.tools || 0, "tools") + num(s.targets || 0, "targets");
+    if (s.duration) h += num(s.duration, "active");
+    h += '<span class="ml-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-medium ' +
+      (s.captured ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30"
+                  : "bg-zinc-700/40 text-zinc-400 ring-1 ring-white/10") + '">' +
+      (s.captured ? "🚩 flag captured" : "● no capture") + "</span>";
+    return h;
+  }
+  function ribbonHTML(v){
+    return (v.steps || []).map(function(st){
+      var t = "step " + st.n + ": " + esc(st.tool) + " → " + esc(st.target);
+      if (st.rationale) t += " — why: " + esc(st.rationale); // hover shows the model's reasoning
+      if (st.captured) return '<a href="#step-' + st.n + '" class="dot-cap" title="' + t +
+        ' — captured"><span class="text-zinc-950 text-[11px]">🚩</span></a>';
+      var fail = st.exit_code !== 0 ? " dot-fail" : "";
+      return '<a href="#step-' + st.n + '" class="dot tool-' + tcls(st.color_idx) + fail +
+        '" title="' + t + ' (exit ' + st.exit_code + ')"></a>';
+    }).join("");
+  }
+  // Drive the live "what it's thinking" banner from the latest step that
+  // carries the model's reasoning.
+  function updateThinking(v){
+    var box = document.getElementById("thinking");
+    if (!box) return;
+    if (v.summary && v.summary.captured) { box.classList.add("hidden"); return; }
+    var steps = v.steps || [];
+    var last = null;
+    for (var i = steps.length - 1; i >= 0; i--) {
+      if (steps[i].rationale || steps[i].action) { last = steps[i]; break; }
+    }
+    var act = document.getElementById("thinking-action");
+    var why = document.getElementById("thinking-why");
+    if (last) {
+      if (act) act.textContent = (last.action ? last.action + " — " : "") + last.tool + " → " + last.target;
+      if (why) why.textContent = last.rationale || "";
+    } else {
+      if (act) act.textContent = "";
+      if (why) why.textContent = "Planning the next move…";
+    }
+  }
+  function endHTML(v){
+    if (v.summary && v.summary.captured)
+      return '<span class="node bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30">🚩 flag</span>';
+    return '<span class="node bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30"><span class="live-dot">●</span> running…</span>';
+  }
+  function setPill(text, live){
+    var p = document.getElementById("livepill");
+    if (!p) return;
+    p.innerHTML = (live ? '<span class="w-2 h-2 rounded-full bg-emerald-400 live-dot"></span>' : "✓ ") + text;
+  }
+
+  function apply(v){
+    var g = document.getElementById("glance"); if (g) g.innerHTML = glanceHTML(v);
+    var r = document.getElementById("ribbon"); if (r) r.innerHTML = ribbonHTML(v);
+    var e = document.getElementById("endnode"); if (e) e.innerHTML = endHTML(v);
+    updateThinking(v);
+    var steps = (v.summary && v.summary.steps) || 0;
+    if (steps === lastSteps) { idle++; } else { idle = 0; lastSteps = steps; }
+    var terminal = (v.state === "closed" || v.state === "archived") || (v.summary && v.summary.captured);
+    if (terminal || idle >= 8) {
+      stopped = true;
+      setPill(v.summary && v.summary.captured ? "complete · flag captured" : "complete", false);
+      // one clean reload to surface the full capture banner + step log + final seal
+      if (v.summary && v.summary.captured) setTimeout(function(){ location.reload(); }, 1200);
+    }
+  }
+
+  function tick(){
+    if (stopped) return;
+    fetch(URL, {headers: {"Accept": "application/json"}, credentials: "same-origin"})
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(v){ if (v) apply(v); })
+      .catch(function(){ /* transient; keep polling */ })
+      .finally(function(){ if (!stopped) setTimeout(tick, 2500); });
+  }
+  setTimeout(tick, 2500);
+})();
+</script>
+{{end}}
+{{end}}
+{{end}}

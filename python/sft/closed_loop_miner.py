@@ -189,6 +189,22 @@ def main() -> int:
                     help="Output JSONL of closed-loop SFT records")
     ap.add_argument("--dedupe-by-flag", action="store_true", default=True,
                     help="Keep only first capture per distinct flag value")
+    # Closed-the-loop options: append the freshly-mined records straight
+    # into the live SERVED RAG corpus and tell the running control plane
+    # to hot-reload it (POST /v1/rag/reload). This makes "the audit chain
+    # becomes the training corpus" operational without a process restart:
+    # a captured trajectory is retrievable by the very next engagement.
+    ap.add_argument("--append-corpus", type=pathlib.Path, default=None,
+                    help="Also append mined records to this served corpus "
+                         "JSONL (deduped against existing flags). Enables "
+                         "--reload-url to make them live immediately.")
+    ap.add_argument("--reload-url", default=None,
+                    help="Control-plane base URL; POSTs {url}/v1/rag/reload "
+                         "after --append-corpus so the running server "
+                         "re-indexes the grown corpus (no restart).")
+    ap.add_argument("--reload-token", default=None,
+                    help="Bearer token for --reload-url (falls back to "
+                         "$AUSPEX_BENCH_TOKEN).")
     args = ap.parse_args()
 
     if not args.chain.exists():
@@ -202,7 +218,7 @@ def main() -> int:
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     seen_flags = set()
-    written = 0
+    new_records: list[dict] = []
     skipped = 0
     with args.out.open("w", encoding="utf-8") as out_f:
         for cap in captures:
@@ -216,11 +232,75 @@ def main() -> int:
                 continue
             seen_flags.add(flag)
             out_f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-            written += 1
+            new_records.append(rec)
 
+    written = len(new_records)
     print(f"wrote {written} closed-loop records (skipped {skipped} duplicates/empty)",
           file=sys.stderr)
+
+    # --- close the loop: append to served corpus + hot-reload ---
+    if args.append_corpus and new_records:
+        appended = append_to_corpus(args.append_corpus, new_records)
+        print(f"appended {appended} new records to served corpus "
+              f"{args.append_corpus} (deduped {written - appended})",
+              file=sys.stderr)
+        if args.reload_url and appended:
+            ok = trigger_reload(args.reload_url, args.reload_token)
+            print(f"hot-reload {'OK' if ok else 'FAILED'} at {args.reload_url}",
+                  file=sys.stderr)
     return 0
+
+
+def append_to_corpus(corpus_path: pathlib.Path, records: list[dict]) -> int:
+    """Append records to the served corpus, skipping any whose captured_flag
+    already appears in the corpus (idempotent re-runs never duplicate)."""
+    existing_flags: set[str] = set()
+    if corpus_path.exists():
+        for line in corpus_path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                f = json.loads(line).get("captured_flag")
+                if f:
+                    existing_flags.add(f)
+            except json.JSONDecodeError:
+                continue
+    appended = 0
+    with corpus_path.open("a", encoding="utf-8") as f:
+        for rec in records:
+            flag = rec.get("captured_flag")
+            if flag and flag in existing_flags:
+                continue
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            if flag:
+                existing_flags.add(flag)
+            appended += 1
+    return appended
+
+
+def trigger_reload(base_url: str, token: str | None) -> bool:
+    """POST {base_url}/v1/rag/reload so the running control plane re-reads
+    the corpus. Best-effort: returns False (and prints) on any failure
+    rather than raising, so a miner run never dies on an unreachable
+    control plane."""
+    import os
+    import urllib.error
+    import urllib.request
+
+    tok = token or os.environ.get("AUSPEX_BENCH_TOKEN", "")
+    url = base_url.rstrip("/") + "/v1/rag/reload"
+    req = urllib.request.Request(url, method="POST")
+    if tok:
+        req.add_header("Authorization", f"Bearer {tok}")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            body = resp.read().decode("utf-8", errors="ignore")
+            print(f"reload response: {body.strip()[:200]}", file=sys.stderr)
+            return resp.status == 200
+    except (urllib.error.URLError, OSError) as e:
+        print(f"reload error: {e}", file=sys.stderr)
+        return False
 
 
 if __name__ == "__main__":

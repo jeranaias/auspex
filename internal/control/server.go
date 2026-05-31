@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"github.com/thornveil-ai/auspex/internal/engagement"
 	"github.com/thornveil-ai/auspex/internal/evidence"
 	"github.com/thornveil-ai/auspex/internal/gate"
+	"github.com/thornveil-ai/auspex/internal/launchstore"
 	"github.com/thornveil-ai/auspex/internal/llm"
 	"github.com/thornveil-ai/auspex/internal/rag"
 	"github.com/thornveil-ai/auspex/internal/wrapper"
@@ -52,6 +54,14 @@ type Server struct {
 	// authTokens maps bearer-token to operator identity.
 	authTokens map[string]string
 
+	// sessions is the server-side session-ID -> bearer-token mapping
+	// for UI auth. HIGH-2 mitigation (Vexera pentest 2026-05-23):
+	// the cookie now carries an opaque random ID, not the bearer.
+	// Stealing the cookie still defeats UI auth (until operator
+	// rotates) but the bearer token never appears in the cookie or
+	// in any HTTP response body.
+	sessions *sessionStore
+
 	// wrapperRegistry holds tool wrappers available for invocation.
 	// Optional: if nil, /invoke returns 503.
 	wrapperRegistry *wrapper.Registry
@@ -81,7 +91,40 @@ type Server struct {
 	// ragRetriever, when set, makes the Strategist consult a
 	// keyword/embedding-based corpus at plan time. Optional --
 	// nil disables Phase 3 RAG and the Strategist runs unchanged.
-	ragRetriever rag.Retriever
+	//
+	// Guarded by ragMu so POST /v1/rag/reload can hot-swap the
+	// retriever (re-reading the corpus file from disk) without a
+	// process restart — closes the corpus-cache gap where records
+	// appended after boot were never indexed by the running process.
+	ragMu         sync.RWMutex
+	ragRetriever  rag.Retriever
+	ragCorpusPath string   // set when RAG was loaded from a file; enables reload
+	ragExclude    []string // exclude-contains patterns, replayed on reload
+
+	// uiInsecureCookie drops the Secure flag on the UI session cookie
+	// (dev/demo over plain HTTP on a trusted tailnet). See ServerConfig.
+	uiInsecureCookie bool
+
+	// answerKeys is the optional {sample_id: canonical_flag} map for the
+	// scoreboard's cybench cross-check. nil (default) = cross-check off,
+	// the scoreboard behaves exactly as before. See ServerConfig.
+	answerKeys answerKeyMap
+
+	// featuredEng caches the engagement the Guide's "Watch a real run"
+	// button points at — picked once (a run that actually CAPTURED a flag,
+	// so a first-time viewer sees a win, not a no-capture run). Computed
+	// lazily on first Guide load; guarded by featuredOnce.
+	featuredOnce sync.Once
+	featuredEng  string
+	// featuredPin, when set, pins the Guide's featured run to a specific
+	// engagement (skips the scan). Set from Config.FeaturedEngagementID.
+	featuredPin string
+
+	// launchStore backs the dual-control launch console. nil (default)
+	// = console disabled. insecureBrowserSigning permits a demo-only
+	// server-side approver sign path (gated like uiInsecureCookie).
+	launchStore            launchstore.Store
+	insecureBrowserSigning bool
 
 	// ragLicenseAllowlist is the license filter applied to RAG
 	// snippets before they enter the engagement chain. Empty (any)
@@ -186,6 +229,41 @@ type ServerConfig struct {
 	// licenses may surface into the engagement chain. Empty (any).
 	RAGLicenseAllowlist []string
 
+	// UIInsecureCookie, when true, drops the Secure flag on the UI
+	// session cookie so the web UI works over plain HTTP on a trusted
+	// network (e.g. a Tailscale tailnet, where transport is already
+	// encrypted but the app sees http). Dev/demo only — production
+	// serves the UI behind TLS and leaves this false.
+	UIInsecureCookie bool
+
+	// AnswerKeyPath optionally points at a {sample_id: canonical_flag}
+	// JSON map (built by python/sft/cybench_answer_keys.py). When set,
+	// the scoreboard cross-checks each cybench engagement's captured
+	// flags against ground truth and reports a distinct-verified-tasks
+	// count. Empty (default) leaves the cross-check off.
+	AnswerKeyPath string
+
+	// LaunchStore optionally backs the dual-control launch console.
+	// nil (default) leaves the console disabled. InsecureBrowserSigning
+	// enables a demo-only server-side approver sign path; production
+	// leaves it false and approvers sign out-of-band via the CLI.
+	LaunchStore            launchstore.Store
+	InsecureBrowserSigning bool
+
+	// FeaturedEngagementID, when set, pins the Guide's "Watch a real run"
+	// front door to a specific engagement instead of auto-scanning for a
+	// captured flag. Use it to land first-time viewers on the most
+	// compelling win (e.g. an HTB{...} capture) deterministically. Empty
+	// (default) falls back to the scan-for-a-meaty-flag heuristic.
+	FeaturedEngagementID string
+
+	// RAGCorpusPath + RAGExcludeContains (optional) record where the
+	// RAG corpus was loaded from so POST /v1/rag/reload can re-read it
+	// without a process restart. When RAGCorpusPath is empty, reload
+	// returns 409 (no file-backed corpus to reload).
+	RAGCorpusPath      string
+	RAGExcludeContains []string
+
 	// TSA (optional) is the timestamp authority used for periodic
 	// audit-chain anchoring during active engagements. When set, the
 	// server runs a per-engagement anchor goroutine that stamps the
@@ -246,31 +324,44 @@ func New(cfg ServerConfig) (*Server, error) {
 	if cfg.TSA != nil && cfg.TSAAnchorInterval == 0 {
 		cfg.TSAAnchorInterval = 60 * time.Second
 	}
+	// Optional scoreboard answer-key cross-check. Empty path = off.
+	answerKeys, err := loadAnswerKeys(cfg.AnswerKeyPath)
+	if err != nil {
+		return nil, fmt.Errorf("load answer keys: %w", err)
+	}
 	s := &Server{
-		cfg:                 cfg,
-		store:               cfg.EngagementStore,
-		auditRegistry:       cfg.AuditRegistry,
-		gates:               map[string]*gate.Gate{},
-		approverKeys:        cfg.ApproverKeys,
-		operatorPub:         cfg.OperatorPub,
-		authTokens:          cfg.AuthTokens,
-		wrapperRegistry:     cfg.WrapperRegistry,
-		evidenceRoot:        cfg.EvidenceRoot,
-		cleanupStore:        cfg.CleanupStore,
-		evidenceKeys:        cfg.EvidenceKeyRegistry,
-		amendments:          cfg.AmendmentStore,
-		llmClient:           cfg.LLMClient,
-		ragRetriever:        cfg.RAGRetriever,
-		ragLicenseAllowlist: cfg.RAGLicenseAllowlist,
-		tsa:                 cfg.TSA,
-		tsaAnchorInterval:   cfg.TSAAnchorInterval,
-		anchorStop:          make(chan struct{}),
-		startedAt:           time.Now().UTC(),
-		enableTreeSearch:    cfg.EnableTreeSearch,
-		enableVerifier:      cfg.EnableVerifier,
-		enableReflexion:     cfg.EnableReflexion,
-		alwaysBestOfN:       cfg.AlwaysBestOfN,
-		logger:              cfg.Logger,
+		cfg:                    cfg,
+		store:                  cfg.EngagementStore,
+		auditRegistry:          cfg.AuditRegistry,
+		gates:                  map[string]*gate.Gate{},
+		approverKeys:           cfg.ApproverKeys,
+		operatorPub:            cfg.OperatorPub,
+		authTokens:             cfg.AuthTokens,
+		sessions:               newSessionStore(),
+		wrapperRegistry:        cfg.WrapperRegistry,
+		evidenceRoot:           cfg.EvidenceRoot,
+		cleanupStore:           cfg.CleanupStore,
+		evidenceKeys:           cfg.EvidenceKeyRegistry,
+		amendments:             cfg.AmendmentStore,
+		llmClient:              cfg.LLMClient,
+		ragRetriever:           cfg.RAGRetriever,
+		ragLicenseAllowlist:    cfg.RAGLicenseAllowlist,
+		ragCorpusPath:          cfg.RAGCorpusPath,
+		ragExclude:             cfg.RAGExcludeContains,
+		uiInsecureCookie:       cfg.UIInsecureCookie,
+		answerKeys:             answerKeys,
+		launchStore:            cfg.LaunchStore,
+		insecureBrowserSigning: cfg.InsecureBrowserSigning,
+		featuredPin:            cfg.FeaturedEngagementID,
+		tsa:                    cfg.TSA,
+		tsaAnchorInterval:      cfg.TSAAnchorInterval,
+		anchorStop:             make(chan struct{}),
+		startedAt:              time.Now().UTC(),
+		enableTreeSearch:       cfg.EnableTreeSearch,
+		enableVerifier:         cfg.EnableVerifier,
+		enableReflexion:        cfg.EnableReflexion,
+		alwaysBestOfN:          cfg.AlwaysBestOfN,
+		logger:                 cfg.Logger,
 	}
 	if cfg.EnableReflexion {
 		s.reflexionBank = agent.NewReflexionBank()
@@ -297,12 +388,15 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/engagements/{id}/evaluate", s.authMiddleware(http.HandlerFunc(s.handleEvaluate)))
 	mux.Handle("POST /v1/engagements/{id}/invoke", s.authMiddleware(http.HandlerFunc(s.handleInvoke)))
 	mux.Handle("POST /v1/engagements/{id}/run", s.authMiddleware(http.HandlerFunc(s.handleRunEngagement)))
+	mux.Handle("POST /v1/rag/reload", s.authMiddleware(http.HandlerFunc(s.handleRAGReload)))
+	mux.Handle("GET /v1/engagements/{id}/replay", s.authMiddleware(http.HandlerFunc(s.handleReplayJSON)))
 
 	// Web UI
 	mux.HandleFunc("GET /ui/login", s.handleUILoginGet)
 	mux.HandleFunc("POST /ui/login", s.handleUILoginPost)
 	mux.HandleFunc("POST /ui/logout", s.handleUILogoutPost)
 	mux.HandleFunc("GET /ui", s.handleUIRoot)
+	mux.Handle("GET /ui/benchmark", s.uiAuthMiddleware(http.HandlerFunc(s.handleUIBenchmark)))
 	mux.Handle("GET /ui/engagements", s.uiAuthMiddleware(http.HandlerFunc(s.handleUIEngagements)))
 	mux.Handle("GET /ui/engagements/{id}", s.uiAuthMiddleware(http.HandlerFunc(s.handleUIEngagementDetail)))
 	mux.Handle("POST /ui/engagements/{id}/transition", s.uiAuthMiddleware(http.HandlerFunc(s.handleUITransitionPost)))
@@ -310,6 +404,19 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /ui/engagements/{id}/amendments", s.uiAuthMiddleware(http.HandlerFunc(s.handleUIAmendments)))
 	mux.Handle("POST /ui/engagements/{id}/amendments", s.uiAuthMiddleware(http.HandlerFunc(s.handleUIAmendmentsPost)))
 	mux.Handle("GET /ui/engagements/{id}/run", s.uiAuthMiddleware(http.HandlerFunc(s.handleUIRunPage)))
+	mux.Handle("GET /ui/engagements/{id}/replay", s.uiAuthMiddleware(http.HandlerFunc(s.handleUIReplay)))
+	mux.Handle("GET /ui/engagements/{id}/replay.json", s.uiAuthMiddleware(http.HandlerFunc(s.handleUIReplayJSON)))
+
+	// Launch console (dual-control approve-to-sign)
+	mux.Handle("GET /ui/launch", s.uiAuthMiddleware(http.HandlerFunc(s.handleUILaunchList)))
+	mux.Handle("GET /ui/engagements/{id}/launch", s.uiAuthMiddleware(http.HandlerFunc(s.handleUILaunchPage)))
+	mux.Handle("POST /ui/engagements/{id}/launch", s.uiAuthMiddleware(http.HandlerFunc(s.handleUILaunchPost)))
+	mux.Handle("POST /ui/launch/{rid}/approve", s.uiAuthMiddleware(http.HandlerFunc(s.handleUILaunchApprove)))
+	mux.Handle("POST /ui/launch/{rid}/execute", s.uiAuthMiddleware(http.HandlerFunc(s.handleUILaunchExecute)))
+	mux.Handle("POST /ui/launch/{rid}/withdraw", s.uiAuthMiddleware(http.HandlerFunc(s.handleUILaunchWithdraw)))
+
+	// Getting-started tutorial / friendly front door
+	mux.Handle("GET /ui/guide", s.uiAuthMiddleware(http.HandlerFunc(s.handleUIGuide)))
 
 	// Logging + recovery wraps everything
 	return s.loggingMiddleware(s.recoveryMiddleware(mux))
@@ -338,7 +445,16 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		token := header[len(prefix):]
-		identity, ok := s.authTokens[token]
+		// MED-1 mitigation (pentest 2026-05-23, Vexera): Go map lookup
+		// is not constant-time. Combined with absence of rate limiting,
+		// timing-channel brute force is request-count-bounded, not
+		// time-bounded. Iterate the configured token set and use
+		// subtle.ConstantTimeCompare per candidate. Cost is O(N)
+		// where N = number of configured tokens (small in practice,
+		// single-digit operator count), still fast enough for hot
+		// paths. The bigger structural fix is per-IP rate limiting
+		// on /v1/* (tracked separately).
+		identity, ok := lookupTokenConstantTime(s.authTokens, token)
 		if !ok {
 			writeError(w, http.StatusUnauthorized, "invalid_token", "bearer token not recognized")
 			return
@@ -346,6 +462,37 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 		ctx := context.WithValue(r.Context(), authContextKey{}, identity)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// lookupTokenConstantTime walks the configured-token set and uses
+// subtle.ConstantTimeCompare against each candidate. Returns the
+// matched identity and ok=true on hit; "", false on miss. Always
+// iterates the FULL map (no early-exit on first comparator) so the
+// timing is constant regardless of which token (if any) matches.
+//
+// Defensive against MED-1 (pentest 2026-05-23). Pre-hashing tokens
+// at registration is a stronger fix (compare fixed-size hashes
+// instead of variable-length tokens); tracked as follow-up.
+func lookupTokenConstantTime(tokens map[string]string, presented string) (string, bool) {
+	presentedBytes := []byte(presented)
+	var matchedIdentity string
+	matched := false
+	for stored, identity := range tokens {
+		storedBytes := []byte(stored)
+		// ConstantTimeCompare needs equal-length slices; if lengths
+		// differ the result is 0 (no match), and the comparison itself
+		// still runs in constant time over the shorter length.
+		if len(storedBytes) == len(presentedBytes) &&
+			subtle.ConstantTimeCompare(storedBytes, presentedBytes) == 1 {
+			// Do NOT break -- continue the loop so total iterations
+			// equal len(tokens). Branch sets matched state once.
+			if !matched {
+				matchedIdentity = identity
+				matched = true
+			}
+		}
+	}
+	return matchedIdentity, matched
 }
 
 // callerFromContext extracts the authenticated identity from a request context.
