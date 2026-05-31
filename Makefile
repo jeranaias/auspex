@@ -1,4 +1,4 @@
-.PHONY: build build-all test test-verbose vet fmt lint tidy clean install sbom sbom-go sbom-python release-sign
+.PHONY: build build-all test test-verbose vet fmt lint tidy clean install sbom sbom-go sbom-python release-sign audit
 
 GO ?= go
 BIN_DIR := bin
@@ -56,6 +56,11 @@ fmt:
 
 lint:
 	golangci-lint run
+
+# audit: golden-fixture gate for the chain-analysis tooling (CoT-faithfulness).
+# Keeps the federal-trust verifiability layer from silently regressing.
+audit:
+	python3 python/audit/test_audit_tools.py
 
 tidy:
 	$(GO) mod tidy

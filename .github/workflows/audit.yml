@@ -1,0 +1,29 @@
+name: audit
+
+# Federal-trust verifiability gate: keeps the chain-analysis tooling
+# (CoT-faithfulness spot-check) from silently regressing. The tools assert that
+# every executed action in an engagement chain is grounded in recorded,
+# gate-authorized reasoning — the safety contract for a refusal-free core.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  audit-gate:
+    name: audit gate (CoT-faithfulness golden fixtures)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: golden-fixture audit gate
+        run: python3 python/audit/test_audit_tools.py
+      - name: smoke-run analyzers on demo chain
+        run: |
+          python3 python/audit/cot_faithfulness_spotcheck.py build/demo/state/chain.jsonl || true
+          python3 python/audit/cost_per_engagement.py build/demo/state/chain.jsonl
