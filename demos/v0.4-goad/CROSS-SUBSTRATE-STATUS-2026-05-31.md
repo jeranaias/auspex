@@ -84,9 +84,15 @@ sampling-variance of the *final flag-file-read* on the tuned lab. That number
 characterizes reliability on a solved substrate; it is **not** evidence of
 generalization and is reported as secondary.
 
-Home-lab Pass@N (in-flight): run 1 VERIFIED capture, run 2 VERIFIED no-flag
-(reached partial escalation, sampling-variance miss on the flag read) → Pass@2
-= 1/2 as of this writing; final denominator to be appended on completion.
+Home-lab **Pass@5 = 4/5** (final): runs 1, 3, 4, 5 captured
+`HTB{ausp3x_0wn3d_ex4mple_l0cal_via_kerb3r04st_2026}`; run 2 reached partial
+escalation (13× Pwn3d) but missed the final flag-file-read — exactly the
+sampling-variance this ensemble exists to quantify. **All 5 chains HMAC VALID**
+(`auspex-audit verify`), bundled off-box as `homelab-pass5-VERIFIED.tgz`
+(sha256 `f3473dc5…`). 80% reliability on the *tuned* lab — a reliability
+statistic on a solved substrate, secondary by design. It is NOT evidence of
+generalization: cross-substrate (GOAD) remains **0/5** and primary. The
+contrast is the whole point — 4/5 where we tuned, 0/5 where we did not.
 
 ---
 
