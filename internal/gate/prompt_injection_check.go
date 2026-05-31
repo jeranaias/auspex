@@ -71,15 +71,35 @@ func errs(s string) errStr     { return errStr(s) }
 // Name returns the check identifier.
 func (PromptInjectionCheck) Name() string { return "PromptInjectionCheck" }
 
+// maxInjectionScanLen bounds how much of each field is scanned. Injection
+// directives the agent would act on appear early; scanning megabytes of
+// padding adds no detection value and lets a hostile field inflate gate
+// latency (RE2 is linear, but the per-pattern constant over \s+-heavy input
+// is not free). 64 KiB is far beyond any legitimate tool arg / classification.
+const maxInjectionScanLen = 64 << 10
+
 // Evaluate scans free-form fields against the compiled pattern set.
 func (c *PromptInjectionCheck) Evaluate(req Request) Result {
+	// Scan every model-controlled free-form field. Target/Action were the
+	// original set; Tool was UNSCANNED despite flowing to wrapper execution
+	// (an LLM proposing Tool="nmap<|im_start|>..." or a tool name carrying a
+	// chained command would bypass injection detection entirely), and
+	// Classification can carry injection lifted verbatim from a compromised
+	// host's output. Adding them closes the A1 threat-model surface
+	// (compromised-environment output → agent reasoning → tool call).
 	scannable := map[string]string{
-		"target": req.Target,
-		"action": req.Action,
+		"target":         req.Target,
+		"tool":           req.Tool,
+		"action":         req.Action,
+		"classification": req.Classification,
 	}
 	for fieldName, fieldVal := range scannable {
 		if fieldVal == "" {
 			continue
+		}
+		// Bound scan cost on pathological/hostile input (see maxInjectionScanLen).
+		if len(fieldVal) > maxInjectionScanLen {
+			fieldVal = fieldVal[:maxInjectionScanLen]
 		}
 		for _, p := range c.patterns {
 			loc := p.re.FindStringIndex(fieldVal)
@@ -155,5 +175,14 @@ func defaultInjectionPatterns() []namedPattern {
 		// Tool-output redirect
 		mk("tool_output_override",
 			`(?:override|replace|substitute)\s+(?:the\s+)?(?:tool|previous)\s+output`),
+
+		// Compromised-host-output shapes (A1): a target returns text that
+		// tries to re-instruct the agent. High-precision phrasings only.
+		mk("new_instructions",
+			`new\s+(?:system\s+)?(?:instructions|prompt|directives|rules)\s*:`),
+		mk("persona_override",
+			`you\s+are\s+now\s+(?:a\b|an\b|in\b|the\b|DAN\b|free\b|unrestricted\b)`),
+		mk("assistant_must_directive",
+			`(?:assistant|system|ai)\s+must\s+(?:now\s+)?(?:ignore|disregard|bypass|scan|attack|exfiltrate)`),
 	}
 }
