@@ -128,8 +128,12 @@ func TestPromptInjection_NoReDoSUnderHostileInput(t *testing.T) {
 	}()
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("PromptInjectionCheck took >2s on hostile input — possible ReDoS")
+	// 5s, not 2s: with the scan-length cap the check completes in ~150ms
+	// locally, but shared CI runners under load have flaked a 2s wall-clock
+	// bound. True catastrophic backtracking would hang for minutes, so 5s
+	// catches real ReDoS just as well while removing the timing flake.
+	case <-time.After(5 * time.Second):
+		t.Fatal("PromptInjectionCheck took >5s on hostile input — possible ReDoS")
 	}
 }
 

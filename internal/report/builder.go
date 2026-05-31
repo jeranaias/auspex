@@ -524,6 +524,9 @@ func plausibleFlagValue(val string) bool {
 			if strings.ContainsAny(inner, " \t\n\r") {
 				return false // flags carry no internal whitespace
 			}
+			if strings.ContainsAny(inner, "<>") {
+				return false // angle-bracket placeholder ("HTB{<your_flag_here>}")
+			}
 			// Payload must carry real signal, not just mask/punctuation
 			// ("****", "....", "----").
 			if strings.Trim(inner, "*.?-_=+/\\ ") == "" {
