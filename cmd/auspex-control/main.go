@@ -129,9 +129,10 @@ func newServeCmd() *cobra.Command {
 		"vLLM served-model-name (defaults to env AUSPEX_LLM_MODEL or "+
 			"'gemma-4-31b-it'); only meaningful with --vllm-url")
 	anthropicKey := cmd.Flags().String("anthropic-key", "",
-		"Anthropic API key (or env ANTHROPIC_API_KEY). Enables Claude as agent LLM via internal/llm.AnthropicClient. Alternative to --vllm-url / --rigrun-url.")
+		"DEV/EVAL ONLY (requires a -tags dev_anthropic build): Anthropic API key for the frontier agent backend. "+
+			"In production builds this flag is ignored and the open-weights backend (--vllm-url / --rigrun-url) is used.")
 	anthropicModel := cmd.Flags().String("anthropic-model", "",
-		"Anthropic model id (defaults to claude-sonnet-4-6); only meaningful with --anthropic-key")
+		"DEV/EVAL ONLY: Anthropic model id (defaults to claude-sonnet-4-6); only meaningful in a -tags dev_anthropic build")
 	ragCorpus := cmd.Flags().String("rag-corpus", "",
 		"Phase 3 RAG corpus jsonl path; enables BM25 KeywordRetriever injection into "+
 			"the Strategist user prompt (similar past write-ups as historical precedent). "+
@@ -271,20 +272,15 @@ func newServeCmd() *cobra.Command {
 		}
 		defer amendStore.Close() //nolint:errcheck
 
-		// LLM client: rigrun HTTP, scripted stub, or absent
-		// (disables /run).
-		var llmClient llm.Client
+		// LLM client selection. The Anthropic (frontier-API) backend is gated
+		// behind the `dev_anthropic` build tag and is nil in production builds
+		// (maybeAnthropicClient is a no-op stub there), so the shipped binary
+		// runs only on the open-weights backend (vLLM / rigrun) and a stray
+		// ANTHROPIC_API_KEY in the environment cannot activate a frontier model.
+		llmClient := maybeAnthropicClient(*anthropicKey, *anthropicModel)
 		switch {
-		case *anthropicKey != "" || os.Getenv("ANTHROPIC_API_KEY") != "":
-			key := *anthropicKey
-			if key == "" {
-				key = os.Getenv("ANTHROPIC_API_KEY")
-			}
-			c := llm.NewAnthropicClient(key)
-			if *anthropicModel != "" {
-				c.Model = *anthropicModel
-			}
-			llmClient = c
+		case llmClient != nil:
+			// Anthropic dev backend already selected (only in -tags dev_anthropic builds).
 		case *vllmURL != "":
 			c := llm.NewVLLMClient(*vllmURL)
 			if *vllmModel != "" {

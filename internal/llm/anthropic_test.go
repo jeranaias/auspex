@@ -1,3 +1,5 @@
+//go:build dev_anthropic
+
 package llm
 
 import (

@@ -1,3 +1,5 @@
+//go:build dev_anthropic
+
 // Command smoke-anthropic runs a single small Anthropic Messages
 // API call to validate the adapter works against the real API.
 //

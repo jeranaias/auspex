@@ -151,16 +151,14 @@ func run() error {
 		strat = &demoStrategistStub{plans: demoCannedPlans(compiled.EngagementID)}
 		llmDescription = "deterministic-stub (zero-cost, matches v0.3 behavior)"
 	case "anthropic":
-		c, err := llm.AnthropicClientFromEnv()
+		// DEV/EVAL ONLY: the frontier backend is gated behind -tags dev_anthropic.
+		// In a production build newAnthropicStrategist returns an error.
+		s, desc, err := newAnthropicStrategist()
 		if err != nil {
-			return fmt.Errorf("anthropic init: %w (set ANTHROPIC_API_KEY)", err)
+			return err
 		}
-		strat = &agent.Strategist{
-			Client:         c,
-			AvailableTools: []string{"synthetic_recon", "tcp_portscan", "httpx"},
-			MaxSteps:       6,
-		}
-		llmDescription = fmt.Sprintf("anthropic://%s (LIVE; expect ~$0.01-0.10 cost)", c.Model)
+		strat = s
+		llmDescription = desc
 	case "vllm":
 		c, err := llm.VLLMClientFromEnv()
 		if err != nil {

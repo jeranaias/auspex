@@ -1,3 +1,10 @@
+//go:build dev_anthropic
+
+// The Anthropic (frontier-API) agent backend is DEV/EVAL ONLY and is excluded
+// from production builds. auspex's offensive-cyber path runs exclusively on the
+// open-weights model (vLLM / rigrun); shipping a frontier-API client in the
+// production binary would violate the federal "no frontier dependency" posture.
+// Build with `-tags dev_anthropic` to compile this adapter for local use.
 package llm
 
 import (
