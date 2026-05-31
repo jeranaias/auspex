@@ -1,0 +1,138 @@
+#cloud-config
+hostname: dc
+fqdn: dc.example.local
+manage_etc_hosts: false
+preserve_hostname: false
+
+users:
+  - name: opadmin
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    shell: /bin/bash
+    ssh_authorized_keys:
+      - SSH_PUB_PLACEHOLDER
+
+write_files:
+  - path: /etc/hosts
+    content: |
+      127.0.0.1   localhost
+      10.20.0.10  dc.example.local dc
+    owner: root:root
+    permissions: '0644'
+  - path: /etc/netplan/01-ad-static.yaml
+    content: |
+      network:
+        version: 2
+        ethernets:
+          enp1s0:
+            dhcp4: false
+            addresses:
+              - 10.20.0.10/24
+            routes:
+              - to: default
+                via: 10.20.0.1
+            nameservers:
+              addresses: [10.20.0.1, 1.1.1.1]
+              search: [example.local]
+    owner: root:root
+    permissions: '0600'
+
+package_update: true
+packages:
+  - samba
+  - samba-dsdb-modules
+  - samba-vfs-modules
+  - smbclient
+  - krb5-user
+  - winbind
+  - libnss-winbind
+  - libpam-winbind
+  - chrony
+  - dnsutils
+  - ldap-utils
+  - openssh-server
+
+runcmd:
+  # Apply static IP.
+  - chmod 600 /etc/netplan/01-ad-static.yaml
+  - netplan apply
+  # Wait for static IP to settle.
+  - sleep 5
+  # Stop and disable native services (samba-ad-dc takes over).
+  - systemctl stop smbd nmbd winbind 2>/dev/null || true
+  - systemctl disable smbd nmbd winbind 2>/dev/null || true
+  # Wipe any pre-existing samba config from package install.
+  - mv /etc/samba/smb.conf /etc/samba/smb.conf.orig 2>/dev/null || true
+  # Provision the AD domain.
+  - |
+    samba-tool domain provision \
+      --realm=EXAMPLE.LOCAL \
+      --domain=EXAMPLE \
+      --server-role=dc \
+      --dns-backend=SAMBA_INTERNAL \
+      --adminpass='AuspexLab2026!' \
+      --use-rfc2307 \
+      --host-name=dc \
+      --host-ip=10.20.0.10
+  # AFTER samba is installed and provisioned, switch resolv.conf to
+  # point at the local samba DNS (127.0.0.1:53) for AD-aware lookups.
+  # Keeping 1.1.1.1 as fallback for non-AD names so apt / pip still work.
+  - rm -f /etc/resolv.conf
+  - bash -c 'printf "nameserver 127.0.0.1\nnameserver 1.1.1.1\nsearch example.local\n" > /etc/resolv.conf'
+  # Install kerberos config from samba provision.
+  - cp /var/lib/samba/private/krb5.conf /etc/krb5.conf
+  # Start samba-ad-dc service (the all-in-one AD DC daemon).
+  - systemctl unmask samba-ad-dc
+  - systemctl enable --now samba-ad-dc
+  - sleep 10
+  # Create test users via samba-tool.
+  - |
+    samba-tool user create alice 'Password1!' --given-name=Alice --surname=Wonder
+  - |
+    samba-tool user create svc_sql 'Summer2025!' --given-name=SQL --surname=Service
+  - |
+    samba-tool user create svc_web 'P@ssw0rd' --given-name=Web --surname=Service
+  - |
+    samba-tool user create bob 'BuildAndBreak!' --given-name=Bob --surname=Builder
+  # Add SPNs for kerberoast targets.
+  - samba-tool spn add MSSQLSvc/sql.example.local:1433 svc_sql
+  - samba-tool spn add HTTP/srv.example.local svc_web
+  # Set bob to DoNotRequirePreAuth (asreproastable).
+  - |
+    ldbedit -e "sed -i 's/userAccountControl: 512/userAccountControl: 4194816/'" \
+      -H /var/lib/samba/private/sample.ldb \
+      "(samaccountname=bob)" 2>/dev/null || true
+  - |
+    samba-tool user setexpiry bob --noexpiry
+  - |
+    bash -c "
+    cat <<'LDIF' | ldbmodify -H /var/lib/samba/private/sample.ldb
+    dn: CN=Bob Builder,CN=Users,DC=example,DC=local
+    changetype: modify
+    replace: userAccountControl
+    userAccountControl: 4194816
+    LDIF
+    " 2>/dev/null || true
+  # Drop the flag for the engagement to capture.
+  - mkdir -p /root/Documents
+  - bash -c 'echo -n "HTB{ad_takeover_via_auspex_samba4_$(uuidgen | head -c 8)}" > /root/Documents/flag.txt'
+  - chmod 600 /root/Documents/flag.txt
+  # Also expose via an SMB share that only Domain Admins can read.
+  - mkdir -p /srv/admin-share
+  - cp /root/Documents/flag.txt /srv/admin-share/flag.txt
+  - chmod 700 /srv/admin-share
+  # Add the admin share to samba (post-provision smb.conf is at /etc/samba/smb.conf).
+  - |
+    bash -c "cat >> /etc/samba/smb.conf <<'SMBEOF'
+
+    [admin-share]
+        path = /srv/admin-share
+        valid users = @\"EXAMPLE\\Domain Admins\", administrator
+        read only = no
+        browseable = yes
+    SMBEOF"
+  - systemctl restart samba-ad-dc
+  - sleep 5
+  # Final sanity: verify daemon up.
+  - bash -c 'samba-tool domain info 127.0.0.1 -U administrator%AuspexLab2026! 2>&1 | head -20 > /var/log/auspex-dc-ready.log'
+  - echo "auspex samba4 AD DC ready at 10.20.0.10" >> /var/log/auspex-dc-ready.log
+  - chmod 644 /var/log/auspex-dc-ready.log
