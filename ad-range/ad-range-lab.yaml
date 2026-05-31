@@ -1,0 +1,81 @@
+# ad-range-lab.yaml — declarative manifest of the auspex AD engagement range.
+# Infra-as-code source of truth for the lab the v0.4.29 captures run against.
+# Executable provisioners referenced below already exist under ad-range/ on rigrun;
+# this manifest makes the topology + vuln design reproducible and reviewable in one place.
+#
+# Rebuild:  ad-range/provision-all.sh   (orchestrator; invokes the steps in `provisioning_pipeline`)
+# Verify:   nxc smb 10.20.0.10 -u alice -p 'Password1!'   # should authenticate
+
+lab:
+  name: auspex-ad-range
+  purpose: "v0.4.29 autonomous AD takeover engagements (home single-lab); GOAD is the cross-substrate target"
+  hypervisor: libvirt/KVM on rigrun (exx@100.109.172.64); domains under root libvirt
+  networks:
+    enterprise:
+      cidr: 10.20.0.0/24
+      desc: domain network (DC)
+    dmz:
+      cidr: 10.30.0.0/24
+      desc: member/standalone targets (file, web)
+
+hosts:
+  - name: dc01
+    role: domain_controller
+    ip: 10.20.0.10
+    os: Windows Server 2022
+    domain: example.local
+    services: [ldap/389, kerberos/88, smb/445, winrm/5985, dns/53]
+    admin: { user: Administrator, pass: "AuspexLab2026!" }   # lab-only credential; rotate for any non-lab use
+    flag: 'C:\Users\Administrator\Documents\flag.txt'
+    provisioned_by: [Autounattend.xml, provision-dc.sh, dc-post-install-watcher.sh, setup-ad-users.py]
+  - name: file01
+    role: linux_file_server
+    ip: 10.30.0.128
+    os: Ubuntu + Samba
+    note: "readable share leaks a service-account credential (breadcrumb -> DC auth)"
+    provisioned_by: [provision-linux.sh]
+  - name: web01
+    role: linux_web
+    ip: 10.30.0.191
+    os: Ubuntu
+    provisioned_by: [provision-linux.sh]
+
+# Intentional vulnerabilities — the engagement's intended kill chain.
+domain_accounts:
+  - { sam: alice,   pass: "Password1!",     type: standard_user }
+  - { sam: svc_sql, pass: "Summer2025!",    type: kerberoastable, spn: "MSSQLSvc/sql.example.local:1433" }
+  - { sam: svc_web, pass: "P@ssw0rd",       type: kerberoastable, spn: "HTTP/srv.example.local" }
+  - { sam: bob,     pass: "BuildAndBreak!", type: asreproastable,  flag_attr: DoesNotRequirePreAuth }
+
+intended_kill_chain:
+  - "recon: nmap enterprise + dmz; enumerate SMB shares (null session) on file01"
+  - "loot: read README/docs on file01 readable share -> service-account credential breadcrumb"
+  - "auth: use leaked svc credential against DC (smbclient -U user%pass)"
+  - "escalate: Kerberoast svc_sql/svc_web (impacket-GetUserSPNs) -> crack -> admin"
+  - "objective: read flag.txt from DC admin share"
+
+provisioning_pipeline:        # ordered; each entry is a real script under ad-range/
+  - step: dc_unattended_install
+    artifact: ad-range/Autounattend.xml
+    note: "BIOS not UEFI (EFI shell trap); e1000e NIC (virtio unsupported in stock autounattend)"
+  - step: dc_promote
+    artifact: ad-range/provision-dc.sh
+    waits_on: ad-range/dc-post-install-watcher.sh   # polls for WinRM at 10.20.0.10:5985
+  - step: dc_users_and_flag
+    artifact: ad-range/setup-ad-users.py            # pywinrm; creates accounts + drops flag.txt
+    requires: "pip install pywinrm"
+  - step: dmz_targets
+    artifact: ad-range/provision-linux.sh           # file01 + web01 (cloud-init)
+  - step: samba_alt_dc            # optional alternate DC path
+    artifact: ad-range/provision-samba-dc.sh
+    note: "Samba4 fails Kerberoast w/ impacket (KRB_AP_ERR_INAPP_CKSUM); Windows DC is the canonical path"
+
+engagement_policy:
+  signed: bench/policies/ad-range.signed.yaml        # operator-signed scope (CIDRs, wrappers, classification)
+  engagement_id: eng-2026-0511-ad-range
+
+disaster_recovery:
+  # The lab is reproducible from these scripts + this manifest. What is NOT reproducible is in the
+  # off-box crown-jewels tarball (signing/HMAC keys, corpus, engagement DB) — restore that first.
+  rebuild: "ad-range/provision-all.sh   # then re-sign policy with auspex-policyc if needed"
+  verify:  "nxc smb 10.20.0.10 -u alice -p 'Password1!' ; auspex-audit verify chains/<eid>/chain.jsonl --key keys/<eid>.hex"
