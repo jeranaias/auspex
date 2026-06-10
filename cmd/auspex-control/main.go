@@ -270,6 +270,7 @@ func newServeCmd() *cobra.Command {
 		_ = registry.Register(wrapper.SageExecWrapper{})
 		_ = registry.Register(wrapper.SqlmapWrapper{})
 		_ = registry.Register(wrapper.Radare2ExecWrapper{})
+		_ = registry.Register(wrapper.BasidiumAttackWrapper{})
 		_ = registry.Register(wrapper.GDBExecWrapper{})
 		_ = registry.Register(wrapper.GDBSessionWrapper{})
 
