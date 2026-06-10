@@ -139,6 +139,7 @@ var defaultStrategistTools = []string{
 	"radare2_exec",
 	"gdb_exec",
 	"gdb_session",
+	"basidium_attack",
 }
 
 // Name returns the agent identifier.
@@ -903,6 +904,12 @@ httpx:   params = {"args":["-status-code","-title","-tech-detect","-server"]}
 nuclei:  params = {"templates":["http/exposed-panels/","http/exposures/configs/"],"severity":"info,low,medium,high"}
 ffuf:    params = {"wordlist":"/opt/wordlists/common.txt","args":["-mc","200,302"]}
 gowitness: params = {"timeout_sec":15,"resolution":"1280,720"}
+
+basidium_attack: params = {"mode":"all"}  (or forge|unsigned|tamper|enroll_bypass|sybil_flood)
+  - Attacks a Basidium trust service. target = base URL (e.g. http://127.0.0.1:8645). mode=all runs the
+    full battery (forge non-enrolled-key signature, unsigned, tampered, Sybil flood, admin enroll-bypass),
+    reads back each verdict, flags any reaching TRUSTED or bypassing the enroll gate. Pure-HTTP, no shell.
+  Example: {"tool":"basidium_attack","target":"http://127.0.0.1:8645","action":"scan","rationale":"trust-layer attack battery","params":{"mode":"all"}}
 
 pwntools_exec: params = {"archetype":"<ret2win|ret2libc|fmtstr|rop_chain|simple_bof>", "target_binary":"/root/vuln", "path":"/root/solver.py", "host":"victim", "port":1337, "offset":N, "win_symbol":"win"}
   - Renders a CURATED pwntools solver template directly into /root/solver.py.
