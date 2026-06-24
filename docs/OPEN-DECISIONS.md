@@ -74,4 +74,5 @@ Decisions that have been resolved are moved here with the resolution and rationa
 
 | ID | Decision | Resolution | Rationale | Resolved at |
 |---|---|---|---|---|
-| (placeholder) | | | | |
+| D-R-01 | P1 eval concurrency model | Run many task-agents concurrently against one vLLM; offload the solver's blocking `requests` to a thread pool | inspect runs samples on one asyncio loop; sync calls serialized the eval to ~1 task regardless of `--max-samples`. Thread-pool offload → running 1→24, 3.9× wall. Async HTTP client deferred — thread pool is minimal-diff and keeps the SSE drain synchronous. | 2026-06-24 |
+| D-R-02 | Best-of-N / tree-search for capability | Default OFF | On hard-39, BoN is capability-neutral (+53% wall); tree-search is net-negative (fewer wins, ~2× wall). Capability comes from knowledge layers (L1/L3/L4), not test-time compute. Revisit only if a knowledge-layer base shifts the tradeoff. | 2026-06-24 |

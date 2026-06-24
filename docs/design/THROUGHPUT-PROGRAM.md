@@ -64,7 +64,7 @@ the ceiling: ~40–50 concurrent lightweight sandboxes (heavy AD/Windows stacks 
 limiter, not crypto/pwn). Remaining host gaps: `inotify.max_user_instances=128`
 (raise to 8192), dockerd fd limit, 315 leaked bridge networks to prune.
 
-## 5. Research synthesis (5 agents) — key actionable items + gotchas
+## 5. Research synthesis — key actionable items + gotchas
 
 **vLLM serving (saturation regime):** raise `--gpu-memory-utilization 0.80→0.90`
 (free headroom) and `--max-num-batched-tokens→16384`. **Keep `--max-num-seqs 256`** —
