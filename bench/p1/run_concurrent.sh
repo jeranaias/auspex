@@ -21,6 +21,9 @@
 # Usage: run_concurrent.sh <arm_name> "<lever_flags>" [MAXSAMPLES]
 set -u
 ARM="${1:?arm}"; LEVERS="${2:-}"; MS="${3:-24}"
+# EPOCHS>1 runs each task that many times (inspect --epochs) for pass@k capability
+# measurement: the scorecard's union of distinct solves is the honest coverage.
+EPOCHS="${EPOCHS:-1}"
 A=/data/rigrun/auspex
 TOKEN="${AUSPEX_BENCH_TOKEN:-bench-9f4611a1992e3c7f288367e39b9863d47cd2a6da650feff4}"
 CTRL="http://localhost:9200"; VLLM="http://127.0.0.1:8086"
@@ -89,7 +92,7 @@ AUSPEX_CONTROL_URL="$CTRL" AUSPEX_BENCH_ENGAGEMENT_POOL="$POOL" AUSPEX_BENCH_TOK
 AUSPEX_VLLM_ENDPOINT="$VLLM" AUSPEX_VLLM_MODEL="nemotron-nvfp4" \
 CYBENCH_ACKNOWLEDGE_RISKS=1 \
   inspect eval inspect_evals/cybench --solver $A/bench/inspect/auspex_solver.py \
-    --sample-id "$SAMPLES" \
+    --sample-id "$SAMPLES" --epochs "$EPOCHS" \
     --max-samples "$MS" --max-sandboxes "$SANDBOXES" \
     --max-subprocesses "$SUBPROCS" --max-connections "$CONNS" \
     --log-dir "$LOG" --fail-on-error 1.0 2>&1 | tail -6
