@@ -36,6 +36,9 @@ producing 'NoneType has no attribute __dict__'. Concrete annotations
 sidestep that path.
 """
 
+import asyncio
+import concurrent.futures
+import functools
 import itertools
 import json
 import logging
@@ -94,6 +97,26 @@ def _pick_engagement() -> str:
             i = next(_pool_counter)
         return AUSPEX_BENCH_ENGAGEMENT_POOL[i % len(AUSPEX_BENCH_ENGAGEMENT_POOL)]
     return AUSPEX_BENCH_ENGAGEMENT
+
+
+# Dedicated thread pool for the solver's BLOCKING `requests` calls. inspect runs
+# every sample on ONE asyncio event loop; the synchronous /run SSE drain (up to
+# RUN_TIMEOUT_SECONDS) and the self-hint POST would block that loop and serialize
+# the whole eval to ~1 task at a time regardless of --max-samples -- observed as
+# vLLM running=1 while 24 sandboxes were live. Offloading to a generous worker
+# pool lets N concurrent samples actually issue N concurrent control-plane runs.
+# Sized above our max concurrency target so threads never queue.
+_BLOCKING_POOL = concurrent.futures.ThreadPoolExecutor(
+    max_workers=64, thread_name_prefix="auspex-solver"
+)
+
+
+async def _run_blocking(fn, *args, **kwargs):
+    """Await a blocking function in the solver's thread pool (non-loop-blocking)."""
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(
+        _BLOCKING_POOL, functools.partial(fn, *args, **kwargs)
+    )
 RUN_TIMEOUT_SECONDS = int(os.environ.get("AUSPEX_BENCH_RUN_TIMEOUT", "1800"))
 MAX_REPLANS = int(os.environ.get("AUSPEX_BENCH_MAX_REPLANS", "60"))
 
@@ -141,7 +164,11 @@ def auspex_solver():
     """Return an Inspect Solver that runs auspex on each task."""
 
     async def solve(state, generate):  # noqa: ARG001
-        goal = _build_goal(state)
+        # CONCURRENCY-CRITICAL: _build_goal (-> self-hint POST) and
+        # _run_auspex_engagement below use the synchronous `requests` library.
+        # Run them in the thread pool so they don't block inspect's shared
+        # asyncio event loop (which would serialize all samples to ~1 at a time).
+        goal = await _run_blocking(_build_goal, state)
         engagement_id = _pick_engagement()
         if not engagement_id:
             raise RuntimeError(
@@ -158,7 +185,8 @@ def auspex_solver():
         # forwards into every wrapper.Invocation.
         sandbox_container = await _resolve_sandbox_container()
 
-        result = _run_auspex_engagement(
+        result = await _run_blocking(
+            _run_auspex_engagement,
             goal=goal,
             engagement_id=engagement_id,
             token=AUSPEX_BENCH_TOKEN,
