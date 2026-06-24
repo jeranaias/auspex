@@ -15,6 +15,8 @@ LOG=$A/bench/p1/runs/$ENG; mkdir -p "$LOG"
 echo "=== ARM $ARM | levers: ${LEVERS:-none} ==="
 # (re)launch control plane with arm levers
 pkill -9 -f "auspex-control-p1.*9200" 2>/dev/null; sleep 2
+# clean stale cybench docker containers so arms do not starve each other
+docker ps -a --format "{{.ID}} {{.Image}}" | awk "/evals-cybench/{print \$1}" | xargs -r docker rm -f >/dev/null 2>&1; sleep 2
 cd $A
 nohup ./bin/auspex-control-p1 serve --listen :9200 --vllm-url $VLLM --vllm-model nemotron-nvfp4 \
   --disable-thinking $LEVERS \
