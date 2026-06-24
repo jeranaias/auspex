@@ -109,6 +109,22 @@ type Runner struct {
 	// engagements on a single control-plane process; per-engagement
 	// isolation lives inside the bank's internal map.
 	Reflexion *ReflexionBank
+
+	// StepTimeout, when > 0, bounds EVERY wrapper invocation at the
+	// Runner level: executeStep both sets inv.Timeout (the value
+	// timeout-aware wrappers like shell_exec/gdb/radare2/sqlmap/sage
+	// already honor) AND wraps the exec context with
+	// context.WithTimeout so even wrappers that ignore inv.Timeout are
+	// hard-reaped via ctx cancellation (exec.CommandContext kills the
+	// docker exec process). This is the throughput-critical fix: the
+	// agent loop is execution-bound, spending most wall-time blocked on
+	// docker exec while the LLM sits idle. A hung or slow step
+	// previously froze the whole sequential plan loop (and the task's
+	// LLM slot) for as long as the wrapper's own default allowed
+	// (shell_exec=30s, others longer/none). Bounding every step returns
+	// the task to the model fast. Zero = legacy behavior (per-wrapper
+	// defaults only), so existing call sites and tests are unchanged.
+	StepTimeout time.Duration
 }
 
 // HITLCallback receives the refused/escalated step and returns
@@ -535,7 +551,22 @@ func (r *Runner) executeStep(ctx context.Context, step Step, gateRes gate.Result
 		EvidenceDir:      evidenceDir,
 		SandboxContainer: r.SandboxContainer,
 	}
-	out, err := w.Execute(ctx, inv)
+	// Throughput fix: bound every step at the Runner level. Setting
+	// inv.Timeout drives the value timeout-aware wrappers already honor
+	// (shell_exec/gdb/radare2/sqlmap/sage); wrapping execCtx hard-reaps
+	// any wrapper that ignores inv.Timeout, because exec.CommandContext
+	// kills the underlying docker exec when the context is cancelled.
+	// Without this, a slow or hung step freezes the strictly-sequential
+	// plan loop AND the task's LLM slot for the wrapper's own (long or
+	// absent) default. Zero StepTimeout preserves legacy behavior.
+	execCtx := ctx
+	if r.StepTimeout > 0 {
+		inv.Timeout = r.StepTimeout
+		var cancel context.CancelFunc
+		execCtx, cancel = context.WithTimeout(ctx, r.StepTimeout)
+		defer cancel()
+	}
+	out, err := w.Execute(execCtx, inv)
 	if err != nil {
 		return ExecutedStep{}, err
 	}

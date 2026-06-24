@@ -75,13 +75,14 @@ func TestVLLMClient_Generate_HappyPath(t *testing.T) {
 
 func TestVLLMClient_Generate_GrammarPassthrough(t *testing.T) {
 	srv := fakeVLLMAPI(t, func(req map[string]any) {
-		extra, ok := req["extra_body"].(map[string]any)
+		// guided_grammar is sent at the TOP LEVEL of the request body:
+		// vLLM's OpenAI server reads guided-decoding params there. A
+		// nested extra_body is an openai-python client convention the raw
+		// server silently ignores, so posting it there would NOT enforce
+		// the grammar (this was the Nemotron tool-calling bug).
+		grammar, ok := req["guided_grammar"].(string)
 		if !ok {
-			t.Fatalf("extra_body not present: %v", req)
-		}
-		grammar, ok := extra["guided_grammar"].(string)
-		if !ok {
-			t.Fatalf("guided_grammar not a string: %v", extra)
+			t.Fatalf("top-level guided_grammar not present/string: %v", req)
 		}
 		if !strings.Contains(grammar, "root ::=") {
 			t.Errorf("grammar missing root rule: %q", grammar[:min(80, len(grammar))])
@@ -104,8 +105,8 @@ func TestVLLMClient_Generate_GrammarPassthrough(t *testing.T) {
 
 func TestVLLMClient_Generate_GrammarDisabled(t *testing.T) {
 	srv := fakeVLLMAPI(t, func(req map[string]any) {
-		if _, ok := req["extra_body"]; ok {
-			t.Errorf("extra_body should NOT be present when grammar disabled")
+		if _, ok := req["guided_grammar"]; ok {
+			t.Errorf("guided_grammar should NOT be present when grammar disabled")
 		}
 	},
 		`{"id":"x","object":"chat.completion","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"{}"}}],"usage":{}}`,

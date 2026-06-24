@@ -161,6 +161,7 @@ type Server struct {
 	enableVerifier   bool
 	enableReflexion  bool
 	alwaysBestOfN    bool
+	stepTimeout      time.Duration
 
 	// reflexionBank, when enableReflexion is true, is the singleton
 	// per-control-plane bank shared across all engagements. Each
@@ -281,6 +282,13 @@ type ServerConfig struct {
 	// to preserve v0.5.3 reproducibility.
 	EnableTreeSearch bool
 
+	// StepTimeout, when > 0, bounds every wrapper invocation on every
+	// /run-built Runner (set as Runner.StepTimeout). Throughput fix:
+	// reaps slow/hung docker exec so the strictly-sequential plan loop
+	// (and the task's LLM slot) is not frozen on one step. Zero =
+	// per-wrapper defaults (legacy behavior).
+	StepTimeout time.Duration
+
 	// EnableVerifier turns on the pre-execution Verifier review pass
 	// for every /run-built Runner. v0.6 Agent Lift Round 2 opt-in.
 	// Default off.
@@ -361,6 +369,7 @@ func New(cfg ServerConfig) (*Server, error) {
 		enableVerifier:         cfg.EnableVerifier,
 		enableReflexion:        cfg.EnableReflexion,
 		alwaysBestOfN:          cfg.AlwaysBestOfN,
+		stepTimeout:            cfg.StepTimeout,
 		logger:                 cfg.Logger,
 	}
 	if cfg.EnableReflexion {

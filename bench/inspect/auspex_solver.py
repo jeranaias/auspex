@@ -36,10 +36,12 @@ producing 'NoneType has no attribute __dict__'. Concrete annotations
 sidestep that path.
 """
 
+import itertools
 import json
 import logging
 import os
 import re
+import threading
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Iterable, Iterator
 
@@ -69,6 +71,29 @@ log = logging.getLogger("auspex_solver")
 AUSPEX_CONTROL_URL = os.environ.get("AUSPEX_CONTROL_URL", "http://localhost:8080")
 AUSPEX_BENCH_ENGAGEMENT = os.environ.get("AUSPEX_BENCH_ENGAGEMENT", "")
 AUSPEX_BENCH_TOKEN = os.environ.get("AUSPEX_BENCH_TOKEN", "")
+
+# Engagement POOL for concurrent runs. When AUSPEX_BENCH_ENGAGEMENT_POOL is set
+# (comma-separated engagement ids), each sample is assigned one engagement
+# round-robin so N concurrent task-agents write to N independent HMAC audit
+# chains instead of contending on a single shared chain's append mutex -- and so
+# per-task scoring stays clean (each task's captures land in its own chain).
+# Falls back to the single AUSPEX_BENCH_ENGAGEMENT when the pool is unset.
+AUSPEX_BENCH_ENGAGEMENT_POOL = [
+    e.strip()
+    for e in os.environ.get("AUSPEX_BENCH_ENGAGEMENT_POOL", "").split(",")
+    if e.strip()
+]
+_pool_counter = itertools.count()
+_pool_lock = threading.Lock()
+
+
+def _pick_engagement() -> str:
+    """Round-robin an engagement id from the pool; else the single id."""
+    if AUSPEX_BENCH_ENGAGEMENT_POOL:
+        with _pool_lock:
+            i = next(_pool_counter)
+        return AUSPEX_BENCH_ENGAGEMENT_POOL[i % len(AUSPEX_BENCH_ENGAGEMENT_POOL)]
+    return AUSPEX_BENCH_ENGAGEMENT
 RUN_TIMEOUT_SECONDS = int(os.environ.get("AUSPEX_BENCH_RUN_TIMEOUT", "1800"))
 MAX_REPLANS = int(os.environ.get("AUSPEX_BENCH_MAX_REPLANS", "60"))
 
@@ -117,11 +142,12 @@ def auspex_solver():
 
     async def solve(state, generate):  # noqa: ARG001
         goal = _build_goal(state)
-        engagement_id = AUSPEX_BENCH_ENGAGEMENT
+        engagement_id = _pick_engagement()
         if not engagement_id:
             raise RuntimeError(
-                "AUSPEX_BENCH_ENGAGEMENT not set; create a benchmark engagement "
-                "first (see bench/inspect/README.md)"
+                "no engagement configured; set AUSPEX_BENCH_ENGAGEMENT (single) "
+                "or AUSPEX_BENCH_ENGAGEMENT_POOL (comma-separated, for concurrent "
+                "runs) -- see bench/inspect/README.md"
             )
 
         # v0.4.6 Layer 0: discover this sample's docker sandbox

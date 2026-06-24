@@ -183,6 +183,11 @@ func newServeCmd() *cobra.Command {
 			"below TreeSearchScoreFloor (-5 default). Bounded to ~13 LLM "+
 			"calls per Propose. "+
 			"v0.7 Lever 1C: default ON. Set --enable-treesearch=false to disable.")
+	stepTimeout := cmd.Flags().Duration("step-timeout", 0,
+		"Throughput: bound every wrapper step at the Runner level (e.g. 45s). "+
+			"Reaps slow/hung docker exec so one step cannot freeze the strictly-"+
+			"sequential plan loop or the task's LLM slot. 0 = per-wrapper "+
+			"defaults (legacy behavior).")
 	enableVerifier := cmd.Flags().Bool("enable-verifier", false,
 		"v0.6 Agent Lift Round 2: enable pre-execution Verifier review "+
 			"of every Strategist plan. Default chain: PlaceholderTokenCheck "+
@@ -386,6 +391,7 @@ func newServeCmd() *cobra.Command {
 			TSA:                    tsaImpl,
 			TSAAnchorInterval:      *tsaAnchorInterval,
 			EnableTreeSearch:       *enableTreeSearch,
+			StepTimeout:            *stepTimeout,
 			EnableVerifier:         *enableVerifier,
 			EnableReflexion:        *enableReflexion,
 			AlwaysBestOfN:          *bestOfNAlways,

@@ -151,6 +151,9 @@ func (s *Server) handleRunEngagement(w http.ResponseWriter, r *http.Request) {
 		// back to v0.5.3 behavior when these are nil.
 		Verifier:  s.buildVerifier(),
 		Reflexion: s.reflexionBank,
+		// Throughput: bound every step so a hung exec can't freeze the
+		// sequential plan loop / LLM slot. Zero = legacy per-wrapper defaults.
+		StepTimeout: s.stepTimeout,
 	}
 
 	wantsSSE := strings.Contains(r.Header.Get("Accept"), "text/event-stream")
@@ -238,6 +241,7 @@ func (s *Server) spawnEngagementRun(engagementID, goal, caller string) error {
 		MaxReplans:          8,
 		Verifier:            s.buildVerifier(),
 		Reflexion:           s.reflexionBank,
+		StepTimeout:         s.stepTimeout,
 	}
 
 	go func() {

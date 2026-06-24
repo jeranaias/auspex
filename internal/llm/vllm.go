@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -75,12 +76,37 @@ type VLLMClient struct {
 // DefaultVLLMModel is the v0.4 production target served-model-name.
 const DefaultVLLMModel = "gemma-4-31b-it"
 
+// pooledVLLMClient is a single connection-pooled HTTP client shared by every
+// VLLMClient from NewVLLMClient. THROUGHPUT-CRITICAL: http.DefaultClient uses
+// http.DefaultTransport, whose MaxIdleConnsPerHost is 2. Under concurrent agent
+// load -- many task-agents each driving a Strategist that calls this vLLM
+// endpoint -- only 2 keep-alive connections are retained per host, so every
+// extra concurrent request re-dials a fresh TCP+TLS connection and tears it
+// down after use. That churn caps how many requests are actually in flight at
+// once, which is exactly what we need when running many tasks concurrently. A
+// large idle pool keeps connections warm so N concurrent agents issue N
+// concurrent requests. Per-request deadlines are still enforced via context in
+// Generate(), so leaving the *http.Client.Timeout unset here is intentional
+// (a client-level timeout would also abort long SSE/structured generations).
+var pooledVLLMClient = &http.Client{
+	Transport: &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          512,
+		MaxIdleConnsPerHost:   512,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+	},
+}
+
 // NewVLLMClient constructs a VLLMClient. baseURL is required.
 func NewVLLMClient(baseURL string) *VLLMClient {
 	return &VLLMClient{
 		BaseURL:       strings.TrimRight(baseURL, "/"),
 		Model:         DefaultVLLMModel,
-		HTTP:          http.DefaultClient,
+		HTTP:          pooledVLLMClient,
 		Timeout:       120 * time.Second,
 		EnableGrammar: true,
 	}
