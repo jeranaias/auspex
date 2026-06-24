@@ -60,6 +60,16 @@ type VLLMClient struct {
 	// passthrough. Default true. Set false to disable when
 	// debugging schema-adherence issues.
 	EnableGrammar bool
+
+	// DisableThinking suppresses reasoning-model "thinking" output for
+	// models that default to a chain-of-thought template (e.g.
+	// Nemotron-Cascade / Qwen-style ChatML). When true the client sends
+	// `chat_template_kwargs: {"enable_thinking": false}` so the model
+	// emits the structured plan directly instead of burning the token
+	// budget on an unclosed <think> block (which yields empty plans and
+	// zero tool calls). No effect on models without a thinking template
+	// (e.g. Gemma), which ignore the kwarg. Default false.
+	DisableThinking bool
 }
 
 // DefaultVLLMModel is the v0.4 production target served-model-name.
@@ -143,18 +153,27 @@ func (c *VLLMClient) Generate(ctx context.Context, req Request) (*Response, erro
 		body["seed"] = *req.Seed
 	}
 
+	// Suppress reasoning-model thinking for models that default to a
+	// CoT template (Nemotron-Cascade/Qwen ChatML). vLLM reads
+	// chat_template_kwargs at the top level of the request body.
+	if c.DisableThinking {
+		body["chat_template_kwargs"] = map[string]any{"enable_thinking": false}
+	}
+
 	// Grammar passthrough -- the federal-defensibility line.
+	// NOTE: vLLM's OpenAI server reads guided-decoding params at the TOP
+	// LEVEL of the request body. `extra_body` is an openai-python client
+	// convention (flattened client-side before send); posting raw JSON
+	// with a nested "extra_body" key is silently ignored by the server,
+	// so guided_grammar must sit at top level to actually be enforced.
 	if c.EnableGrammar && len(req.JSONSchema) > 0 {
 		grammar, err := JSONSchemaToGBNF(req.JSONSchema)
 		if err == nil && grammar != "" {
-			body["extra_body"] = map[string]any{
-				"guided_grammar": grammar,
-			}
+			body["guided_grammar"] = grammar
 		}
 		// Grammar compilation failure is non-fatal -- the call
 		// proceeds without guided decoding and the Strategist's
-		// parser handles softer enforcement. Log to telemetry
-		// via the Response.Model field's suffix.
+		// parser handles softer enforcement.
 	}
 
 	bodyBytes, err := json.Marshal(body)

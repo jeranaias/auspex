@@ -129,6 +129,10 @@ func newServeCmd() *cobra.Command {
 	vllmModel := cmd.Flags().String("vllm-model", "",
 		"vLLM served-model-name (defaults to env AUSPEX_LLM_MODEL or "+
 			"'gemma-4-31b-it'); only meaningful with --vllm-url")
+	disableThinking := cmd.Flags().Bool("disable-thinking", false,
+		"suppress reasoning-model <think> output (sends chat_template_kwargs "+
+			"enable_thinking=false); required for Nemotron-Cascade/Qwen-style "+
+			"models whose CoT template otherwise emits empty plans")
 	anthropicKey := cmd.Flags().String("anthropic-key", "",
 		"DEV/EVAL ONLY (requires a -tags dev_anthropic build): Anthropic API key for the frontier agent backend. "+
 			"In production builds this flag is ignored and the open-weights backend (--vllm-url / --rigrun-url) is used.")
@@ -315,6 +319,7 @@ func newServeCmd() *cobra.Command {
 			} else if m := os.Getenv("AUSPEX_LLM_MODEL"); m != "" {
 				c.Model = m
 			}
+			c.DisableThinking = *disableThinking
 			llmClient = c
 		case *rigrunStub != "":
 			data, err := os.ReadFile(*rigrunStub) //nolint:gosec
