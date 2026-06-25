@@ -88,6 +88,7 @@ func TestSageExec_ValidateAcceptsAllOperations(t *testing.T) {
 		"mod_inverse":  {"operation": "mod_inverse", "a": 3, "n": 7},
 		"mod_sqrt":     {"operation": "mod_sqrt", "a": 4, "p": 7},
 		"coppersmith":  {"operation": "coppersmith", "n": 1, "e": 3, "c": 1, "X": 1},
+		"script":       {"operation": "script", "script": "print('RESULT:', 1+1)"},
 	}
 	for _, op := range SageOperations {
 		t.Run(op, func(t *testing.T) {
