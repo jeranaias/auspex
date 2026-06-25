@@ -89,6 +89,15 @@ type Strategist struct {
 	// (~3x latency, no extra GPU at 8-concurrent). Default off.
 	AlwaysBestOfN bool
 
+	// ReasoningBudget, when > 0, opts every Propose call into the model's
+	// bounded thinking mode: the llm.Request carries the budget, the vLLM
+	// adapter enables thinking + raises MaxTokens for <think> headroom +
+	// skips guided grammar, and the plan is soft-parsed from the
+	// post-</think> content. The capability lever for reasoning-heavy
+	// tasks (crypto/pwn/rev). Zero = production default (thinking-off +
+	// hard guided-grammar). Set from the control plane --reasoning-budget.
+	ReasoningBudget int
+
 	// UseTreeSearch enables the v0.6 Agent Lift Round 2 fallback: when
 	// Best-of-N produces a plan with score below TreeSearchScoreFloor,
 	// invoke tree-search over plan space with explicit diversity
@@ -500,13 +509,14 @@ func (s *Strategist) proposeOnceWithSeed(
 ) (*Plan, error) {
 	temp := temperatureForFindings(in.PriorFindings)
 	resp, err := s.Client.Generate(ctx, llm.Request{
-		EngagementID: in.EngagementID,
-		SystemPrompt: systemPrompt,
-		UserPrompt:   userPrompt,
-		Temperature:  temp,
-		Seed:         seed,
-		JSONSchema:   strategistPlanSchema(),
-		MaxTokens:    2048,
+		EngagementID:    in.EngagementID,
+		SystemPrompt:    systemPrompt,
+		UserPrompt:      userPrompt,
+		Temperature:     temp,
+		Seed:            seed,
+		JSONSchema:      strategistPlanSchema(),
+		MaxTokens:       2048,
+		ReasoningBudget: s.ReasoningBudget,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("generate: %w", err)
@@ -751,7 +761,8 @@ func (s *Strategist) proposeOnce(
 		// hit input_tokens=28673 + 4096 = 32769 overflow at step 22-30.
 		// Cutting output budget by 2k gives the same headroom back to
 		// input, raising the practical replan ceiling to step ~40-50.
-		MaxTokens: 2048,
+		MaxTokens:       2048,
+		ReasoningBudget: s.ReasoningBudget,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("generate: %w", err)
@@ -1910,6 +1921,14 @@ var trailingCommaRE = regexp.MustCompile(`,(\s*[\]\}])`)
 // add full string-state tracking.
 func extractJSONObject(content string) string {
 	s := strings.TrimSpace(content)
+
+	// Reasoning mode: the model emits <think>...</think> before the JSON
+	// plan. Drop everything through the last </think> so the brace scan
+	// below locates the plan, not the reasoning prose. (No close tag =
+	// non-thinking output; leave it for the brace scan.)
+	if i := strings.LastIndex(s, "</think>"); i >= 0 {
+		s = strings.TrimSpace(s[i+len("</think>"):])
+	}
 
 	// Strip code fences.
 	for _, fence := range []string{"```json", "```JSON", "```"} {

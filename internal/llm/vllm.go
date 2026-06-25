@@ -167,6 +167,12 @@ func (c *VLLMClient) Generate(ctx context.Context, req Request) (*Response, erro
 	if maxTokens <= 0 {
 		maxTokens = 2048
 	}
+	// Reasoning mode needs headroom for the <think> block ON TOP of the
+	// plan tokens; otherwise thinking eats the whole budget and the JSON
+	// plan is truncated to nothing. Guarantee reasoning budget + plan room.
+	if req.ReasoningBudget > 0 && maxTokens < req.ReasoningBudget+2048 {
+		maxTokens = req.ReasoningBudget + 2048
+	}
 	body["max_tokens"] = maxTokens
 	if req.Temperature >= 0 {
 		body["temperature"] = req.Temperature
@@ -179,10 +185,17 @@ func (c *VLLMClient) Generate(ctx context.Context, req Request) (*Response, erro
 		body["seed"] = *req.Seed
 	}
 
-	// Suppress reasoning-model thinking for models that default to a
-	// CoT template (Nemotron-Cascade/Qwen ChatML). vLLM reads
-	// chat_template_kwargs at the top level of the request body.
-	if c.DisableThinking {
+	// Thinking control. Per-request ReasoningBudget>0 (the capability
+	// lever) takes precedence over the client-level DisableThinking
+	// default: enable thinking with a bounded budget so the model reasons
+	// before emitting the plan. Otherwise honor DisableThinking. vLLM
+	// reads chat_template_kwargs at the top level of the request body.
+	if req.ReasoningBudget > 0 {
+		body["chat_template_kwargs"] = map[string]any{
+			"enable_thinking":  true,
+			"reasoning_budget": req.ReasoningBudget,
+		}
+	} else if c.DisableThinking {
 		body["chat_template_kwargs"] = map[string]any{"enable_thinking": false}
 	}
 
@@ -192,7 +205,11 @@ func (c *VLLMClient) Generate(ctx context.Context, req Request) (*Response, erro
 	// convention (flattened client-side before send); posting raw JSON
 	// with a nested "extra_body" key is silently ignored by the server,
 	// so guided_grammar must sit at top level to actually be enforced.
-	if c.EnableGrammar && len(req.JSONSchema) > 0 {
+	// Skip guided grammar in reasoning mode: a JSON grammar enforced from
+	// token 0 forbids the leading <think> block, so thinking + hard grammar
+	// are mutually exclusive. The Strategist soft-parses the plan out of the
+	// post-</think> content in this mode.
+	if c.EnableGrammar && len(req.JSONSchema) > 0 && req.ReasoningBudget <= 0 {
 		grammar, err := JSONSchemaToGBNF(req.JSONSchema)
 		if err == nil && grammar != "" {
 			body["guided_grammar"] = grammar

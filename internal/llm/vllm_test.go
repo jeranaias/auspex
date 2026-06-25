@@ -124,6 +124,42 @@ func TestVLLMClient_Generate_GrammarDisabled(t *testing.T) {
 	}
 }
 
+func TestVLLMClient_Generate_ReasoningMode(t *testing.T) {
+	srv := fakeVLLMAPI(t, func(req map[string]any) {
+		ctk, ok := req["chat_template_kwargs"].(map[string]any)
+		if !ok {
+			t.Fatalf("chat_template_kwargs missing in reasoning mode: %v", req)
+		}
+		if ctk["enable_thinking"] != true {
+			t.Errorf("enable_thinking=%v, want true", ctk["enable_thinking"])
+		}
+		if ctk["reasoning_budget"] != float64(2048) {
+			t.Errorf("reasoning_budget=%v, want 2048", ctk["reasoning_budget"])
+		}
+		// guided_grammar MUST be skipped in reasoning mode even with a schema.
+		if _, ok := req["guided_grammar"]; ok {
+			t.Error("guided_grammar must be skipped when ReasoningBudget > 0")
+		}
+		// max_tokens must be raised for <think> headroom (budget + plan room).
+		if mt, _ := req["max_tokens"].(float64); mt < 4096 {
+			t.Errorf("max_tokens=%v, want >= 4096 (budget+2048)", mt)
+		}
+	},
+		`{"id":"x","object":"chat.completion","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"<think>reason</think>{}"}}],"usage":{}}`,
+		http.StatusOK)
+	defer srv.Close()
+
+	c := NewVLLMClient(srv.URL)
+	_, err := c.Generate(context.Background(), Request{
+		UserPrompt:      "go",
+		JSONSchema:      json.RawMessage(`{"type":"object","required":["steps"]}`),
+		ReasoningBudget: 2048,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestVLLMClient_Generate_NonOK(t *testing.T) {
 	srv := fakeVLLMAPI(t, nil, `{"error":"bad request"}`, http.StatusBadRequest)
 	defer srv.Close()

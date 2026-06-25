@@ -8,6 +8,22 @@ import (
 	"github.com/thornveil-ai/auspex/internal/llm"
 )
 
+func TestExtractJSONObject_StripsThinkBlock(t *testing.T) {
+	// Reasoning mode: the model emits <think>...</think> before the plan.
+	in := "<think>let me reason about this challenge\nstep by step</think>\n{\"steps\":[{\"step_id\":\"s1\"}]}"
+	got := extractJSONObject(in)
+	if strings.Contains(got, "<think>") || strings.Contains(got, "reason") {
+		t.Fatalf("think block not stripped: %q", got)
+	}
+	if !strings.HasPrefix(got, "{") || !strings.Contains(got, `"steps"`) {
+		t.Fatalf("plan JSON not extracted from post-</think> content: %q", got)
+	}
+	// Non-thinking content must be unaffected (no </think> present).
+	if plain := extractJSONObject(`{"steps":[]}`); plain != `{"steps":[]}` {
+		t.Fatalf("plain JSON altered: %q", plain)
+	}
+}
+
 func TestStrategist_Propose_HappyPath(t *testing.T) {
 	stub := &llm.StubClient{
 		Responses: []llm.Response{

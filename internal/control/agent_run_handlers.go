@@ -131,6 +131,8 @@ func (s *Server) handleRunEngagement(w http.ResponseWriter, r *http.Request) {
 		// call. Pairs with the rc11 EvidenceClass gate so first plans
 		// select for read-command execution witness.
 		AlwaysBestOfN: s.alwaysBestOfN,
+		// Capability lever: bounded thinking mode when > 0.
+		ReasoningBudget: s.reasoningBudget,
 	}
 	mercury := &agent.Mercury{Client: s.llmClient}
 
@@ -226,6 +228,7 @@ func (s *Server) spawnEngagementRun(engagementID, goal, caller string) error {
 		RetrieverLicenseAllowlist: s.ragLicenseAllowlist,
 		UseTreeSearch:             s.enableTreeSearch,
 		AlwaysBestOfN:             s.alwaysBestOfN,
+		ReasoningBudget:           s.reasoningBudget,
 	}
 	eventsCh := make(chan agent.RunEvent, 64)
 	runner := &agent.Runner{

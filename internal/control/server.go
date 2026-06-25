@@ -162,6 +162,7 @@ type Server struct {
 	enableReflexion  bool
 	alwaysBestOfN    bool
 	stepTimeout      time.Duration
+	reasoningBudget  int
 
 	// reflexionBank, when enableReflexion is true, is the singleton
 	// per-control-plane bank shared across all engagements. Each
@@ -289,6 +290,13 @@ type ServerConfig struct {
 	// per-wrapper defaults (legacy behavior).
 	StepTimeout time.Duration
 
+	// ReasoningBudget, when > 0, opts every /run-built Strategist into
+	// bounded thinking mode (Strategist.ReasoningBudget). Capability
+	// lever for reasoning-heavy tasks; trades the hard guided-grammar
+	// guarantee for model reasoning. Zero = production default
+	// (thinking-off + grammar).
+	ReasoningBudget int
+
 	// EnableVerifier turns on the pre-execution Verifier review pass
 	// for every /run-built Runner. v0.6 Agent Lift Round 2 opt-in.
 	// Default off.
@@ -370,6 +378,7 @@ func New(cfg ServerConfig) (*Server, error) {
 		enableReflexion:        cfg.EnableReflexion,
 		alwaysBestOfN:          cfg.AlwaysBestOfN,
 		stepTimeout:            cfg.StepTimeout,
+		reasoningBudget:        cfg.ReasoningBudget,
 		logger:                 cfg.Logger,
 	}
 	if cfg.EnableReflexion {

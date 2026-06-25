@@ -334,6 +334,10 @@ def _self_generate_hints(task_text: str) -> str:
         ],
         "temperature": 0.3,
         "max_tokens": SELF_HINT_MAX_TOKENS,
+        # Self-hint is a quick procedure sketch, not a reasoning task. Suppress
+        # thinking so an unclosed <think> block doesn't eat the whole 512-token
+        # budget and yield an empty hint (Nemotron defaults thinking ON).
+        "chat_template_kwargs": {"enable_thinking": False},
     }
     url = f"{AUSPEX_VLLM_ENDPOINT}/v1/chat/completions"
     try:

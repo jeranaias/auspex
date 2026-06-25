@@ -188,6 +188,12 @@ func newServeCmd() *cobra.Command {
 			"Reaps slow/hung docker exec so one step cannot freeze the strictly-"+
 			"sequential plan loop or the task's LLM slot. 0 = per-wrapper "+
 			"defaults (legacy behavior).")
+	reasoningBudget := cmd.Flags().Int("reasoning-budget", 0,
+		"Capability lever: when >0, the Strategist plans in bounded thinking "+
+			"mode (model reasons in <think> before emitting the plan; vLLM skips "+
+			"guided grammar for that call). e.g. 2048. 0 = production default "+
+			"(thinking-off + hard guided-grammar). Mutually exclusive with "+
+			"--disable-thinking's grammar guarantee per call.")
 	enableVerifier := cmd.Flags().Bool("enable-verifier", false,
 		"v0.6 Agent Lift Round 2: enable pre-execution Verifier review "+
 			"of every Strategist plan. Default chain: PlaceholderTokenCheck "+
@@ -392,6 +398,7 @@ func newServeCmd() *cobra.Command {
 			TSAAnchorInterval:      *tsaAnchorInterval,
 			EnableTreeSearch:       *enableTreeSearch,
 			StepTimeout:            *stepTimeout,
+			ReasoningBudget:        *reasoningBudget,
 			EnableVerifier:         *enableVerifier,
 			EnableReflexion:        *enableReflexion,
 			AlwaysBestOfN:          *bestOfNAlways,

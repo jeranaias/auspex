@@ -111,6 +111,23 @@ type Request struct {
 	// decoding). Strategist (PR 4.3) uses this to require a
 	// schema-conformant Plan from the model.
 	JSONSchema json.RawMessage
+
+	// ReasoningBudget, when > 0, opts this call into the model's
+	// reasoning ("thinking") mode with a bounded token budget. The
+	// vLLM adapter then (a) enables thinking instead of suppressing it,
+	// (b) passes the budget via chat_template_kwargs, and (c) SKIPS
+	// guided-grammar decoding for this call -- a JSON grammar enforced
+	// from token 0 would forbid the leading <think> block. The caller
+	// is responsible for parsing the JSON plan out of content that has
+	// a <think>...</think> prefix (Strategist.extractJSONObject does).
+	//
+	// This is the capability lever for reasoning-heavy tasks
+	// (crypto/pwn/rev): the 30B model plans far better when it can
+	// reason first. Zero preserves the production default
+	// (thinking-off + hard guided-grammar), which keeps the federal
+	// hard-JSON guarantee. The two modes are mutually exclusive per
+	// call: budget>0 trades the grammar guarantee for reasoning.
+	ReasoningBudget int
 }
 
 // Response is what the model produced.
