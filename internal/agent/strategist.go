@@ -1646,8 +1646,8 @@ func strategistUserPrompt(in ProposeInput) string {
 						// Trim to keep prompt manageable; the strategist
 						// only needs enough to pick the next probe.
 						preview := s
-						if len(preview) > 3500 {
-							preview = preview[:3500] + "...[truncated]"
+						if len(preview) > 16000 {
+							preview = preview[:16000] + "...[truncated]"
 						}
 						fmt.Fprintf(&b, "    response_body:\n%s\n", indent(preview, "      "))
 					}
@@ -2185,8 +2185,8 @@ func renderFindingFull(b *strings.Builder, f wrapper.Finding) {
 		if v, ok := f.Detail["stdout_preview"]; ok {
 			if s, ok := v.(string); ok && s != "" {
 				preview := s
-				if len(preview) > 1500 {
-					preview = preview[:1500] + "...[truncated]"
+				if len(preview) > 16000 {
+					preview = preview[:16000] + "...[truncated]"
 				}
 				fmt.Fprintf(b, "    response_body:\n%s\n", indent(preview, "      "))
 			}
