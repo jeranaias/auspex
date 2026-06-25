@@ -168,16 +168,25 @@ func (c *VLLMClient) Generate(ctx context.Context, req Request) (*Response, erro
 		maxTokens = 2048
 	}
 	// Reasoning mode: the chat template pre-opens a <think> block, so the
-	// model reasons BEFORE emitting the plan and empirically uses ~2-3x the
-	// soft reasoning_budget hint in tokens before it closes </think>. Give
-	// generous headroom (~3x budget + plan room) so it actually reaches
-	// </think> + the JSON plan within the cap; too small a cap leaves it
-	// mid-reasoning at EOS -> no plan (the original budget+2048 cap failed
-	// this way: reasoning alone exceeded 4096).
+	// model reasons BEFORE emitting the plan. The reasoning_budget hint is
+	// SOFT -- the model ignores it -- so we cannot bound reasoning length;
+	// instead we give a large output cap so it finishes reasoning AND emits
+	// the plan within the 32k context. Too small a cap leaves it mid-
+	// reasoning at EOS -> no </think> -> no plan -> parse-fail retry storm
+	// (the budget+2048 cap failed this way). Validated: a 16k cap closes
+	// </think>+JSON on every hard task (incl slcg, which reasons ~1k tokens
+	// naturally but loops to the cap when the cap is small). Bounded below
+	// 32k to leave room for the input prompt.
 	if req.ReasoningBudget > 0 {
-		need := req.ReasoningBudget*3 + 2048
-		if maxTokens < need {
-			maxTokens = need
+		floor := req.ReasoningBudget*3 + 4096
+		if floor < 16000 {
+			floor = 16000
+		}
+		if floor > 24000 {
+			floor = 24000 // keep input+output within the 32k context
+		}
+		if maxTokens < floor {
+			maxTokens = floor
 		}
 	}
 	body["max_tokens"] = maxTokens
