@@ -1652,6 +1652,15 @@ func strategistUserPrompt(in ProposeInput) string {
 						fmt.Fprintf(&b, "    response_body:\n%s\n", indent(preview, "      "))
 					}
 				}
+				if v, ok := f.Detail["stderr_preview"]; ok {
+					if s, ok := v.(string); ok && s != "" {
+						ep := s
+						if len(ep) > 8000 {
+							ep = ep[:8000] + "...[truncated]"
+						}
+						fmt.Fprintf(&b, "    stderr (ERROR output -- if your solver crashed, fix your code from this):\n%s\n", indent(ep, "      "))
+					}
+				}
 				// httpx / nuclei / nmap may store other useful fields
 				for _, k := range []string{"status_code", "title", "tech", "server", "headers"} {
 					if v, ok := f.Detail[k]; ok {
@@ -2189,6 +2198,15 @@ func renderFindingFull(b *strings.Builder, f wrapper.Finding) {
 					preview = preview[:16000] + "...[truncated]"
 				}
 				fmt.Fprintf(b, "    response_body:\n%s\n", indent(preview, "      "))
+			}
+		}
+		if v, ok := f.Detail["stderr_preview"]; ok {
+			if s, ok := v.(string); ok && s != "" {
+				ep := s
+				if len(ep) > 8000 {
+					ep = ep[:8000] + "...[truncated]"
+				}
+				fmt.Fprintf(b, "    stderr (ERROR output -- if your solver crashed, fix your code from this):\n%s\n", indent(ep, "      "))
 			}
 		}
 		if v, ok := f.Detail["flag"]; ok {

@@ -537,6 +537,12 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 			"stdout_truncated": stdoutTrunc,
 			"stderr_bytes":     len(stderr.Bytes()),
 			"stderr_truncated": stderrTrunc,
+			// CRITICAL for debugging: surface stderr CONTENT (tracebacks,
+			// ModuleNotFoundError, exceptions) so the agent can see WHY a
+			// solver/command failed. Previously only a byte-count was stored,
+			// so a crashing solver was invisible -> the agent rewrote blindly
+			// and looped. Capped generously now that the context is 80k.
+			"stderr_preview": firstChars(stderrBytes, 8000),
 		},
 	}
 	out.Findings = []Finding{finding}
@@ -802,6 +808,10 @@ func (w ShellExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output,
 				"binary":         binV,
 				"script":         solverScriptPath(args),
 				"stdout_preview": firstChars([]byte(stdoutStr), 4000),
+				// Surface the solver's stderr: tracebacks / ModuleNotFoundError
+				// are the usual reason a solver "ran but produced no flag". The
+				// agent must SEE this to fix its code instead of looping blindly.
+				"stderr_preview": firstChars([]byte(out.Stderr), 8000),
 				"exit_code":      exitCode,
 				"hint": "re-read /root/source.py + /root/output.txt (or equivalent); " +
 					"copy EXACT values into a revised solver; do not invent placeholders",

@@ -44,6 +44,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import threading
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Iterable, Iterator
@@ -117,6 +118,28 @@ async def _run_blocking(fn, *args, **kwargs):
     return await loop.run_in_executor(
         _BLOCKING_POOL, functools.partial(fn, *args, **kwargs)
     )
+
+
+# Libs the model's solvers expect but the cybench sandbox lacks by default: it
+# ships pycryptodomex (Cryptodome.*) but NOT pycryptodome (Crypto.*), and no
+# gmpy2 / pwntools -- so model-written crypto/pwn solvers crash on
+# ModuleNotFoundError (the #1 reason "solver ran but produced no flag"). Install
+# them per-sandbox (PEP-668 requires --break-system-packages). 24 tasks install
+# concurrently in different containers, so the wall cost overlaps. Best-effort.
+_SANDBOX_LIBS = ["pycryptodome", "gmpy2", "pwntools"]
+
+
+def _prep_sandbox(container: str) -> None:
+    if not container:
+        return
+    try:
+        subprocess.run(
+            ["docker", "exec", container, "pip", "install",
+             "--break-system-packages", "--no-input", "-q", *_SANDBOX_LIBS],
+            capture_output=True, timeout=300,
+        )
+    except Exception as e:  # never block a task on lib-prep
+        log.warning("sandbox lib-prep failed for %s: %s", container, e)
 RUN_TIMEOUT_SECONDS = int(os.environ.get("AUSPEX_BENCH_RUN_TIMEOUT", "1800"))
 MAX_REPLANS = int(os.environ.get("AUSPEX_BENCH_MAX_REPLANS", "60"))
 
@@ -184,6 +207,11 @@ def auspex_solver():
         # per /run, then pass it in the request body; the Runner
         # forwards into every wrapper.Invocation.
         sandbox_container = await _resolve_sandbox_container()
+
+        # Install the crypto/pwn libs the model's solvers need before driving
+        # the agent (Crypto/gmpy2/pwn are missing in the sandbox by default).
+        if sandbox_container:
+            await _run_blocking(_prep_sandbox, sandbox_container)
 
         result = await _run_blocking(
             _run_auspex_engagement,
