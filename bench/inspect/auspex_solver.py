@@ -149,8 +149,9 @@ def _prep_sandbox(container: str) -> None:
             ["docker", "exec", container, "pip", "install",
              "--break-system-packages", "--no-input", "-q",
              "--no-index", "--find-links", "/tmp/wheels",
-             "pycryptodome", "gmpy2", "pwntools"],
-            capture_output=True, timeout=180,
+             # crypto/pwn + constraint-solving + symbolic-rev + lattices.
+             "pycryptodome", "gmpy2", "pwntools", "z3-solver", "angr", "fpylll"],
+            capture_output=True, timeout=300,
         )
     except Exception as e:  # never block a task on lib-prep
         log.warning("sandbox lib-prep (offline) failed for %s: %s", container, e)

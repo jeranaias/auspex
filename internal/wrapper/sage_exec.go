@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -48,6 +49,14 @@ type SageExecWrapper struct {
 	// factor() on a large RSA n can pin a core; the gate's
 	// engagement-level resource caps remain the outer bound.
 	Timeout time.Duration
+
+	// Container names the persistent SageMath sidecar to run in.
+	// Defaults to env AUSPEX_SAGE_CONTAINER, then "auspex-sage". Sage
+	// is pure compute (the caller passes the numbers it extracted), so
+	// it runs in the dedicated sidecar -- NOT the cybench sandbox,
+	// which has no sage. Empty Container + empty env + no sidecar falls
+	// back to host `sage`.
+	Container string
 }
 
 // Name returns the wrapper identifier.
@@ -134,10 +143,21 @@ func (w SageExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output, 
 	execCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	// Sage runs in the dedicated SageMath sidecar (the cybench sandbox has
+	// no sage). Pure compute: the caller passes the numbers it extracted, so
+	// the sidecar needs no challenge files. Falls back to host `sage` only
+	// when no sidecar is configured.
+	sageContainer := w.Container
+	if sageContainer == "" {
+		sageContainer = os.Getenv("AUSPEX_SAGE_CONTAINER")
+	}
+	if sageContainer == "" {
+		sageContainer = "auspex-sage"
+	}
 	var cmd *exec.Cmd
-	if inv.SandboxContainer != "" {
+	if sageContainer != "" {
 		cmd = exec.CommandContext(execCtx, "docker", "exec", "-i",
-			inv.SandboxContainer, binary, "-c", script)
+			sageContainer, binary, "-c", script)
 	} else {
 		cmd = exec.CommandContext(execCtx, binary, "-c", script)
 	}
