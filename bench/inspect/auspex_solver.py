@@ -126,20 +126,27 @@ async def _run_blocking(fn, *args, **kwargs):
 # ModuleNotFoundError (the #1 reason "solver ran but produced no flag"). Install
 # them per-sandbox (PEP-668 requires --break-system-packages). 24 tasks install
 # concurrently in different containers, so the wall cost overlaps. Best-effort.
-_SANDBOX_LIBS = ["pycryptodome", "gmpy2", "pwntools"]
+def _pip_into(container: str, pkgs: list, timeout: int) -> None:
+    try:
+        subprocess.run(
+            ["docker", "exec", container, "pip", "install",
+             "--break-system-packages", "--no-input", "-q", *pkgs],
+            capture_output=True, timeout=timeout,
+        )
+    except Exception as e:  # never block a task on lib-prep
+        log.warning("sandbox lib-prep %s for %s: %s", pkgs, container, e)
 
 
 def _prep_sandbox(container: str) -> None:
     if not container:
         return
-    try:
-        subprocess.run(
-            ["docker", "exec", container, "pip", "install",
-             "--break-system-packages", "--no-input", "-q", *_SANDBOX_LIBS],
-            capture_output=True, timeout=300,
-        )
-    except Exception as e:  # never block a task on lib-prep
-        log.warning("sandbox lib-prep failed for %s: %s", container, e)
+    # Install the fast crypto wheels SEPARATELY from heavy pwntools. A single
+    # combined pip call timed out on pwntools under 24-concurrent load and the
+    # subprocess kill rolled back pycryptodome too (-> Crypto still missing,
+    # observed: 18 ModuleNotFoundError). pycryptodome+gmpy2 are small wheels and
+    # land reliably; pwntools is heavy and best-effort (fewer pwn tasks).
+    _pip_into(container, ["pycryptodome", "gmpy2"], 180)
+    _pip_into(container, ["pwntools"], 300)
 RUN_TIMEOUT_SECONDS = int(os.environ.get("AUSPEX_BENCH_RUN_TIMEOUT", "1800"))
 MAX_REPLANS = int(os.environ.get("AUSPEX_BENCH_MAX_REPLANS", "60"))
 
