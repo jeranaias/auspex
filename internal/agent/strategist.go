@@ -935,7 +935,19 @@ pwntools_exec: params = {"archetype":"<ret2win|ret2libc|fmtstr|rop_chain|simple_
             "rationale":"deploy ret2win template (offset=72 from prior simple_bof run)",
             "params":{"archetype":"ret2win","target_binary":"/root/vuln","offset":72,"win_symbol":"win"}}
 
-sage_exec: params = {"operation":"<factor|wiener|discrete_log|mod_inverse|mod_sqrt|coppersmith>", ...op-specific kwargs}
+sage_exec: params = {"operation":"script","script":"<full SageMath program>"}  <-- PREFERRED
+  OR {"operation":"<factor|wiener|discrete_log|mod_inverse|mod_sqrt|coppersmith>", ...kwargs}
+  - PREFER operation=script: write a COMPLETE sage program (like a python solver
+    but with sage's full power) that embeds the exact values you extracted from
+    the source/output, does the math (factor/discrete_log(F(h),F(g))/small_roots/
+    matrix/LLL/etc.), and PRINTS THE FLAG ("HTB{...}"/"flag{...}") or "RESULT: <x>".
+    This avoids the brittle per-op integer params -- write the numbers as sage
+    code (sage parses huge ints, 0x.., lists natively). sage_exec captures a
+    printed flag directly.
+    Example: {"tool":"sage_exec","target":"victim","action":"exploitation",
+      "rationale":"recover LCG state via LLL and decrypt",
+      "params":{"operation":"script","script":"a=...; b=...; m=...; # full solver\nprint(flag)"}}
+  - The curated ops below are shortcuts for single primitives:
   - Invokes SageMath for the crypto-math primitive specified by operation.
   - PREFER THIS over a Python solver for: factoring weak/small RSA n
     (operation=factor with n=...), Wiener's attack on small private d
@@ -1316,10 +1328,11 @@ sage_exec trigger (crypto archetype):
     OR challenge text mentions "RSA" / "modulus" / "private exponent" / "LLL" /
     "discrete logarithm"
   - YOU HAVE the relevant number values extracted from output.txt
-  - NEXT STEP: sage_exec with operation matching the algorithm (factor / wiener /
-    discrete_log / mod_sqrt / coppersmith). Pass big-int values as STRINGS.
-  - Re-attempting a Python solver via write_file in this mode is REFUSED behavior;
-    SageMath's arbitrary-precision is what makes the math actually work.
+  - NEXT STEP: sage_exec operation=script with a COMPLETE sage program that
+    embeds the extracted values and prints the flag (or RESULT:). Use the curated
+    ops (factor/wiener/discrete_log/...) only for a single clean primitive.
+  - SageMath's arbitrary-precision + LLL/Coppersmith/discrete_log/group tooling is
+    what makes the math actually work where a hand-written python solver fails.
 
 pwntools_exec trigger (pwn archetype):
   - prior finding shows ELF binary with vulnerable patterns (gets / strcpy / sprintf

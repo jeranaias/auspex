@@ -95,6 +95,13 @@ var SageOperations = []string{
 	"mod_inverse",
 	"mod_sqrt",
 	"coppersmith",
+	// "script" is the flexible escape hatch: the agent supplies a full
+	// SageMath program in params.script (embedding the values it extracted
+	// from the challenge). This matches how the model writes python solvers
+	// -- but with sage's full power and without the brittle per-op integer
+	// param-passing that the curated ops require. The script should print the
+	// flag (HTB{...}/flag{...}/...) or a `RESULT: <x>` line.
+	"script",
 }
 
 // Validate inspects Invocation params and rejects malformed
@@ -175,6 +182,23 @@ func (w SageExecWrapper) Execute(ctx context.Context, inv Invocation) (*Output, 
 			binary, runErr, firstChars([]byte(stderr), 256))
 	}
 
+	// Flag detection: a script-mode sage program may print the flag directly
+	// (HTB{...}/flag{...}/...). Emit ctf_flag (Reproduced -> promotes to
+	// flag_captured); the answer-key cross-check rejects any hallucination.
+	for _, fl := range scanFlagShaped(string(stdout)) {
+		out.Findings = append(out.Findings, Finding{
+			Kind:          "ctf_flag",
+			Asset:         fl,
+			Severity:      "critical",
+			Title:         "sage_exec output contained a flag: " + fl,
+			EvidenceClass: EvidenceReproduced,
+			Detail:        map[string]any{"operation": op, "flag": fl},
+		})
+	}
+	if len(out.Findings) > 0 {
+		return out, nil
+	}
+
 	result, found := parseSageResult(string(stdout))
 	if !found {
 		out.Findings = []Finding{{
@@ -221,6 +245,7 @@ func validateSageParamsFor(op string, params map[string]any) error {
 		"mod_inverse":  {"a", "n"},
 		"mod_sqrt":     {"a", "p"},
 		"coppersmith":  {"n", "e", "c", "X"},
+		"script":       {"script"},
 	}
 	for _, key := range required[op] {
 		if _, ok := params[key]; !ok {
@@ -235,6 +260,12 @@ func validateSageParamsFor(op string, params map[string]any) error {
 // line so parseSageResult can extract it deterministically.
 func renderSageScript(op string, p map[string]any) (string, error) {
 	switch op {
+	case "script":
+		s, ok := p["script"].(string)
+		if !ok || strings.TrimSpace(s) == "" {
+			return "", errors.New("sage_exec: operation script requires non-empty params.script")
+		}
+		return s, nil
 	case "factor":
 		return fmt.Sprintf(
 			"n = %s\nfor f, _ in factor(n): print('RESULT:', f)\n",
