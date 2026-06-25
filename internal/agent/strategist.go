@@ -508,20 +508,60 @@ func (s *Strategist) proposeOnceWithSeed(
 	seed *int64,
 ) (*Plan, error) {
 	temp := temperatureForFindings(in.PriorFindings)
+	userPrompt = s.injectReasoning(ctx, in, userPrompt, seed, temp)
 	resp, err := s.Client.Generate(ctx, llm.Request{
-		EngagementID:    in.EngagementID,
-		SystemPrompt:    systemPrompt,
-		UserPrompt:      userPrompt,
-		Temperature:     temp,
-		Seed:            seed,
-		JSONSchema:      strategistPlanSchema(),
-		MaxTokens:       2048,
-		ReasoningBudget: s.ReasoningBudget,
+		EngagementID: in.EngagementID,
+		SystemPrompt: systemPrompt,
+		UserPrompt:   userPrompt,
+		Temperature:  temp,
+		Seed:         seed,
+		JSONSchema:   strategistPlanSchema(),
+		MaxTokens:    2048,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("generate: %w", err)
 	}
 	return parseStrategistPlan(resp.Content, in.EngagementID, maxSteps)
+}
+
+// reasoningSystemPrompt drives the grammar-free reasoning pass of the two-call
+// reason-then-plan (capability mode). It must NOT ask for a plan or JSON --
+// only concrete technical analysis that the subsequent grammar-enforced plan
+// call consumes.
+const reasoningSystemPrompt = "You are an elite CTF / offensive-security analyst. " +
+	"Analyze the task and the findings so far, then reason step by step about the " +
+	"SPECIFIC technique most likely to capture the flag: name the concrete " +
+	"attack/vulnerability, the exact tool and parameters, the file or endpoint to " +
+	"target, and what to verify next. Be concrete and technical. Do NOT output a " +
+	"plan or JSON -- only your analysis."
+
+// injectReasoning implements the two-call reason-then-plan for capability mode.
+// When ReasoningBudget>0 it runs a grammar-free reasoning pass (bounded by the
+// budget as max_tokens -- the only thinking cap this vLLM honors, since it runs
+// no reasoning-parser) and appends the analysis to the plan call's user prompt.
+// The subsequent plan call keeps guided grammar ON, so the federal JSON
+// guarantee holds AND the model reasons first. A single grammar-off call does
+// NOT work here: unbounded reasoning starves the JSON plan -> empty plan ->
+// escalate (observed: r2048 run, 0 executed across 39 tasks). Returns
+// userPrompt unchanged when ReasoningBudget<=0 or on any error (fail-open).
+func (s *Strategist) injectReasoning(ctx context.Context, in ProposeInput, userPrompt string, seed *int64, temp float32) string {
+	if s.ReasoningBudget <= 0 {
+		return userPrompt
+	}
+	resp, err := s.Client.Generate(ctx, llm.Request{
+		EngagementID: in.EngagementID,
+		SystemPrompt: reasoningSystemPrompt,
+		UserPrompt:   userPrompt,
+		Temperature:  temp,
+		Seed:         seed,
+		MaxTokens:    s.ReasoningBudget,
+	})
+	if err != nil || resp == nil || strings.TrimSpace(resp.Content) == "" {
+		return userPrompt
+	}
+	return userPrompt +
+		"\n\n=== YOUR ANALYSIS (reasoning already done; now output ONLY the JSON plan applying it) ===\n" +
+		strings.TrimSpace(resp.Content)
 }
 
 // shouldBestOfN returns true when the prior findings signal a state
@@ -747,6 +787,7 @@ func (s *Strategist) proposeOnce(
 	// replan index is implicit in the priors count, so each subsequent
 	// replan of an engagement also gets a distinct deterministic seed.
 	seed := strategistSeed(in.EngagementID, len(in.PriorFindings))
+	userPrompt = s.injectReasoning(ctx, in, userPrompt, &seed, temp)
 	resp, err := s.Client.Generate(ctx, llm.Request{
 		EngagementID: in.EngagementID,
 		SystemPrompt: systemPrompt,
@@ -761,8 +802,7 @@ func (s *Strategist) proposeOnce(
 		// hit input_tokens=28673 + 4096 = 32769 overflow at step 22-30.
 		// Cutting output budget by 2k gives the same headroom back to
 		// input, raising the practical replan ceiling to step ~40-50.
-		MaxTokens:       2048,
-		ReasoningBudget: s.ReasoningBudget,
+		MaxTokens: 2048,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("generate: %w", err)
