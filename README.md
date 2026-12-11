@@ -13,6 +13,10 @@ A signet-gated, scope-as-code, capability-bounded AI red team platform for autho
 
 **Quick links:** [30-Second Demo](scripts/demo.sh) · [Threat Model](THREAT-MODEL.md) · [NIST 800-53 Mapping](docs/NIST-800-53-MAPPING.md) · [Performance Baselines](docs/PERFORMANCE.md) · [Export Controls](EXPORT_CONTROLS.md) · [Commercial License](COMMERCIAL.md)
 
+<p align="center">
+  <img src="docs/images/auspex-hero.png" alt="auspex 4-stage policy gate architecture and live ./scripts/demo.sh execution trace" width="900">
+</p>
+
 ---
 
 ## Architecture
