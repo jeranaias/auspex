@@ -90,7 +90,7 @@
 
 <script>
 (function() {
-  const engagementID = {{printf "%q" .Engagement.ID}};
+  const engagementID = {{.Engagement.ID}};
   const form = document.getElementById('run-form');
   const goalInput = document.getElementById('goal');
   const maxReplansInput = document.getElementById('max-replans');
