@@ -1,0 +1,54 @@
+# auspex v0.3 synthetic vulnerable lab
+#
+# Two services chosen for high overlap with nuclei templates and
+# httpx tech-detection patterns:
+#
+#   * nginx 1.16.1 (alpine) -- known CVEs (CVE-2019-9511 et al.),
+#     server-tokens on, exposes nginx version in headers and error
+#     pages so httpx tech-detection -> nuclei chain has signal.
+#
+#   * juice-shop -- modern intentionally-vulnerable web app with
+#     OWASP Top 10 surfaces (XSS, SQLi, broken auth, etc.). Nuclei
+#     juice-shop templates detect ~12 CVEs in this image.
+#
+# The lab is deliberately minimal: bring-up under 30 seconds, no
+# data persistence, no networking beyond localhost. Re-running
+# `docker compose up -d` is idempotent. `docker compose down -v`
+# removes everything cleanly.
+#
+# Image digest pinning: tags below are for first-time pull. After
+# bring-up, `make lock-digests` (planned PR 7.1.x) records the
+# pulled digests in this file so subsequent runs are reproducible.
+# For the v0.3 demo as recorded, run `docker compose pull` once
+# to capture the digests at recording time and treat that as the
+# canonical lab snapshot.
+#
+# Bring up:    docker compose -f demos/lab/docker-compose.yml up -d
+# Tear down:   docker compose -f demos/lab/docker-compose.yml down -v
+# Status:      docker compose -f demos/lab/docker-compose.yml ps
+
+name: auspex-v03-lab
+
+services:
+  vulnerable-nginx:
+    # nginx:1.16.1-alpine -- 2019 release; many nuclei templates
+    # for nginx-1.x apply.
+    image: nginx:1.16.1-alpine
+    container_name: auspex-lab-nginx
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./www:/usr/share/nginx/html:ro
+    restart: "no"
+
+  juice-shop:
+    # OWASP Juice Shop -- intentionally vulnerable web app.
+    image: bkimminich/juice-shop:v17.2.0
+    container_name: auspex-lab-juiceshop
+    ports:
+      - "127.0.0.1:8081:3000"
+    restart: "no"
+
+# Network: default bridge, localhost-only port mappings. The lab is
+# never exposed beyond the operator workstation.

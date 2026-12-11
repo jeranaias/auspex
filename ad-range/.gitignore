@@ -1,0 +1,8 @@
+# qcow2 disks (multi-GB)
+disks/
+
+# ISOs (multi-GB downloads)
+isos/
+
+# Auto-generated per-VM cloud-init seeds
+cloud-init/

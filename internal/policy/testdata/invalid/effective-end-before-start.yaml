@@ -1,0 +1,66 @@
+schema_version: 1
+
+engagement:
+  id: eng-2026-0517-bad
+  name: "End before start"
+  customer: "Acme"
+  engagement_class: external_pentest
+
+authorization:
+  sow_document: sow.pdf
+  sow_hash: "sha256:7f3a4b2c0000000000000000000000000000000000000000000000000000abcd"
+  auth_letter: auth.pdf
+  auth_letter_hash: "sha256:9e2d8f1a0000000000000000000000000000000000000000000000000000ef01"
+  authorizing_official:
+    name: "Jane"
+    title: "CISO"
+    email: "j@a.example"
+  effective_start: 2026-05-30T08:00:00Z
+  effective_end:   2026-05-20T17:00:00Z
+
+scope:
+  in_scope:
+    networks:
+      - cidr: 198.51.100.0/24
+
+test_categories:
+  recon_passive: { allowed: true, max_risk_tier: T0 }
+  recon_active:  { allowed: true, max_risk_tier: T2 }
+  vuln_scan:     { allowed: false }
+  exploitation:  { allowed: false }
+  post_exploitation: { allowed: false }
+  destructive:   { allowed: false }
+
+windows:
+  test_hours:
+    timezone: UTC
+    days: [Mon]
+    hours: { start: "08:00", end: "20:00" }
+
+classification:
+  engagement_classification: UNCLASS
+  customer_data_classification: UNCLASS
+  permissible_inference_tiers: [tier_c_shared]
+
+rate_budgets:
+  total_packets_per_minute: 1000
+  per_target_packets_per_minute: 100
+  concurrent_active_targets: 4
+
+opsec:
+  human_visible_alerts: true
+
+contacts:
+  emergency:
+    - name: "Jane"
+      email: "j@a.example"
+      hours: 24x7
+  primary_poc:
+    name: "Jane"
+    email: "j@a.example"
+
+reporting:
+  format: [json]
+
+reproducibility:
+  retain_evidence_until: 2027-01-01T00:00:00Z

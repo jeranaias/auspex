@@ -1,0 +1,22 @@
+Thornveil LLC Commercial License — Auspex Federal & Enterprise Edition
+Copyright (c) 2025-2026 Jesse Morgan / Thornveil LLC. All rights reserved.
+
+Auspex is dual-licensed:
+
+1. Open-Source / Evaluation License:
+   GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later),
+   available in the `LICENSE` file. Under AGPL-3.0, any modification or
+   network-accessible deployment (including internal SaaS or managed
+   security services) requires full source-code disclosure under AGPL-3.0.
+
+2. Commercial License:
+   Organizations that wish to:
+   - Deploy Auspex internally or as a hosted/managed service without
+     AGPL-3.0 source-disclosure obligations,
+   - Bundle Auspex into proprietary products or federal/enclave workflows, or
+   - Receive commercial SLAs, FIPS/HSM integrations, and export-controlled
+     support packages
+
+   must obtain a separate Commercial License from Thornveil LLC.
+
+Contact: licensing@thornveil.ai (security: security@thornveil.ai)

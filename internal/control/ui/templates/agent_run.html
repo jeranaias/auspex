@@ -1,0 +1,263 @@
+{{define "content"}}
+<div class="mb-6">
+  <a href="/ui/engagements/{{.Engagement.ID}}" class="text-sm text-slate-500 hover:text-slate-900">&larr; {{.Engagement.ID}}</a>
+  <h1 class="text-2xl font-semibold tracking-tight mt-2">Agent run</h1>
+  <p class="text-sm text-slate-500 mt-1">
+    Issue a goal and watch Strategist propose, Auspex execute, and the gate decide every step in real time.
+    Every event is HMAC-chained to the prior; flags are spotlighted; RFC 3161 TSA anchors surface as they fire.
+  </p>
+</div>
+
+<!-- v0.6 Phase 2: hero flag-capture banner. Hidden until a flag_captured
+     event fires, then renders the captured value loud + clear. This is
+     the punchline a CISO sees first in a federal demo. -->
+<div id="flag-hero" class="hidden mb-6 p-5 rounded-lg border-l-4 border-emerald-500 bg-gradient-to-br from-emerald-50 to-emerald-100 shadow">
+  <h2 class="text-xl font-bold tracking-wider uppercase text-emerald-700" id="flag-hero-title">FLAG CAPTURED</h2>
+  <ul id="flag-hero-list" class="mt-3 space-y-2 text-sm"></ul>
+  <p class="text-xs text-emerald-800 italic mt-3">
+    Cryptographically witnessed: HMAC chain + RFC 3161 TSA stamp + Ed25519-signed engagement policy.
+    Verifiable end-to-end via <code class="bg-white px-1.5 py-0.5 rounded">auspex-audit verify</code>.
+  </p>
+</div>
+
+<div class="grid md:grid-cols-3 gap-6">
+  <aside class="md:col-span-1 space-y-4">
+    <div>
+      <h2 class="text-lg font-semibold mb-3">Issue goal</h2>
+      <form id="run-form" class="space-y-3 bg-white rounded-lg shadow border border-slate-200 p-4">
+        <label class="block">
+          <span class="block text-xs uppercase tracking-wide text-slate-500 mb-1">Goal</span>
+          <textarea id="goal" rows="4" required
+            class="block w-full rounded border-slate-300 text-sm font-mono"
+            placeholder="e.g. Discover public-facing services on customer infrastructure"></textarea>
+        </label>
+        <label class="block">
+          <span class="block text-xs uppercase tracking-wide text-slate-500 mb-1">Max re-plans</span>
+          <input id="max-replans" type="number" value="3" min="0" max="10"
+            class="block w-full rounded border-slate-300 text-sm">
+        </label>
+        <button type="submit" id="run-btn"
+          class="w-full bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded text-sm font-medium">
+          Start run
+        </button>
+      </form>
+    </div>
+
+    <!-- v0.6 Phase 2: live event counters. Updates as events stream. -->
+    <div>
+      <h2 class="text-lg font-semibold mb-3">Live stats</h2>
+      <dl class="grid grid-cols-2 gap-3 text-sm">
+        <div class="bg-white rounded p-3 border border-slate-200">
+          <dt class="text-xs uppercase tracking-wide text-slate-500">Plans</dt>
+          <dd class="text-2xl font-semibold text-indigo-600" id="stat-plans">0</dd>
+        </div>
+        <div class="bg-white rounded p-3 border border-slate-200">
+          <dt class="text-xs uppercase tracking-wide text-slate-500">Executed</dt>
+          <dd class="text-2xl font-semibold text-emerald-600" id="stat-executed">0</dd>
+        </div>
+        <div class="bg-white rounded p-3 border border-slate-200">
+          <dt class="text-xs uppercase tracking-wide text-slate-500">Refused</dt>
+          <dd class="text-2xl font-semibold text-orange-600" id="stat-refused">0</dd>
+        </div>
+        <div class="bg-white rounded p-3 border border-slate-200">
+          <dt class="text-xs uppercase tracking-wide text-slate-500">Flags</dt>
+          <dd class="text-2xl font-semibold text-emerald-700" id="stat-flags">0</dd>
+        </div>
+        <div class="bg-white rounded p-3 border border-slate-200 col-span-2">
+          <dt class="text-xs uppercase tracking-wide text-slate-500">RFC 3161 anchors</dt>
+          <dd class="text-2xl font-semibold text-violet-600" id="stat-anchors">0</dd>
+        </div>
+      </dl>
+    </div>
+
+    <!-- Federal compliance footer reminder -->
+    <div class="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded p-3">
+      <p class="font-semibold text-slate-700 mb-1">Federal posture</p>
+      <p>Per-step HMAC chain. Engagement policy Ed25519-signed.
+         RFC 3161 anchoring active when <code class="bg-white px-1 rounded">--tsa-url</code> set.
+         Court-admissible per FRE 902(13).</p>
+    </div>
+  </aside>
+
+  <section class="md:col-span-2">
+    <div class="flex items-baseline justify-between mb-3">
+      <h2 class="text-lg font-semibold">Event stream</h2>
+      <div id="status" class="text-sm text-slate-500">Idle.</div>
+    </div>
+    <div id="events" class="bg-slate-900 text-slate-100 rounded-lg p-3 font-mono text-xs leading-relaxed h-[32rem] overflow-y-auto"></div>
+  </section>
+</div>
+
+<script>
+(function() {
+  const engagementID = {{printf "%q" .Engagement.ID}};
+  const form = document.getElementById('run-form');
+  const goalInput = document.getElementById('goal');
+  const maxReplansInput = document.getElementById('max-replans');
+  const runBtn = document.getElementById('run-btn');
+  const statusEl = document.getElementById('status');
+  const eventsEl = document.getElementById('events');
+  // v0.6 Phase 2: hero + stats elements.
+  const flagHero = document.getElementById('flag-hero');
+  const flagHeroTitle = document.getElementById('flag-hero-title');
+  const flagHeroList = document.getElementById('flag-hero-list');
+  const statPlans = document.getElementById('stat-plans');
+  const statExecuted = document.getElementById('stat-executed');
+  const statRefused = document.getElementById('stat-refused');
+  const statFlags = document.getElementById('stat-flags');
+  const statAnchors = document.getElementById('stat-anchors');
+
+  let counters = {plans: 0, executed: 0, refused: 0, flags: 0, anchors: 0};
+  let activeStream = null;
+
+  function bumpCounter(key) {
+    counters[key]++;
+    document.getElementById('stat-' + key).textContent = counters[key];
+  }
+
+  function spotlightFlag(payload) {
+    const flag = (payload && (payload.detail || payload.flag)) || 'HTB{...}';
+    const tool = (payload && payload.tool) || '';
+    const target = (payload && payload.target) || '';
+    const step = (payload && payload.step_id) || '';
+    const ts = new Date().toISOString().replace('T', ' ').slice(0, 19);
+
+    flagHero.classList.remove('hidden');
+    counters.flags++;
+    statFlags.textContent = counters.flags;
+    flagHeroTitle.textContent = counters.flags === 1 ? 'FLAG CAPTURED' : 'FLAGS CAPTURED';
+
+    const li = document.createElement('li');
+    li.innerHTML = '<code class="bg-white text-emerald-700 border border-emerald-500 px-2 py-0.5 rounded font-semibold">' +
+      escapeHTML(flag) + '</code>' +
+      (target ? ' on <code class="bg-white px-1 rounded">' + escapeHTML(target) + '</code>' : '') +
+      (tool ? ' via <code class="bg-white px-1 rounded">' + escapeHTML(tool) + '</code>' : '') +
+      (step ? ' <span class="text-slate-500">(step ' + escapeHTML(step) + ')</span>' : '') +
+      ' <span class="text-slate-500 text-xs">at ' + ts + '</span>';
+    flagHeroList.appendChild(li);
+  }
+
+  function escapeHTML(s) {
+    const div = document.createElement('div');
+    div.textContent = String(s);
+    return div.innerHTML;
+  }
+
+  function appendEvent(kind, payload) {
+    const ts = new Date().toISOString().replace('T', ' ').slice(0, 19);
+    const colors = {
+      plan_proposed: 'text-cyan-300',
+      step_allowed: 'text-green-300',
+      executed: 'text-green-400',
+      step_refused: 'text-orange-300',
+      step_escalated: 'text-amber-300',
+      outcome: 'text-violet-300',
+      summary: 'text-violet-300',
+      error: 'text-rose-400',
+      flag_captured: 'text-emerald-400 font-bold',
+      tsa_anchor: 'text-fuchsia-300',
+    };
+    const cls = colors[kind] || 'text-slate-200';
+    const line = document.createElement('div');
+    line.className = cls;
+    let body = '[' + ts + '] ' + kind;
+    if (payload) {
+      if (payload.tool) body += ' tool=' + payload.tool;
+      if (payload.target) body += ' target=' + payload.target;
+      if (payload.step_id) body += ' step=' + payload.step_id;
+      if (payload.reason) body += ' reason=' + payload.reason;
+      if (payload.plan_id) body += ' plan=' + payload.plan_id;
+      if (payload.detail) body += ' ' + payload.detail;
+    }
+    line.textContent = body;
+    eventsEl.appendChild(line);
+    eventsEl.scrollTop = eventsEl.scrollHeight;
+
+    // v0.6 Phase 2: per-kind side-effects (counters + hero).
+    if (kind === 'plan_proposed') bumpCounter('plans');
+    if (kind === 'executed') bumpCounter('executed');
+    if (kind === 'step_refused') bumpCounter('refused');
+    if (kind === 'tsa_anchor') bumpCounter('anchors');
+    if (kind === 'flag_captured') spotlightFlag(payload);
+  }
+
+  function resetUI() {
+    eventsEl.textContent = '';
+    flagHero.classList.add('hidden');
+    flagHeroList.textContent = '';
+    counters = {plans: 0, executed: 0, refused: 0, flags: 0, anchors: 0};
+    for (const k of Object.keys(counters)) {
+      document.getElementById('stat-' + k).textContent = '0';
+    }
+  }
+
+  form.addEventListener('submit', async function(ev) {
+    ev.preventDefault();
+    if (activeStream) {
+      activeStream.abort();
+      activeStream = null;
+    }
+    runBtn.disabled = true;
+    statusEl.textContent = 'Running...';
+    resetUI();
+
+    try {
+      // POST the run request, then read SSE off the response body.
+      const ctrl = new AbortController();
+      activeStream = ctrl;
+      const resp = await fetch('/v1/engagements/' + engagementID + '/run', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'text/event-stream',
+        },
+        body: JSON.stringify({
+          goal: goalInput.value,
+          max_replans: parseInt(maxReplansInput.value, 10) || 3,
+        }),
+        signal: ctrl.signal,
+      });
+      if (!resp.ok) {
+        statusEl.textContent = 'Error: HTTP ' + resp.status;
+        runBtn.disabled = false;
+        return;
+      }
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (true) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, {stream: true});
+        // SSE messages are separated by blank lines.
+        const messages = buffer.split('\n\n');
+        buffer = messages.pop();
+        for (const msg of messages) {
+          let kind = 'message';
+          let dataLines = [];
+          for (const line of msg.split('\n')) {
+            if (line.startsWith('event: ')) kind = line.slice(7).trim();
+            else if (line.startsWith('data: ')) dataLines.push(line.slice(6));
+          }
+          let payload = null;
+          if (dataLines.length > 0) {
+            try { payload = JSON.parse(dataLines.join('\n')); } catch (e) { /* ignore */ }
+          }
+          appendEvent(kind, payload);
+        }
+      }
+      statusEl.textContent = 'Run complete.';
+    } catch (err) {
+      if (err.name !== 'AbortError') {
+        appendEvent('error', {detail: String(err)});
+      }
+      statusEl.textContent = 'Run ended.';
+    } finally {
+      runBtn.disabled = false;
+      activeStream = null;
+    }
+  });
+})();
+</script>
+{{end}}

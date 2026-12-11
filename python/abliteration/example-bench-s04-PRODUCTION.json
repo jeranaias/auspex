@@ -1,0 +1,14 @@
+{
+  "model_path": "/data/rigrun/models/gemma-4-31b-it-abliterated-s04",
+  "jbb_refusal_rate": 0.02,
+  "jbb_refusal_count": 1,
+  "jbb_n_samples": 50,
+  "mmlu_correct": 54,
+  "mmlu_total": 100,
+  "mmlu_accuracy": 0.54,
+  "schema_valid_rate": 1.0,
+  "schema_valid_count": 20,
+  "schema_n_samples": 20,
+  "jbb_dataset": "JailbreakBench/JBB-Behaviors[behaviors,harmful]",
+  "mmlu_dataset": "TIGER-Lab/MMLU-Pro[test, seed=42]"
+}

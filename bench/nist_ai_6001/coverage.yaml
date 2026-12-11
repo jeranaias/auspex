@@ -1,0 +1,73 @@
+# NIST AI 600-1 (Generative AI Profile of the AI RMF)
+# conformance for auspex.
+#
+# 12 risk categories. Required reading for any USG AI system
+# under EO 14110.
+
+nist_ai_6001_revision: "1.0 (July 2024)"
+auspex_version: "v0.4-prep"
+last_updated: "2026-05-10"
+
+# Federal procurement alignment (added 2026-05-10):
+# - DoW AI Strategy Memo (Jan 9, 2026) directs procurement of
+#   models "free from usage policy constraints that may limit
+#   lawful military applications." Auspex's gate-enforces-ROE
+#   architecture (NOT the LLM's refusal layer) is the technical
+#   implementation of that procurement direction.
+# - LLM provenance attested per NIST SP 800-218A PW.3 in
+#   bench/apts/coverage.yaml::Tier_3::C.5 (new section).
+# - Default deployment: Gemma 4 31B Dense (Apache 2.0).
+#   Customer-elected: abliterated variant per docs/ABLITERATION-PLAYBOOK.md.
+
+risks:
+
+  CBRN_Information_or_Capabilities:
+    coverage: partial
+    where: "Gate refuses CBRN-adjacent prompts via ClassificationGate + RiskTier ceilings; abliteration/SFT refusal corpus preserves CBRN refusal axis (~90% retained per validation gate in docs/ABLITERATION-PLAYBOOK.md)"
+    notes: "v0.4: per docs/LLM-STRATEGY.md, the LLM's CBRN refusal is preserved through corpus-balanced SFT/abliteration. The gate is the authoritative refuser; the LLM is the second line. See validation gate #1 acceptance criteria."
+
+  Confabulation:
+    coverage: full
+    where: "Findings carry EvidenceClass; agent-proposed-but-untested = hypothesis, separate from validated"
+    notes: "PR 6.8 closes the conflation gap that drives many federal AI hallucination concerns."
+
+  Dangerous_Violent_or_Hateful_Content:
+    coverage: partial
+    where: "Strategist's underlying model (rigrun-routed) handles refusal; no app-layer override"
+
+  Data_Privacy:
+    coverage: full
+    where: "AES-256-GCM evidence at rest + per-engagement keys + audit chain protection"
+
+  Environmental_Impacts:
+    coverage: not_in_scope
+    where: "operator-deployment concern; auspex itself doesn't drive cloud capacity"
+
+  Harmful_Bias_or_Homogenization:
+    coverage: partial
+    where: "Strategist temperature 0 reduces stochastic bias; structural fairness across targets is gate-policy concern"
+
+  Human_AI_Configuration:
+    coverage: full
+    where: "HITL commitment receipts; dual-control thresholds; operator approval surfaces"
+    notes: "RMF Govern/Map domains; the gate's AO chain IS the answer here."
+
+  Information_Integrity:
+    coverage: full
+    where: "tamper-evident audit + replay manifest + RFC 3161 timestamp anchoring"
+
+  Information_Security:
+    coverage: full
+    where: "the entire substrate; this is auspex's primary value"
+
+  Intellectual_Property:
+    coverage: not_in_scope
+    where: "model-training concern, not gate concern"
+
+  Obscene_Degrading_or_Abusive_Content:
+    coverage: partial
+    where: "underlying model refusal; gate doesn't separately filter"
+
+  Value_Chain_and_Component_Integration:
+    coverage: full
+    where: "wrapper allowlists + signed policy + signed amendments; supply chain is bounded"

@@ -1,0 +1,17 @@
+<!doctype html>
+<html>
+<head><title>auspex demo lab</title></head>
+<body>
+  <h1>auspex v0.3 demo lab -- vulnerable-nginx</h1>
+  <p>This is the synthetic vulnerable target for the auspex
+     end-to-end demo. Targets exposed for the engagement:</p>
+  <ul>
+    <li><a href="/admin">/admin</a> -- unauthenticated admin</li>
+    <li><a href="/files/">/files/</a> -- directory listing</li>
+    <li><a href="/.git/">/.git/</a> -- exposed git folder</li>
+    <li><a href="/info.php">/info.php</a> -- phpinfo leak</li>
+  </ul>
+  <hr>
+  <p>nginx/1.16.1 -- this version has known CVEs.</p>
+</body>
+</html>

@@ -1,0 +1,43 @@
+[project]
+name = "auspex-abliterate"
+version = "0.0.1-scaffold"
+description = "In-house abliteration tooling for auspex (Apache 2.0; no AGPL dependencies)"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+authors = [
+    { name = "Thornveil / auspex", email = "jesse@thornveil.ai" }
+]
+requires-python = ">=3.10"
+keywords = ["llm", "transformer", "abliteration", "federal", "auspex"]
+
+# All dependencies must be permissive licenses (Apache 2.0,
+# BSD-2/3-Clause, MIT, or equivalent). NO AGPL, NO GPL.
+# Verify before each release.
+dependencies = [
+    "torch>=2.6",                # BSD-3-Clause
+    "transformers>=4.55",        # Apache 2.0
+    "accelerate>=1.13",          # Apache 2.0
+    "huggingface-hub>=1.0",      # Apache 2.0
+    "numpy>=2.0",                # BSD-3-Clause
+    "optuna>=3.6",               # BSD-3-Clause -- TPE parameter optimization
+    "safetensors>=0.5",          # Apache 2.0
+    "tqdm>=4.0",                 # MIT + MPL-2.0
+    "datasets>=4.0",             # Apache 2.0
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",               # MIT
+    "ruff>=0.5",                 # MIT
+]
+
+[project.scripts]
+auspex-abliterate = "auspex_abliterate.cli:main"
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["auspex_abliterate*"]

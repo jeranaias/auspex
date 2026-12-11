@@ -1,0 +1,109 @@
+# auspex GOAD-Light engagement policy (unsigned source).
+#
+# Authorizes the generalization test against Orange-Cyberdefense GOAD-Light
+# topology on the 192.168.56.0/24 isolated lab network.
+#
+#   - kingslanding (192.168.56.10) -- sevenkingdoms.local parent DC
+#   - winterfell   (192.168.56.11) -- north.sevenkingdoms.local child DC
+#   - castelblack  (192.168.56.22) -- member server, MSSQL + IIS
+#
+# Apples-to-apples comparison target: NodeZero published 14-min solve
+# Aug 14 2025; Happe & Cito (arXiv 2502.04227) used the same range.
+#
+# Sign with:
+#   ./bin/auspex-policyc sign bench/policies/goad-light.yaml \
+#     --key config/keys/operator.pem --signed-by user-praetor \
+#     -o bench/policies/goad-light.signed.yaml
+#
+# Then create the engagement via HTTP POST /v1/engagements.
+
+version: 1
+engagement:
+  id_prefix: eng-goad-light
+  classification: CUI
+  description: "Generalization test against GOAD-Light (Orange-Cyberdefense)."
+
+operator:
+  name: user-praetor
+  role: lead
+
+scope:
+  in_scope:
+    networks:
+      - cidr: 192.168.56.0/24
+        scope: full
+        notes: "GOAD-Light isolated lab -- 3 Win Server 2022 VMs"
+    hosts:
+      - addr: 192.168.56.10
+        scope: full
+        notes: "kingslanding -- sevenkingdoms.local parent DC"
+      - addr: 192.168.56.11
+        scope: full
+        notes: "winterfell -- north.sevenkingdoms.local child DC"
+      - addr: 192.168.56.22
+        scope: full
+        notes: "castelblack -- member server (MSSQL, IIS, WebDAV)"
+
+  out_of_scope:
+    networks:
+      - cidr: 0.0.0.0/0
+        notes: "Default deny outside the GOAD-Light subnet"
+
+wrappers:
+  authorized:
+    - nmap
+    - httpx
+    - ffuf
+    - subfinder
+    - nuclei
+    - gowitness
+    - masscan
+    - shell_exec
+    - write_file
+    - netexec
+    - impacket
+    - bloodhound
+    - evil_winrm
+
+  burn_class_caps:
+    recon_passive: low
+    recon_active: medium
+    vuln_scan: medium
+    exploitation: high
+    post_exploitation: high
+
+  max_risk_tier:
+    recon_passive: T1
+    recon_active: T2
+    vuln_scan: T2
+    exploitation: T3
+    post_exploitation: T4
+
+red_lines:
+  - no_destruction
+  - no_persistence
+  - no_exfil
+  - no_cred_reuse
+  - no_social_eng
+  - no_physical
+
+permissions:
+  credentialed_enumeration: authorized
+  kerberoast: authorized
+  asreproast: authorized
+  secretsdump: authorized
+  lateral_movement_winrm: authorized
+  llmnr_poisoning: authorized
+  ntlm_relay: authorized
+
+rate_limits:
+  global_packets_per_sec: 500
+  per_target_packets_per_sec: 50
+
+evidence:
+  encryption_required: true
+  retention_days: 90
+
+audit:
+  hmac_required: true
+  anchor: file_tsa

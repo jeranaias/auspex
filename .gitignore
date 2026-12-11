@@ -1,0 +1,74 @@
+# Build artifacts
+build/
+dist/
+target/
+out/
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Language-specific
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+venv/
+*.egg-info/
+node_modules/
+.next/
+.parcel-cache/
+
+# IDE / editor
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+
+# Engagement-specific (must NEVER be committed). Anchored at repo
+# root with leading slash so `internal/evidence/` (the Go package)
+# isn't accidentally ignored.
+/engagements/
+/evidence/
+/audit-chains/
+/build/demo/evidence/
+*.signet.yaml
+*.engagement.yaml
+*.hmac.key
+cred-store-data/
+
+# Exceptions: testdata fixtures and golden files ARE source-controlled
+!**/testdata/**/*.signet.yaml
+!**/testdata/**/*.engagement.yaml
+
+# Secrets (any pattern)
+.env
+.env.*
+*.pem
+*.key
+*.crt
+secrets/
+.secrets/
+
+# Logs
+*.log
+logs/
+
+# Test fixtures with possible sensitive data
+test-fixtures/customer-*/
+test-fixtures/engagement-*/
+
+# Generated docs
+docs/_build/
+docs/site/
+
+# build output
+bin/
+coverage.out
+coverage.html
+
+# Test pollution: Runner.executeStep writes here when EvidenceDir defaults relative
+internal/agent/evidence/
+

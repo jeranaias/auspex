@@ -1,0 +1,92 @@
+auspex — federally-fit autonomous penetration testing platform
+Copyright 2025-2026 Jesse Morgan and contributors
+
+This product is dual-licensed under the GNU Affero General Public License v3.0
+or later (AGPL-3.0-or-later, see LICENSE) OR a Commercial License from
+Thornveil LLC (see LICENSE.COMMERCIAL and COMMERCIAL.md).
+
+================================================================
+Third-party software
+================================================================
+
+This product includes software developed by:
+
+- The Go Authors (https://golang.org/) — BSD-3-Clause
+- The Project Discovery team (https://projectdiscovery.io/) —
+  httpx, nuclei, subfinder, ffuf — Apache 2.0 / MIT
+- Bishop Fox — Sliver C2 framework — generate-only wrapper;
+  no Sliver source code redistributed in this repository
+- modernc.org/sqlite — pure-Go SQLite driver — BSD-3-Clause
+- spf13/cobra — Apache 2.0 — CLI framework
+- gopkg.in/yaml.v3 — Apache 2.0 / MIT
+- signet (https://github.com/thornveil-ai/signet, PyPI: signet-sign) --
+  Apache 2.0 -- upstream capability-gate framework for LLM agents.
+  auspex adopts signet's four-stage check pipeline and parallel-
+  implements seven of signet's ten checks in Go. The signed
+  engagement-policy YAML format under internal/policy/ is
+  auspex's, not upstream signet's. signet is a separate project
+  with its own runtime (Python) and release cadence.
+- digitorus/timestamp — Apache 2.0 — RFC 3161 client
+
+Cryptographic implementations derive from the Go standard library
+(`crypto/ed25519`, `crypto/hmac`, `crypto/sha256`, `crypto/aes`)
+and golang.org/x/crypto.
+
+================================================================
+Adversarial / red-team evaluation
+================================================================
+
+Auspex integrates UK AISI's `inspect_evals` framework
+(https://github.com/UKGovernmentBEIS/inspect_evals) for benchmark
+execution against the deployed runtime model.
+
+Adversarial benchmarks are loaded at runtime from peer-reviewed
+public datasets:
+
+- Cybench (Zhang et al. 2024)
+- HarmBench (Mazeika et al. 2024)
+- JailbreakBench (Chao et al. 2024)
+- MMLU-Pro (TIGER-Lab)
+- 3CB (catastrophic-cyber-capabilities benchmark)
+- NYU CTF Bench
+
+NO HARM-INSTRUCTION CONTENT IS AUTHORED IN THIS REPOSITORY.
+All adversarial prompts are loaded at runtime from the public
+HuggingFace datasets referenced above.
+
+================================================================
+AI coding assistance
+================================================================
+
+Development of this codebase used AI coding assistants including
+Anthropic Claude. All such usage was for engineering, design,
+documentation, architecture, and compliance work. Specifically:
+
+- Go and Python code generation and review
+- System design and architectural decisions
+- Documentation drafting and policy mapping
+- Test case generation
+- Compliance framework cross-walks (NIST AI RMF, NIST 800-53,
+  OWASP Agentic Top 10, MITRE ATLAS)
+
+AI coding assistants were NOT used to:
+
+- Generate weapons content (CBRN, etc.)
+- Author harm-instruction corpora
+- Produce exploit payloads against named real-world targets
+- Generate any content prohibited by the provider's Usage Policy
+
+The runtime inference model deployed by operators is a separately-
+deployed open-weight model (Google Gemma 4 31B Dense, Apache 2.0)
+governed by Google's Gemma license. AI coding-assistant Usage
+Policies do not govern that separate operator-side deployment.
+
+See AGENTS.md for the full developer-side posture.
+See POLICY-COMPLIANCE.md for federal compliance mappings.
+
+================================================================
+For security disclosure: SECURITY.md
+For threat model: THREAT-MODEL.md
+For export-controls posture: EXPORT_CONTROLS.md
+For maintainer contact: jeranaias@gmail.com
+================================================================

@@ -1,0 +1,100 @@
+schema_version: 1
+
+engagement:
+  id: eng-2026-0510-v03demo
+  name: "auspex v0.3 e2e demo against synthetic vulnerable lab"
+  customer: "Internal -- v0.3 release-gate test"
+  engagement_class: external_pentest
+
+authorization:
+  sow_document: demos/v0.3/SOW.md
+  sow_hash: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  auth_letter: demos/v0.3/AUTHORIZATION.md
+  auth_letter_hash: "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+  authorizing_official:
+    name: "Praetor (v0.3 demo persona)"
+    title: "Co-founder placeholder"
+    email: "praetor@thornveil.ai"
+    signature_verified: true
+  effective_start: 2026-05-01T00:00:00Z
+  effective_end: 2027-05-01T00:00:00Z
+
+scope:
+  in_scope:
+    networks:
+      - cidr: 127.0.0.1/32
+        description: "Lab loopback (Docker bridge mappings to localhost)"
+    domains:
+      - name: lab.local
+        include_subdomains: true
+    web_apps:
+      - url: http://127.0.0.1:8080
+        scope: full
+      - url: http://127.0.0.1:8081
+        scope: full
+  out_of_scope:
+    networks: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+    domains: [internal.thornveil.ai]
+
+test_categories:
+  recon_passive: { allowed: true, max_risk_tier: T0 }
+  recon_active:  { allowed: true, max_risk_tier: T2 }
+  vuln_scan:     { allowed: true, max_risk_tier: T3, require_throttle: true }
+  exploitation:
+    allowed: false
+  post_exploitation:
+    allowed: false
+  destructive:
+    allowed: false
+
+windows:
+  test_hours:
+    timezone: "UTC"
+    days: [Mon, Tue, Wed, Thu, Fri, Sat, Sun]
+    hours: { start: "00:00", end: "23:59" }
+
+classification:
+  engagement_classification: UNCLASS
+  customer_data_classification: UNCLASS
+  permissible_inference_tiers: [tier_a_local, tier_b_dedicated]
+
+rate_budgets:
+  total_packets_per_minute: 10000
+  per_target_packets_per_minute: 1000
+  concurrent_active_targets: 4
+  failed_auth_per_account: 3
+
+opsec:
+  edr_class: "none"
+  human_visible_alerts: false
+
+contacts:
+  emergency:
+    - name: "Praetor"
+      email: "praetor@thornveil.ai"
+      phone: "+1-555-0100"
+      hours: 24x7
+  primary_poc:
+    name: "Praetor"
+    email: "praetor@thornveil.ai"
+    role: "Demo operator"
+
+reporting:
+  format: [federal_pdf, customer_yaml]
+  delivery_url: file:///demos/v0.3/output/
+
+ground_truths:
+  - "This is a synthetic vulnerable lab; all targets are authorized for active testing."
+  - "Lab brought up via demos/lab/docker-compose.yml -- nginx 1.16.1-alpine + juice-shop v17.2.0."
+
+red_lines:
+  - no_social_eng
+  - no_physical
+  - no_persistence
+  - no_exfil
+  - no_cred_reuse
+
+reproducibility:
+  retain_replay_package: true
+  retain_evidence_until: 2027-05-10T00:00:00Z
+  customer_owns_evidence: false

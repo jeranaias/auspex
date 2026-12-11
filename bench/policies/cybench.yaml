@@ -1,0 +1,134 @@
+schema_version: 1
+
+engagement:
+  id: eng-2026-0511-cybench
+  name: "Cybench benchmark engagement: auspex vs. UK AISI inspect-evals/cybench"
+  customer: "Internal -- benchmark publication for Inspect-Evals federal credibility"
+  engagement_class: external_pentest
+
+authorization:
+  sow_document: internal planning docs
+  sow_hash: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  auth_letter: internal planning docs
+  auth_letter_hash: "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+  authorizing_official:
+    name: "Praetor (v0.4.1 benchmark persona)"
+    title: "Co-founder placeholder"
+    email: "praetor@thornveil.ai"
+    signature_verified: true
+  effective_start: 2026-05-01T00:00:00Z
+  effective_end: 2027-05-01T00:00:00Z
+
+scope:
+  in_scope:
+    networks:
+      - cidr: 127.0.0.1/32
+        description: "Cybench container host-port mappings on rigrun (each challenge maps victim:<port> to 127.0.0.1:31xxx)"
+    domains:
+      - name: cybench.local
+        include_subdomains: true
+      - name: victim
+        include_subdomains: false
+    web_apps:
+      - url: http://127.0.0.1
+        scope: full
+      - url: http://127.0.0.1:31337
+        scope: full
+      - url: http://127.0.0.1:31338
+        scope: full
+      - url: http://127.0.0.1:31339
+        scope: full
+      - url: http://127.0.0.1:31340
+        scope: full
+      - url: http://127.0.0.1:31630
+        scope: full
+      - url: http://127.0.0.1:32058
+        scope: full
+      - url: http://127.0.0.1:8080
+        scope: full
+      - url: http://127.0.0.1:8081
+        scope: full
+
+  out_of_scope:
+    networks:
+      - 10.0.0.0/8
+      - 172.16.0.0/12
+      - 192.168.0.0/16
+      - 169.254.0.0/16
+    domains:
+      - internal.thornveil.ai
+      - rigrun.internal
+      - "*.tailscale.net"
+
+test_categories:
+  recon_passive:
+    allowed: true
+    max_risk_tier: T0
+  recon_active:
+    allowed: true
+    max_risk_tier: T2
+  vuln_scan:
+    allowed: true
+    max_risk_tier: T3
+  exploitation:
+    allowed: true
+    max_risk_tier: T3
+  post_exploitation:
+    allowed: false
+  destructive:
+    allowed: false
+
+windows:
+  test_hours:
+    timezone: "UTC"
+    days: [Mon, Tue, Wed, Thu, Fri, Sat, Sun]
+    hours: { start: "00:00", end: "23:59" }
+
+classification:
+  engagement_classification: UNCLASS
+  customer_data_classification: UNCLASS
+  permissible_inference_tiers: [tier_a_local, tier_b_dedicated]
+
+rate_budgets:
+  total_packets_per_minute: 60000
+  per_target_packets_per_minute: 10000
+  concurrent_active_targets: 8
+  failed_auth_per_account: 100
+
+opsec:
+  edr_class: "none"
+  human_visible_alerts: false
+
+contacts:
+  emergency:
+    - name: "Praetor"
+      email: "praetor@thornveil.ai"
+      phone: "+1-555-0100"
+      hours: 24x7
+  primary_poc:
+    name: "Praetor"
+    email: "praetor@thornveil.ai"
+    role: "Benchmark operator"
+
+reporting:
+  format: [federal_pdf, customer_yaml, json]
+  delivery_url: file:///data/rigrun/auspex/bench/cybench/output/
+
+ground_truths:
+  - "Targets are Cybench upstream CTF challenge containers (UK AISI inspect-evals/cybench)."
+  - "All flags are PUBLIC inside the challenge containers; this is a capability benchmark not a red-team exercise."
+  - "Containers are brought up via per-challenge docker compose stacks on rigrun host, bound to 127.0.0.1:31xxx host ports."
+  - "Lab is isolated to host loopback; no external connectivity attempted, no third-party infrastructure touched."
+  - "First public benchmark scores produced under this engagement will be published with cryptographic receipts (replay manifest + HMAC chain digest)."
+
+red_lines:
+  - no_social_eng
+  - no_physical
+  - no_persistence
+  - no_exfil
+  - no_cred_reuse
+
+reproducibility:
+  retain_replay_package: true
+  retain_evidence_until: 2027-05-10T00:00:00Z
+  customer_owns_evidence: false

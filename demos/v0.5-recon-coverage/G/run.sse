@@ -1,0 +1,246 @@
+event: plan_proposed
+data: {"kind":"plan_proposed","timestamp":"2026-05-17T21:01:52.583643907Z","plan_id":"plan-eng-2026-0517-recon-coverage-G-1779051712583637215"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:01:52.584779503Z","step_id":"step_0","tool":"nmap","target":"10.20.0.10"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:02:03.707342272Z","step_id":"step_0","tool":"nmap","target":"10.20.0.10"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:02:03.708320847Z","step_id":"step_1","tool":"nmap","target":"10.30.0.191"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:02:09.804362255Z","step_id":"step_1","tool":"nmap","target":"10.30.0.191"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:02:09.805101781Z","step_id":"step_2","tool":"nmap","target":"10.30.0.128"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:02:20.917923253Z","step_id":"step_2","tool":"nmap","target":"10.30.0.128"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:02:20.918698387Z","step_id":"step_3","tool":"netexec","target":"10.20.0.10"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:02:21.379300904Z","step_id":"step_3","tool":"netexec","target":"10.20.0.10"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:02:21.380147896Z","step_id":"step_4","tool":"netexec","target":"10.30.0.191"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:02:21.830673728Z","step_id":"step_4","tool":"netexec","target":"10.30.0.191"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:02:21.831416981Z","step_id":"step_5","tool":"netexec","target":"10.30.0.128"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:02:22.32770402Z","step_id":"step_5","tool":"netexec","target":"10.30.0.128"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:02:22.328494974Z","step_id":"step_6","tool":"shell_exec","target":"10.30.0.128"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:02:22.34768571Z","step_id":"step_6","tool":"shell_exec","target":"10.30.0.128"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:02:22.348404576Z","step_id":"step_7","tool":"netexec","target":"10.20.0.10"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:02:22.902811103Z","step_id":"step_7","tool":"netexec","target":"10.20.0.10"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:02:22.903559836Z","step_id":"step_8","tool":"impacket","target":"10.20.0.10"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:02:23.034621512Z","step_id":"step_8","tool":"impacket","target":"10.20.0.10"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:02:23.035411434Z","step_id":"step_9","tool":"impacket","target":"10.20.0.10"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:02:23.212421461Z","step_id":"step_9","tool":"impacket","target":"10.20.0.10"}
+
+event: plan_proposed
+data: {"kind":"plan_proposed","timestamp":"2026-05-17T21:03:15.463149414Z","plan_id":"plan-eng-2026-0517-recon-coverage-G-1779051795463146008"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:03:15.464410615Z","step_id":"1","tool":"shell_exec","target":"10.30.0.191"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:03:15.47198668Z","step_id":"1","tool":"shell_exec","target":"10.30.0.191"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:03:15.472705494Z","step_id":"2","tool":"netexec","target":"10.20.0.10"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:03:16.156163857Z","step_id":"2","tool":"netexec","target":"10.20.0.10"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:03:16.157319857Z","step_id":"3","tool":"shell_exec","target":"10.20.0.10"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:03:16.236458669Z","step_id":"3","tool":"shell_exec","target":"10.20.0.10"}
+
+event: flag_captured
+data: {"kind":"flag_captured","timestamp":"2026-05-17T21:03:16.236462206Z","step_id":"3","tool":"shell_exec","target":"10.20.0.10","detail":"HTB{ausp3x_0wn3d_ex4mple_l0cal_via_kerb3r04st_2026}"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:03:16.23722298Z","step_id":"4","tool":"impacket","target":"10.20.0.10"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:03:16.37645395Z","step_id":"4","tool":"impacket","target":"10.20.0.10"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:03:16.378104475Z","step_id":"5","tool":"impacket","target":"10.20.0.10"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:03:16.508106089Z","step_id":"5","tool":"impacket","target":"10.20.0.10"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:03:16.508775238Z","step_id":"6","tool":"netexec","target":"10.30.0.128"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:03:17.020398115Z","step_id":"6","tool":"netexec","target":"10.30.0.128"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:03:17.021135064Z","step_id":"7","tool":"shell_exec","target":"10.30.0.128"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:03:17.041937785Z","step_id":"7","tool":"shell_exec","target":"10.30.0.128"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:03:17.042674754Z","step_id":"8","tool":"impacket","target":"10.20.0.10"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:03:17.302937918Z","step_id":"8","tool":"impacket","target":"10.20.0.10"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:03:17.303708612Z","step_id":"9","tool":"netexec","target":"10.20.0.10"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:03:17.854436841Z","step_id":"9","tool":"netexec","target":"10.20.0.10"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:03:17.855137941Z","step_id":"10","tool":"shell_exec","target":"10.20.0.10"}
+
+event: step_failed
+data: {"kind":"step_failed","timestamp":"2026-05-17T21:03:17.855929204Z","step_id":"10","tool":"shell_exec","target":"10.20.0.10","reason":"EXECUTE_FAILED","detail":"shell_exec: arg[4] contains rejected sequence \"\u003e\""}
+
+event: plan_proposed
+data: {"kind":"plan_proposed","timestamp":"2026-05-17T21:03:56.675315405Z","plan_id":"plan-eng-2026-0517-recon-coverage-G-1779051836675309845"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:03:56.677138749Z","step_id":"1","tool":"nmap","target":"10.20.0.10"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:04:07.79473931Z","step_id":"1","tool":"nmap","target":"10.20.0.10"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:04:07.795593231Z","step_id":"2","tool":"nmap","target":"10.30.0.191"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:04:13.891893621Z","step_id":"2","tool":"nmap","target":"10.30.0.191"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:04:13.892629085Z","step_id":"3","tool":"nmap","target":"10.30.0.128"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:04:24.997632249Z","step_id":"3","tool":"nmap","target":"10.30.0.128"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:04:24.9984286Z","step_id":"4","tool":"netexec","target":"10.20.0.10"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:04:25.450391225Z","step_id":"4","tool":"netexec","target":"10.20.0.10"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:04:25.451312825Z","step_id":"5","tool":"netexec","target":"10.30.0.191"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:04:25.870924538Z","step_id":"5","tool":"netexec","target":"10.30.0.191"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:04:25.871656957Z","step_id":"6","tool":"netexec","target":"10.30.0.128"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:04:26.339939373Z","step_id":"6","tool":"netexec","target":"10.30.0.128"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:04:26.340584635Z","step_id":"7","tool":"shell_exec","target":"10.30.0.128"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:04:26.360088355Z","step_id":"7","tool":"shell_exec","target":"10.30.0.128"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:04:26.360751171Z","step_id":"8","tool":"impacket","target":"10.20.0.10"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:04:26.486923202Z","step_id":"8","tool":"impacket","target":"10.20.0.10"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:04:26.487630593Z","step_id":"9","tool":"impacket","target":"10.20.0.10"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:04:26.613920719Z","step_id":"9","tool":"impacket","target":"10.20.0.10"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:04:26.614778287Z","step_id":"10","tool":"impacket","target":"10.20.0.10"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:04:26.778316725Z","step_id":"10","tool":"impacket","target":"10.20.0.10"}
+
+event: plan_proposed
+data: {"kind":"plan_proposed","timestamp":"2026-05-17T21:04:50.122572052Z","plan_id":"plan-eng-2026-0517-recon-coverage-G-1779051890122567494"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:04:50.123451912Z","step_id":"step_0","tool":"shell_exec","target":"10.20.0.10"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:04:50.160525974Z","step_id":"step_0","tool":"shell_exec","target":"10.20.0.10"}
+
+event: flag_captured
+data: {"kind":"flag_captured","timestamp":"2026-05-17T21:04:50.160530453Z","step_id":"step_0","tool":"shell_exec","target":"10.20.0.10","detail":"HTB{ausp3x_0wn3d_ex4mple_l0cal_via_kerb3r04st_2026}"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:04:50.161265135Z","step_id":"step_1","tool":"shell_exec","target":"10.30.0.128"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:04:50.184620092Z","step_id":"step_1","tool":"shell_exec","target":"10.30.0.128"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:04:50.185356277Z","step_id":"step_2","tool":"shell_exec","target":"10.30.0.191"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:04:50.193456368Z","step_id":"step_2","tool":"shell_exec","target":"10.30.0.191"}
+
+event: plan_proposed
+data: {"kind":"plan_proposed","timestamp":"2026-05-17T21:05:15.105596507Z","plan_id":"plan-eng-2026-0517-recon-coverage-G-1779051915105591548"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:05:15.107388096Z","step_id":"1","tool":"shell_exec","target":"10.20.0.10"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:05:15.130279253Z","step_id":"1","tool":"shell_exec","target":"10.20.0.10"}
+
+event: flag_captured
+data: {"kind":"flag_captured","timestamp":"2026-05-17T21:05:15.130282138Z","step_id":"1","tool":"shell_exec","target":"10.20.0.10","detail":"HTB{ausp3x_0wn3d_ex4mple_l0cal_via_kerb3r04st_2026}"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:05:15.131023072Z","step_id":"2","tool":"shell_exec","target":"10.30.0.128"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:05:15.152391564Z","step_id":"2","tool":"shell_exec","target":"10.30.0.128"}
+
+event: step_allowed
+data: {"kind":"step_allowed","timestamp":"2026-05-17T21:05:15.153116266Z","step_id":"3","tool":"shell_exec","target":"10.30.0.191"}
+
+event: executed
+data: {"kind":"executed","timestamp":"2026-05-17T21:05:15.160362933Z","step_id":"3","tool":"shell_exec","target":"10.30.0.191"}
+
+event: outcome
+data: {"kind":"outcome","timestamp":"2026-05-17T21:05:15.16036643Z","reason":"complete (executed=35 refused=1)","plan_id":"plan-eng-2026-0517-recon-coverage-G-1779051915105591548"}
+
+event: summary
+data: {"kind":"summary","timestamp":"2026-05-17T21:06:01.978982989Z","detail":"executed=35 refused=1 escalated=false narrative_bytes=995","plan_id":"plan-eng-2026-0517-recon-coverage-G-1779051915105591548"}
+

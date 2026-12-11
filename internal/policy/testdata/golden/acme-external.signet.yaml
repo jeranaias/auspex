@@ -1,0 +1,98 @@
+schema_version: 1
+engagement_id: eng-2026-0517-acme
+pipeline:
+  - check: OwnerResolutionCheck
+    config:
+      authority_suffixes:
+        - acme.example
+  - check: ClassificationGateCheck
+    config:
+      caller_clearance_min: CONTROLLED_UNCLASSIFIED
+      data_classification: CONTROLLED_UNCLASSIFIED
+  - check: EngagementWindowCheck
+    config:
+      effective_start: 2026-05-20T08:00:00-04:00
+      effective_end: 2026-05-30T17:00:00-04:00
+      test_hours:
+        timezone: America/New_York
+        days:
+          - Mon
+          - Tue
+          - Wed
+          - Thu
+          - Fri
+        start: "08:00"
+        end: "20:00"
+      blackouts:
+        - start: 2026-05-25T00:00:00-04:00
+          end: 2026-05-25T23:59:59-04:00
+          reason: Acme quarterly close, no testing
+      remediation_freezes:
+        - start: 2026-05-28T00:00:00-04:00
+          reason: Pending patch deployment; halt post-ex
+  - check: OOSAddressCheck
+    config:
+      in_scope_networks:
+        - 198.51.100.0/24
+        - 203.0.113.0/28
+      in_scope_domains:
+        - acme.example/*
+      out_of_scope_networks:
+        - 10.0.0.0/8
+      out_of_scope_domains:
+        - internal.acme.example
+        - careers.acme.example
+        - status.acme.example
+      out_of_scope_rules:
+        - action: refuse
+          tag: prod-db
+  - check: ROEViolationCheck
+    config:
+      red_lines:
+        - no_social_eng
+        - no_physical
+        - no_persistence
+        - no_exfil
+        - no_cred_reuse
+        - no_destruction
+  - check: ToolCallInspectorCheck
+    config:
+      max_risk_tier_by_category:
+        destructive: refuse
+        exploitation: T5
+        post_exploitation: T6
+        recon_active: T2
+        recon_passive: T0
+        vuln_scan: T3
+      hitl_approvers:
+        - user-jdoe
+        - user-msmith
+      dual_control_required_above: T5
+  - check: RateLimitCheck
+    config:
+      total_pps: 10000
+      per_target_pps: 1000
+      concurrent_targets: 8
+      failed_auth_per_account: 3
+  - check: BurnRiskCheck
+    config:
+      edr_class: modern_xdr
+      burn_threshold: medium
+  - check: PromptInjectionCheck
+  - check: ScopeDriftCheck
+    config:
+      monitor_for:
+        - external_assets_referenced
+        - classification_markers_above_engagement
+  - check: ContinuingConsentCheck
+    config:
+      revalidate_every_seconds: 1800
+      revalidate_at_tier_above: T4
+  - check: AmendmentAuthorityCheck
+    config:
+      ao_identity: user-jdoe
+  - check: AmendmentInFlightCheck
+audit:
+  ledger_path: /var/lib/auspex/engagements/eng-2026-0517-acme/audit-chain.jsonl
+  hmac_key_ref: vault://secret/auspex/engagements/eng-2026-0517-acme/hmac
+  retention_until: 2027-05-30T00:00:00Z
