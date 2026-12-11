@@ -106,4 +106,4 @@ go test ./...
 
 ## License
 
-Dual-licensed under **[AGPL-3.0-or-later](LICENSE)** OR a **[Commercial License](LICENSE.COMMERCIAL)** from Thornveil LLC (`licensing@thornveil.ai`). See [`COMMERCIAL.md`](COMMERCIAL.md) and [`NOTICE`](NOTICE) for details and upstream attributions.
+Dual-licensed under **[AGPL-3.0-or-later](LICENSE)** OR a **[Commercial License](LICENSE.COMMERCIAL)** from Thornveil LLC (`jesse@thornveil.ai`). See [`COMMERCIAL.md`](COMMERCIAL.md) and [`NOTICE`](NOTICE) for details and upstream attributions.
